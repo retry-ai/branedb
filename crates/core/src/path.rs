@@ -95,10 +95,10 @@ impl PathPattern {
                     let after = &after_arrow[arrow_pos + 2..];
 
                     // Check for recursion modifier
-                    let (recursive, min_hops, max_hops, rest) = if after.starts_with('*') {
-                        (true, 0, None, &after[1..])
-                    } else if after.starts_with('+') {
-                        (true, 1, None, &after[1..])
+                    let (recursive, min_hops, max_hops, rest) = if let Some(stripped) = after.strip_prefix('*') {
+                        (true, 0, None, stripped)
+                    } else if let Some(stripped) = after.strip_prefix('+') {
+                        (true, 1, None, stripped)
                     } else {
                         (false, 1, Some(1), after)
                     };

@@ -65,29 +65,37 @@ impl Storage {
 
         // BFS traversal
         while let Some((node_id, current_depth)) = queue.pop_front() {
-            if visited.len() >= max_nodes {
-                break;
-            }
-
+            // Skip expansion if we've reached max depth, but still collect edges
+            // between already-visited nodes
             if current_depth >= depth {
                 continue;
             }
 
-            // Get outbound edges
+            // Get outbound edges - always collect edges between visited nodes
             let outbound = self.get_edges_from(collection, &node_id, &options.edge_types)?;
             for edge in outbound {
-                edges.push(edge.clone());
-                if visited.insert(edge.target.clone()) {
+                // Only add edge if target is in visited set (for visualization)
+                // or if we can still expand
+                let target_visited = visited.contains(&edge.target);
+                if target_visited {
+                    edges.push(edge.clone());
+                } else if visited.len() < max_nodes {
+                    edges.push(edge.clone());
+                    visited.insert(edge.target.clone());
                     node_depths.insert(edge.target.clone(), current_depth + 1);
                     queue.push_back((edge.target, current_depth + 1));
                 }
             }
 
-            // Get inbound edges
+            // Get inbound edges - always collect edges between visited nodes
             let inbound = self.get_edges_to(collection, &node_id, &options.edge_types)?;
             for edge in inbound {
-                edges.push(edge.clone());
-                if visited.insert(edge.source.clone()) {
+                let source_visited = visited.contains(&edge.source);
+                if source_visited {
+                    edges.push(edge.clone());
+                } else if visited.len() < max_nodes {
+                    edges.push(edge.clone());
+                    visited.insert(edge.source.clone());
                     node_depths.insert(edge.source.clone(), current_depth + 1);
                     queue.push_back((edge.source, current_depth + 1));
                 }

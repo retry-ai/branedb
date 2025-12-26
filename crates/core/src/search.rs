@@ -1,4 +1,5 @@
 use crate::{Document, Result};
+use crate::filter::FilterOp;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,6 +23,7 @@ pub struct SearchResult {
 #[derive(Debug, Clone, Default)]
 pub struct SearchOptions {
     pub query_by: Vec<String>,
+    pub filter_by: Option<String>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
 }
@@ -29,16 +31,13 @@ pub struct SearchOptions {
 impl Storage {
     /// Index a document for full-text search
     pub fn index_document(&self, collection: &str, doc: &Document) -> Result<()> {
-        // Extract text content from document
         let content = self.extract_text_content(&doc.data);
 
-        // Delete existing FTS entry if any
         self.conn().execute(
             "DELETE FROM _fts WHERE collection = ?1 AND doc_id = ?2",
             params![collection, doc.id],
         )?;
 
-        // Insert into FTS
         self.conn().execute(
             "INSERT INTO _fts (collection, doc_id, content) VALUES (?1, ?2, ?3)",
             params![collection, doc.id, content],
@@ -56,7 +55,7 @@ impl Storage {
         Ok(())
     }
 
-    /// Search documents using FTS5
+    /// Search documents using FTS5 with optional filters
     pub fn search(
         &self,
         collection: &str,
@@ -66,6 +65,13 @@ impl Storage {
         let start = std::time::Instant::now();
         let limit = options.limit.unwrap_or(20);
         let offset = options.offset.unwrap_or(0);
+
+        // Parse filter if provided
+        let filter = if let Some(filter_str) = &options.filter_by {
+            Some(FilterOp::parse(filter_str).map_err(|e| crate::Error::InvalidSchema(e))?)
+        } else {
+            None
+        };
 
         // Search FTS and join with documents
         let mut stmt = self.conn().prepare(
@@ -78,12 +84,11 @@ impl Storage {
             JOIN _documents d ON f.collection = d.collection AND f.doc_id = d.id
             WHERE f.collection = ?1 AND _fts MATCH ?2
             ORDER BY score
-            LIMIT ?3 OFFSET ?4
             "#,
         )?;
 
-        let mut hits = Vec::new();
-        let mut rows = stmt.query(params![collection, query, limit as i64, offset as i64])?;
+        let mut all_hits = Vec::new();
+        let mut rows = stmt.query(params![collection, query])?;
 
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
@@ -91,19 +96,28 @@ impl Storage {
             let score: f64 = row.get::<_, f64>(2)?.abs();
             let data: Value = serde_json::from_str(&data_str)?;
 
-            hits.push(SearchHit {
+            // Apply filter
+            if let Some(ref f) = filter {
+                if !f.matches(&data) {
+                    continue;
+                }
+            }
+
+            all_hits.push(SearchHit {
                 id,
                 score,
                 document: data,
             });
         }
 
-        // Get total count
-        let found: usize = self.conn().query_row(
-            "SELECT COUNT(*) FROM _fts WHERE collection = ?1 AND _fts MATCH ?2",
-            params![collection, query],
-            |r| r.get(0),
-        )?;
+        let found = all_hits.len();
+
+        // Apply pagination
+        let hits: Vec<SearchHit> = all_hits
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .collect();
 
         let search_time_ms = start.elapsed().as_millis() as u64;
 

@@ -5,6 +5,7 @@
 pub mod collection;
 pub mod document;
 pub mod error;
+pub mod filter;
 pub mod graph;
 pub mod pagerank;
 pub mod search;

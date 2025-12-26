@@ -12,25 +12,25 @@ if (dbPath === ':memory:') {
   db.createCollection({ name: 'entities', fields: [] });
   
   db.insert('entities', 'company:1', {
-    name: 'Acme Oy', type: 'company',
+    name: 'Acme Oy', type: 'company', status: 'active',
     owns: ['domain:1', 'domain:2'],
     classified_as: ['tol:62010']
   });
   db.insert('entities', 'company:2', {
-    name: 'Globex Corp', type: 'company',
+    name: 'Globex Corp', type: 'company', status: 'inactive',
     owns: ['domain:3'],
     classified_as: ['tol:62010']
   });
   db.insert('entities', 'domain:1', {
-    name: 'acme.fi', type: 'domain',
+    name: 'acme.fi', type: 'domain', status: 'active',
     has_dns: ['dns:1', 'dns:2']
   });
   db.insert('entities', 'domain:2', {
-    name: 'acme.com', type: 'domain',
+    name: 'acme.com', type: 'domain', status: 'active',
     has_dns: ['dns:3']
   });
   db.insert('entities', 'domain:3', {
-    name: 'globex.com', type: 'domain'
+    name: 'globex.com', type: 'domain', status: 'inactive'
   });
   db.insert('entities', 'dns:1', { name: 'mail.acme.fi', type: 'dns', record_type: 'MX' });
   db.insert('entities', 'dns:2', { name: 'ns1.acme.fi', type: 'dns', record_type: 'NS' });
@@ -46,6 +46,9 @@ if (dbPath === ':memory:') {
   db.insert('entities', 'tol:62', {
     name: 'Computer programming', type: 'tol', code: '62'
   });
+
+  // Compute PageRank
+  db.computePagerank('entities');
 }
 
 // Get all documents and expand full graph
@@ -61,6 +64,17 @@ if (!targetCollection) {
 const allDocs = db.listDocuments(collection, 1000, 0);
 const seedIds = allDocs.map(d => d.id);
 const graph = db.expand(collection, seedIds, { depth: 10, max_nodes: 1000 });
+
+// Get PageRank data
+let pagerankData = {};
+try {
+  const topRanks = db.topByPagerank(collection, 1000);
+  topRanks.forEach(([id, rank]) => {
+    pagerankData[id] = rank;
+  });
+} catch (e) {
+  // PageRank not computed yet
+}
 
 // Generate HTML
 const html = `<!DOCTYPE html>
@@ -86,21 +100,28 @@ const html = `<!DOCTYPE html>
       position: fixed; top: 10px; right: 10px;
       background: rgba(0,0,0,0.8); padding: 15px; border-radius: 8px;
     }
-    #search {
+    #controls {
       position: fixed; bottom: 10px; left: 10px;
       background: rgba(0,0,0,0.8); padding: 15px; border-radius: 8px;
+      display: flex; flex-direction: column; gap: 10px;
     }
-    #search input {
+    #controls input, #controls select {
       background: #16213e; border: 1px solid #4ecca3; color: #eee;
       padding: 8px 12px; border-radius: 4px; width: 250px;
     }
-    #search button {
+    #controls button {
       background: #4ecca3; border: none; color: #1a1a2e;
-      padding: 8px 16px; border-radius: 4px; cursor: pointer; margin-left: 5px;
+      padding: 8px 16px; border-radius: 4px; cursor: pointer;
     }
+    #controls button:hover { background: #3db892; }
+    #controls .row { display: flex; gap: 5px; }
+    #controls label { font-size: 11px; color: #888; margin-bottom: 2px; }
     .legend { display: flex; gap: 15px; margin-top: 10px; flex-wrap: wrap; }
-    .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+    .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+    .legend-item.disabled { opacity: 0.3; }
     .legend-dot { width: 12px; height: 12px; border-radius: 50%; }
+    #filter-info { font-size: 11px; color: #888; margin-top: 5px; }
+    #match-count { font-size: 11px; color: #4ecca3; margin-top: 5px; }
   </style>
 </head>
 <body>
@@ -113,19 +134,47 @@ const html = `<!DOCTYPE html>
   </div>
   
   <div id="stats">
-    <strong>${graph.nodes.length}</strong> nodes, 
-    <strong>${graph.edges.length}</strong> edges
+    <strong id="node-count">${graph.nodes.length}</strong> nodes, 
+    <strong id="edge-count">${graph.edges.length}</strong> edges
     <div class="legend" id="legend"></div>
   </div>
   
-  <div id="search">
-    <input type="text" id="searchInput" placeholder="Search nodes..." />
-    <button onclick="searchNodes()">Search</button>
-    <button onclick="resetView()">Reset</button>
+  <div id="controls">
+    <div>
+      <label>Search nodes (live)</label>
+      <input type="text" id="searchInput" placeholder="Type to search..." />
+      <div id="match-count"></div>
+    </div>
+    <div>
+      <label>Filter by type</label>
+      <select id="typeFilter" onchange="applyFilters()">
+        <option value="">All types</option>
+      </select>
+    </div>
+    <div>
+      <label>Filter by status</label>
+      <select id="statusFilter" onchange="applyFilters()">
+        <option value="">All statuses</option>
+      </select>
+    </div>
+    <div>
+      <label>Node size</label>
+      <select id="sizeBy" onchange="updateNodeSizes()">
+        <option value="fixed">Fixed</option>
+        <option value="pagerank">PageRank</option>
+        <option value="connections">Connections</option>
+      </select>
+    </div>
+    <div class="row">
+      <button onclick="resetView()">Reset View</button>
+      <button onclick="resetFilters()">Clear Filters</button>
+    </div>
+    <div id="filter-info"></div>
   </div>
   
   <script>
     const graphData = ${JSON.stringify(graph, null, 2)};
+    const pagerankData = ${JSON.stringify(pagerankData)};
     
     const typeColors = {
       company: '#4ecca3',
@@ -135,13 +184,55 @@ const html = `<!DOCTYPE html>
       default: '#888888'
     };
     
-    // Build legend
+    // Collect unique types and statuses for filters
     const types = [...new Set(graphData.nodes.map(n => n.type || 'unknown'))];
+    const statuses = [...new Set(graphData.nodes.map(n => n.document?.status).filter(Boolean))];
+    
+    // Populate filter dropdowns
+    const typeSelect = document.getElementById('typeFilter');
+    types.forEach(t => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      typeSelect.appendChild(opt);
+    });
+    
+    const statusSelect = document.getElementById('statusFilter');
+    statuses.forEach(s => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = s;
+      statusSelect.appendChild(opt);
+    });
+    
+    // Build legend
     const legend = document.getElementById('legend');
     types.forEach(t => {
       const color = typeColors[t] || typeColors.default;
-      legend.innerHTML += \`<div class="legend-item"><div class="legend-dot" style="background:\${color}"></div>\${t}</div>\`;
+      const div = document.createElement('div');
+      div.className = 'legend-item';
+      div.dataset.type = t;
+      div.innerHTML = \`<div class="legend-dot" style="background:\${color}"></div>\${t}\`;
+      div.onclick = () => toggleType(t);
+      legend.appendChild(div);
     });
+    
+    const hiddenTypes = new Set();
+    
+    function toggleType(type) {
+      const item = legend.querySelector(\`[data-type="\${type}"]\`);
+      if (hiddenTypes.has(type)) {
+        hiddenTypes.delete(type);
+        item.classList.remove('disabled');
+      } else {
+        hiddenTypes.add(type);
+        item.classList.add('disabled');
+      }
+      applyFilters();
+    }
+    
+    // Calculate max pagerank for scaling
+    const maxRank = Math.max(...Object.values(pagerankData), 0.001);
     
     const cy = cytoscape({
       container: document.getElementById('cy'),
@@ -151,6 +242,8 @@ const html = `<!DOCTYPE html>
             id: n.id, 
             label: n.document?.name || n.document?.code || n.id.split(':')[1],
             type: n.type || 'unknown',
+            status: n.document?.status || '',
+            pagerank: pagerankData[n.id] || 0,
             fullData: n
           }
         })),
@@ -174,7 +267,8 @@ const html = `<!DOCTYPE html>
             'text-margin-y': 5,
             'font-size': '10px',
             'width': 30,
-            'height': 30
+            'height': 30,
+            'border-width': 0
           }
         },
         {
@@ -192,25 +286,29 @@ const html = `<!DOCTYPE html>
           }
         },
         {
-          selector: ':selected',
+          selector: '.highlighted',
           style: {
-            'border-width': 3,
-            'border-color': '#fff'
+            'line-color': '#4ecca3',
+            'target-arrow-color': '#4ecca3',
+            'width': 3
           }
         },
         {
-          selector: '.highlighted',
+          selector: 'node.highlighted',
           style: {
-            'background-color': '#fff',
-            'line-color': '#4ecca3',
-            'target-arrow-color': '#4ecca3',
-            'width': 4
+            'background-blacken': -0.3
           }
         },
         {
           selector: '.faded',
           style: {
-            'opacity': 0.2
+            'opacity': 0.15
+          }
+        },
+        {
+          selector: '.hidden',
+          style: {
+            'display': 'none'
           }
         }
       ],
@@ -236,12 +334,13 @@ const html = `<!DOCTYPE html>
     cy.on('tap', 'node', function(evt) {
       const node = evt.target;
       const data = node.data('fullData');
-      document.getElementById('details').textContent = JSON.stringify(data, null, 2);
+      const rank = pagerankData[node.id()] || 'N/A';
+      const displayData = { ...data, _pagerank: rank };
+      document.getElementById('details').textContent = JSON.stringify(displayData, null, 2);
       
-      // Highlight connected
       cy.elements().removeClass('highlighted faded');
       const connected = node.closedNeighborhood();
-      cy.elements().not(connected).addClass('faded');
+      cy.elements().not(connected).not('.hidden').addClass('faded');
       connected.addClass('highlighted');
     });
     
@@ -252,33 +351,146 @@ const html = `<!DOCTYPE html>
       }
     });
     
-    function searchNodes() {
-      const query = document.getElementById('searchInput').value.toLowerCase();
-      cy.elements().removeClass('highlighted faded');
+    function applyFilters() {
+      const typeFilter = document.getElementById('typeFilter').value;
+      const statusFilter = document.getElementById('statusFilter').value;
       
-      if (!query) return;
-      
-      const matches = cy.nodes().filter(n => {
-        const label = n.data('label')?.toLowerCase() || '';
-        const id = n.data('id')?.toLowerCase() || '';
-        return label.includes(query) || id.includes(query);
+      cy.nodes().forEach(node => {
+        const type = node.data('type');
+        const status = node.data('status');
+        
+        let hidden = false;
+        
+        if (hiddenTypes.has(type)) hidden = true;
+        if (typeFilter && type !== typeFilter) hidden = true;
+        if (statusFilter && status !== statusFilter) hidden = true;
+        
+        if (hidden) {
+          node.addClass('hidden');
+        } else {
+          node.removeClass('hidden');
+        }
       });
       
+      cy.edges().forEach(edge => {
+        const source = edge.source();
+        const target = edge.target();
+        if (source.hasClass('hidden') || target.hasClass('hidden')) {
+          edge.addClass('hidden');
+        } else {
+          edge.removeClass('hidden');
+        }
+      });
+      
+      updateStats();
+      // Re-apply search if there's a query
+      const query = document.getElementById('searchInput').value;
+      if (query) searchNodes();
+    }
+    
+    function updateStats() {
+      const visibleNodes = cy.nodes().not('.hidden').length;
+      const visibleEdges = cy.edges().not('.hidden').length;
+      document.getElementById('node-count').textContent = visibleNodes;
+      document.getElementById('edge-count').textContent = visibleEdges;
+      
+      const filters = [];
+      if (document.getElementById('typeFilter').value) filters.push('type');
+      if (document.getElementById('statusFilter').value) filters.push('status');
+      if (hiddenTypes.size > 0) filters.push('legend');
+      
+      document.getElementById('filter-info').textContent = 
+        filters.length ? 'Filtered by: ' + filters.join(', ') : '';
+    }
+    
+    function updateNodeSizes() {
+      const sizeBy = document.getElementById('sizeBy').value;
+      
+      cy.nodes().forEach(node => {
+        let size = 30;
+        
+        if (sizeBy === 'pagerank') {
+          const rank = node.data('pagerank') || 0;
+          size = 20 + (rank / maxRank) * 50;
+        } else if (sizeBy === 'connections') {
+          const degree = node.degree();
+          size = 20 + Math.min(degree * 5, 50);
+        }
+        
+        node.style({ 'width': size, 'height': size });
+      });
+    }
+    
+    // Debounce helper
+    function debounce(fn, delay) {
+      let timeout;
+      return function(...args) {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => fn.apply(this, args), delay);
+      };
+    }
+    
+    function searchNodes() {
+      const query = document.getElementById('searchInput').value.toLowerCase();
+      const matchCountEl = document.getElementById('match-count');
+      cy.elements().removeClass('highlighted faded');
+      
+      if (!query) {
+        matchCountEl.textContent = '';
+        return;
+      }
+      
+      const matches = cy.nodes().not('.hidden').filter(n => {
+        const label = n.data('label')?.toLowerCase() || '';
+        const id = n.data('id')?.toLowerCase() || '';
+        const doc = JSON.stringify(n.data('fullData')?.document || {}).toLowerCase();
+        return label.includes(query) || id.includes(query) || doc.includes(query);
+      });
+      
+      matchCountEl.textContent = \`\${matches.length} match\${matches.length !== 1 ? 'es' : ''}\`;
+      
       if (matches.length > 0) {
-        cy.elements().addClass('faded');
-        matches.closedNeighborhood().removeClass('faded').addClass('highlighted');
-        cy.fit(matches, 50);
+        cy.elements().not('.hidden').addClass('faded');
+        matches.closedNeighborhood().not('.hidden').removeClass('faded').addClass('highlighted');
+        
+        // Smooth fit to matches
+        if (matches.length <= 10) {
+          cy.animate({
+            fit: { eles: matches, padding: 50 },
+            duration: 300,
+            easing: 'ease-out'
+          });
+        }
+      } else {
+        cy.elements().not('.hidden').addClass('faded');
       }
     }
     
+    const debouncedSearch = debounce(searchNodes, 150);
+    
     function resetView() {
       document.getElementById('searchInput').value = '';
+      document.getElementById('match-count').textContent = '';
       cy.elements().removeClass('highlighted faded');
-      cy.fit();
+      cy.animate({ fit: { padding: 30 }, duration: 300 });
     }
     
+    function resetFilters() {
+      document.getElementById('typeFilter').value = '';
+      document.getElementById('statusFilter').value = '';
+      document.getElementById('searchInput').value = '';
+      document.getElementById('match-count').textContent = '';
+      hiddenTypes.clear();
+      legend.querySelectorAll('.legend-item').forEach(el => el.classList.remove('disabled'));
+      cy.elements().removeClass('hidden highlighted faded');
+      updateStats();
+      cy.animate({ fit: { padding: 30 }, duration: 300 });
+    }
+    
+    // Auto-search on typing with debounce
+    document.getElementById('searchInput').addEventListener('input', debouncedSearch);
     document.getElementById('searchInput').addEventListener('keyup', (e) => {
-      if (e.key === 'Enter') searchNodes();
+      if (e.key === 'Escape') resetView();
     });
   </script>
 </body>

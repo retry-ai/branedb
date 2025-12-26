@@ -16,4 +16,7 @@ export declare class Brane {
   delete(collection: string, id: string): void
   search(collection: string, query: string, options?: any | undefined | null): any
   expand(collection: string, seedIds: Array<string>, options?: any | undefined | null): any
+  computePagerank(collection: string, damping?: number | undefined | null, iterations?: number | undefined | null): void
+  getPagerank(collection: string, docId: string): number | null
+  topByPagerank(collection: string, limit: number): any
 }

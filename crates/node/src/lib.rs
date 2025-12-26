@@ -152,4 +152,32 @@ impl Brane {
         serde_json::to_value(&subgraph)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
+
+    #[napi]
+    pub fn compute_pagerank(
+        &self,
+        collection: String,
+        damping: Option<f64>,
+        iterations: Option<u32>,
+    ) -> Result<()> {
+        self.inner
+            .compute_pagerank(&collection, damping, iterations)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn get_pagerank(&self, collection: String, doc_id: String) -> Result<Option<f64>> {
+        self.inner
+            .get_pagerank(&collection, &doc_id)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn top_by_pagerank(&self, collection: String, limit: u32) -> Result<serde_json::Value> {
+        let top = self.inner
+            .top_by_pagerank(&collection, limit as usize)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&top)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
 }

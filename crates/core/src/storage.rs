@@ -61,6 +61,15 @@ impl Storage {
 
             CREATE INDEX IF NOT EXISTS _edges_target 
                 ON _edges(collection, target, edge_type);
+
+            -- PageRank cache
+            CREATE TABLE IF NOT EXISTS _pagerank (
+                collection TEXT NOT NULL,
+                doc_id TEXT NOT NULL,
+                rank REAL NOT NULL,
+                computed_at INTEGER NOT NULL,
+                PRIMARY KEY (collection, doc_id)
+            );
             "#,
         )?;
         Ok(())

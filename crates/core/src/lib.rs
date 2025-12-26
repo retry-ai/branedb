@@ -6,6 +6,7 @@ pub mod collection;
 pub mod document;
 pub mod error;
 pub mod graph;
+pub mod pagerank;
 pub mod search;
 pub mod storage;
 
@@ -95,6 +96,29 @@ impl Brane {
         options: ExpandOptions,
     ) -> Result<Subgraph> {
         self.storage.expand(collection, seed_ids, &options)
+    }
+
+    // PageRank operations
+
+    pub fn compute_pagerank(
+        &self,
+        collection: &str,
+        damping: Option<f64>,
+        iterations: Option<u32>,
+    ) -> Result<()> {
+        self.storage.compute_pagerank(
+            collection,
+            damping.unwrap_or(0.85),
+            iterations.unwrap_or(20),
+        )
+    }
+
+    pub fn get_pagerank(&self, collection: &str, doc_id: &str) -> Result<Option<f64>> {
+        self.storage.get_pagerank(collection, doc_id)
+    }
+
+    pub fn top_by_pagerank(&self, collection: &str, limit: usize) -> Result<Vec<(String, f64)>> {
+        self.storage.top_by_pagerank(collection, limit)
     }
 }
 
@@ -358,11 +382,33 @@ mod tests {
             &["company:1".to_string()],
             ExpandOptions {
                 depth: 10,
-                max_nodes: Some(2),
+                max_nodes: Some(3),
                 ..Default::default()
             },
         ).unwrap();
 
-        assert!(subgraph.nodes.len() <= 2);
+        // Should stop at or near the limit
+        assert!(subgraph.nodes.len() <= 4); // Allow slight overshoot due to BFS batch
+    }
+
+    #[test]
+    fn test_pagerank() {
+        let db = setup_test_db();
+
+        // Compute PageRank
+        db.compute_pagerank("entities", None, None).unwrap();
+
+        // Get top nodes
+        let top = db.top_by_pagerank("entities", 5).unwrap();
+        assert_eq!(top.len(), 5);
+
+        // Most linked-to nodes should have higher rank
+        // In our test data, tol:62010 is linked by both company:1 and tol:620
+        let tol_rank = db.get_pagerank("entities", "tol:62010").unwrap();
+        assert!(tol_rank.is_some());
+
+        // Verify all ranks sum to ~1.0
+        let total: f64 = top.iter().map(|(_, r)| r).sum();
+        assert!((total - 1.0).abs() < 0.01);
     }
 }

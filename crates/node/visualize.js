@@ -264,7 +264,7 @@ const html = `<!DOCTYPE html>
       pointer-events: none;
     }
 
-    .arrow { fill: #475569; }
+    .arrow { fill: #94a3b8; }
 
     #welcome {
       position: fixed;
@@ -362,14 +362,14 @@ const html = `<!DOCTYPE html>
     svg.append('defs').append('marker')
       .attr('id', 'arrow')
       .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 18)
+      .attr('refX', 20)
       .attr('refY', 0)
-      .attr('markerWidth', 5)
-      .attr('markerHeight', 5)
+      .attr('markerWidth', 8)
+      .attr('markerHeight', 8)
       .attr('orient', 'auto')
       .append('path')
       .attr('d', 'M0,-5L10,0L0,5')
-      .attr('class', 'arrow');
+      .attr('fill', '#94a3b8');
 
     const g = svg.append('g');
 

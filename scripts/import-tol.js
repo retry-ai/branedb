@@ -12,7 +12,7 @@
  *   node scripts/import-tol.js <path-to-tol.json> [db-path]
  *
  * Example:
- *   node scripts/import-tol.js ./data/tol-2025.json ./data/branedb.db
+ *   node scripts/import-tol.js examples/data/classificationItems.json ./data/branedb.db
  */
 
 const fs = require('fs');
@@ -48,229 +48,93 @@ const dbPath = args[1] || ':memory:';
 
 // Load TOL data
 console.log(`Loading TOL data from: ${tolFilePath}`);
-let tolData;
+let items;
 try {
     const rawData = fs.readFileSync(tolFilePath, 'utf8');
-    tolData = JSON.parse(rawData);
+    items = JSON.parse(rawData);
 } catch (e) {
     console.error(`Error reading TOL file: ${e.message}`);
     process.exit(1);
 }
 
-// Analyze the data structure
-console.log('\n=== Data Structure Analysis ===');
-if (Array.isArray(tolData)) {
-    console.log(`Root is array with ${tolData.length} items`);
-    if (tolData.length > 0) {
-        console.log('First item keys:', Object.keys(tolData[0]));
-        console.log('Sample item:', JSON.stringify(tolData[0], null, 2));
-    }
-} else if (typeof tolData === 'object') {
-    console.log('Root is object with keys:', Object.keys(tolData));
-    // Check common patterns
-    const possibleArrayKeys = ['classificationItems', 'items', 'data', 'results'];
-    for (const key of possibleArrayKeys) {
-        if (Array.isArray(tolData[key])) {
-            console.log(`Found array at '${key}' with ${tolData[key].length} items`);
-            if (tolData[key].length > 0) {
-                console.log('First item keys:', Object.keys(tolData[key][0]));
-                console.log('Sample item:', JSON.stringify(tolData[key][0], null, 2));
-            }
-            tolData = tolData[key]; // Use this array
-            break;
-        }
-    }
-}
-
-// Extract items array
-let items = Array.isArray(tolData) ? tolData : [];
-if (items.length === 0) {
-    console.error('Could not find classification items in the data');
+if (!Array.isArray(items)) {
+    console.error('Expected JSON array of classification items');
     process.exit(1);
 }
 
-console.log(`\nFound ${items.length} classification items`);
+console.log(`Loaded ${items.length} classification items`);
 
-// Detect field names (Statistics Finland API may use different field names)
-const sampleItem = items[0];
-const fieldMappings = detectFieldMappings(sampleItem);
-console.log('\nDetected field mappings:', fieldMappings);
+// Extract name from classificationItemNames array
+function getName(item, lang = 'en') {
+    const names = item.classificationItemNames || [];
+    const entry = names.find(n => n.lang === lang) || names[0];
+    return entry?.name || item.code;
+}
 
-function detectFieldMappings(item) {
-    const mappings = {
-        code: null,
-        name: null,
-        parentCode: null,
-        level: null,
-        description: null
+// Extract description from explanatoryNotes
+function getDescription(item, lang = 'en') {
+    const notes = item.explanatoryNotes || [];
+    if (notes.length === 0) return null;
+
+    const note = notes[0];
+    // Find the index for English
+    const langIndex = (note.lang || []).findIndex(l => l === lang);
+    const idx = langIndex >= 0 ? langIndex : 0;
+
+    const parts = [];
+    if (note.includes?.[idx]) parts.push(note.includes[idx]);
+    if (note.includesAlso?.[idx]) parts.push(note.includesAlso[idx]);
+
+    return parts.length > 0 ? parts.join('\n\n') : null;
+}
+
+// Get hierarchy level name
+function getLevelName(level) {
+    const levels = {
+        1: 'section',      // A, B, C...
+        2: 'division',     // 01, 02, 03...
+        3: 'group',        // 011, 012...
+        4: 'class',        // 0111, 0112...
+        5: 'subclass'      // 01110, 01120...
     };
-
-    const keys = Object.keys(item);
-
-    // Code field detection
-    for (const key of ['code', 'classificationItemCode', 'itemCode', 'id', 'koodiArvo']) {
-        if (keys.includes(key)) {
-            mappings.code = key;
-            break;
-        }
-    }
-
-    // Name field detection
-    for (const key of ['name', 'classificationItemName', 'itemName', 'label', 'nimi', 'officialName']) {
-        if (keys.includes(key)) {
-            mappings.name = key;
-            break;
-        }
-    }
-    // Check for nested name object
-    if (!mappings.name && item.classificationItemNames) {
-        mappings.name = 'classificationItemNames';
-    }
-
-    // Parent code detection
-    for (const key of ['parentCode', 'parentItemCode', 'parent', 'parentClassificationItemCode']) {
-        if (keys.includes(key)) {
-            mappings.parentCode = key;
-            break;
-        }
-    }
-
-    // Level detection
-    for (const key of ['level', 'hierarchyLevel', 'classificationIndexEntry']) {
-        if (keys.includes(key)) {
-            mappings.level = key;
-            break;
-        }
-    }
-
-    // Description detection
-    for (const key of ['description', 'note', 'explanatoryNotes', 'notes']) {
-        if (keys.includes(key)) {
-            mappings.description = key;
-            break;
-        }
-    }
-
-    return mappings;
-}
-
-// Extract value from item using field mapping
-function getValue(item, field, mappings) {
-    const key = mappings[field];
-    if (!key) return null;
-
-    const value = item[key];
-
-    // Handle nested structures (e.g., classificationItemNames array)
-    if (Array.isArray(value)) {
-        // Find English name or first available
-        const englishEntry = value.find(v => v.lang === 'en' || v.language === 'en');
-        if (englishEntry) return englishEntry.name || englishEntry.value;
-        if (value.length > 0) return value[0].name || value[0].value || value[0];
-    }
-
-    // Handle object with language keys
-    if (typeof value === 'object' && value !== null) {
-        return value.en || value.fi || value.sv || Object.values(value)[0];
-    }
-
-    return value;
-}
-
-// Build parent-child relationships from codes if not explicitly provided
-function inferParentCode(code, allCodes) {
-    if (!code || code.length <= 1) return null;
-
-    // TOL codes are hierarchical: A -> 01 -> 011 -> 0111 -> 01110
-    // Try removing last character(s) to find parent
-    for (let len = code.length - 1; len >= 1; len--) {
-        const potentialParent = code.substring(0, len);
-        if (allCodes.has(potentialParent)) {
-            return potentialParent;
-        }
-    }
-
-    // For numeric codes starting with letters (sections)
-    // e.g., code "01" might have parent "A"
-    if (/^\d/.test(code)) {
-        // Map numeric prefixes to section letters (TOL 2008/2025 structure)
-        const sectionMap = {
-            '01': 'A', '02': 'A', '03': 'A',
-            '05': 'B', '06': 'B', '07': 'B', '08': 'B', '09': 'B',
-            '10': 'C', '11': 'C', '12': 'C', '13': 'C', '14': 'C', '15': 'C',
-            '16': 'C', '17': 'C', '18': 'C', '19': 'C', '20': 'C', '21': 'C',
-            '22': 'C', '23': 'C', '24': 'C', '25': 'C', '26': 'C', '27': 'C',
-            '28': 'C', '29': 'C', '30': 'C', '31': 'C', '32': 'C', '33': 'C',
-            '35': 'D',
-            '36': 'E', '37': 'E', '38': 'E', '39': 'E',
-            '41': 'F', '42': 'F', '43': 'F',
-            '45': 'G', '46': 'G', '47': 'G',
-            '49': 'H', '50': 'H', '51': 'H', '52': 'H', '53': 'H',
-            '55': 'I', '56': 'I',
-            '58': 'J', '59': 'J', '60': 'J', '61': 'J', '62': 'J', '63': 'J',
-            '64': 'K', '65': 'K', '66': 'K',
-            '68': 'L',
-            '69': 'M', '70': 'M', '71': 'M', '72': 'M', '73': 'M', '74': 'M', '75': 'M',
-            '77': 'N', '78': 'N', '79': 'N', '80': 'N', '81': 'N', '82': 'N',
-            '84': 'O',
-            '85': 'P',
-            '86': 'Q', '87': 'Q', '88': 'Q',
-            '90': 'R', '91': 'R', '92': 'R', '93': 'R',
-            '94': 'S', '95': 'S', '96': 'S',
-            '97': 'T', '98': 'T',
-            '99': 'U'
-        };
-
-        const prefix = code.substring(0, 2);
-        if (sectionMap[prefix] && allCodes.has(sectionMap[prefix])) {
-            return sectionMap[prefix];
-        }
-    }
-
-    return null;
+    return levels[level] || `level-${level}`;
 }
 
 // Transform TOL items to BraneDB documents
-function transformItems(items, mappings) {
-    // First pass: collect all codes
-    const allCodes = new Set();
-    for (const item of items) {
-        const code = getValue(item, 'code', mappings);
-        if (code) allCodes.add(code);
-    }
-
-    console.log(`\nCollected ${allCodes.size} unique codes`);
-
-    // Second pass: transform items with relationships
+function transformItems(items) {
     const documents = [];
-    const stats = { withParent: 0, roots: 0 };
+    const stats = {
+        byLevel: {},
+        withParent: 0,
+        roots: 0
+    };
 
     for (const item of items) {
-        const code = getValue(item, 'code', mappings);
+        const code = item.code;
         if (!code) continue;
 
-        const name = getValue(item, 'name', mappings);
-        let parentCode = getValue(item, 'parentCode', mappings);
-        const level = getValue(item, 'level', mappings);
-        const description = getValue(item, 'description', mappings);
+        const name = getName(item);
+        const level = Math.floor(item.level || 0);
+        const parentCode = item.parentCode;
+        const description = getDescription(item);
 
-        // Infer parent if not provided
-        if (!parentCode) {
-            parentCode = inferParentCode(code, allCodes);
-        }
+        // Track stats
+        stats.byLevel[level] = (stats.byLevel[level] || 0) + 1;
 
         // Create document
         const doc = {
             id: `tol:${code}`,
             code: code,
-            name: name || code,
+            name: name,
             type: 'tol',
-            level: level
+            level: level,
+            level_name: getLevelName(level)
         };
 
-        // Add parent relationship as edge (array of IDs)
+        // Add parent relationship as edge
+        // Using "child_of" so we can traverse UP the hierarchy
         if (parentCode) {
-            doc.parent_of = [`tol:${parentCode}`]; // This TOL is a child of parent
+            doc.child_of = [`tol:${parentCode}`];
             stats.withParent++;
         } else {
             stats.roots++;
@@ -281,25 +145,26 @@ function transformItems(items, mappings) {
             doc.description = description;
         }
 
-        // Add original data for reference
-        doc._raw = item;
-
         documents.push(doc);
     }
 
-    console.log(`Transformed ${documents.length} documents`);
-    console.log(`  - Root items (no parent): ${stats.roots}`);
-    console.log(`  - Items with parent: ${stats.withParent}`);
+    console.log(`\nTransformed ${documents.length} documents`);
+    console.log(`Hierarchy levels:`);
+    for (const [level, count] of Object.entries(stats.byLevel).sort((a, b) => a[0] - b[0])) {
+        console.log(`  Level ${level} (${getLevelName(parseInt(level))}): ${count} items`);
+    }
+    console.log(`Root items (sections): ${stats.roots}`);
+    console.log(`Items with parent: ${stats.withParent}`);
 
     return documents;
 }
 
 // Main import function
 async function main() {
-    console.log('\n=== Starting Import ===');
+    console.log('\n=== Transforming Data ===');
 
     // Transform data
-    const documents = transformItems(items, fieldMappings);
+    const documents = transformItems(items);
 
     if (documents.length === 0) {
         console.error('No documents to import');
@@ -308,10 +173,15 @@ async function main() {
 
     // Show sample documents
     console.log('\n=== Sample Documents ===');
-    const samples = documents.slice(0, 3);
-    for (const doc of samples) {
-        const { _raw, ...display } = doc;
-        console.log(JSON.stringify(display, null, 2));
+    // Show one from each level
+    const levels = [1, 2, 3, 4, 5];
+    for (const level of levels) {
+        const sample = documents.find(d => d.level === level);
+        if (sample) {
+            const { description, ...display } = sample;
+            console.log(`Level ${level} (${getLevelName(level)}):`);
+            console.log(`  ${JSON.stringify(display)}`);
+        }
     }
 
     // Initialize BraneDB
@@ -328,7 +198,8 @@ async function main() {
                 { name: 'code', type: 'string', optional: false, facet: true, sort: true },
                 { name: 'name', type: 'string', optional: false, facet: false, sort: true },
                 { name: 'type', type: 'string', optional: false, facet: true, sort: false },
-                { name: 'level', type: 'int32', optional: true, facet: true, sort: true }
+                { name: 'level', type: 'int32', optional: true, facet: true, sort: true },
+                { name: 'level_name', type: 'string', optional: true, facet: true, sort: false }
             ]
         });
         console.log('Created collection: tol');
@@ -340,14 +211,11 @@ async function main() {
         }
     }
 
-    // Remove _raw before import (it's just for debugging)
-    const cleanDocs = documents.map(({ _raw, ...doc }) => doc);
-
     // Bulk import
-    console.log(`\nImporting ${cleanDocs.length} documents...`);
+    console.log(`\nImporting ${documents.length} documents...`);
     const startTime = Date.now();
 
-    const result = db.bulkUpsert('tol', cleanDocs, {
+    const result = db.bulkUpsert('tol', documents, {
         batch_size: 500,
         continue_on_error: true,
         return_errors: true
@@ -374,22 +242,42 @@ async function main() {
     try {
         const searchResult = db.search('tol', 'software', { limit: 5 });
         console.log(`\nSearch for "software": ${searchResult.found} results`);
-        for (const hit of searchResult.hits.slice(0, 3)) {
-            console.log(`  - ${hit.document.code}: ${hit.document.name}`);
+        for (const hit of searchResult.hits.slice(0, 5)) {
+            console.log(`  - [${hit.document.code}] ${hit.document.name} (${hit.document.level_name})`);
         }
     } catch (e) {
         console.log('Search test skipped:', e.message);
     }
 
-    // Show hierarchy example
-    console.log('\n=== Graph Traversal Example ===');
-    console.log('To traverse TOL hierarchy, use:');
-    console.log('  db.traverse("tol", ["tol:62010"], "-parent_of->*")');
-    console.log('  // Finds all ancestors of "Computer programming"');
-    console.log('');
-    console.log('To find competitors (same parent):');
-    console.log('  db.traverse("tol", ["tol:62010"], "-parent_of-><-parent_of-")');
-    console.log('  // Finds siblings at the same level');
+    // Show edges
+    console.log('\n=== Graph Relationships ===');
+
+    // Find a specific code to demonstrate traversal
+    const testCode = '62010'; // Computer programming
+    const testDoc = documents.find(d => d.code === testCode);
+    if (testDoc) {
+        console.log(`\nExample: ${testDoc.name} (${testCode})`);
+        console.log(`  child_of: ${testDoc.child_of?.join(', ') || 'none'}`);
+    }
+
+    console.log('\n=== Usage Examples ===');
+    console.log(`
+// Find all ancestors of "Computer programming" (62010)
+db.traverse("tol", ["tol:62010"], "-child_of->*")
+// Returns: 6201 -> 620 -> 62 -> J
+
+// Find siblings (same parent = competitors in same group)
+db.traverse("tol", ["tol:62010"], "-child_of-><-child_of-")
+// Returns: 62020, 62030, 62090 (other computer services)
+
+// Find all descendants of "Information and communication" (J)
+db.traverse("tol", ["tol:J"], "<-child_of-*")
+// Returns: all codes under section J
+
+// Later with companies: find competitors
+// Company -> TOL -> parent TOL -> sibling TOLs -> other companies
+db.traverse("entities", ["company:123"], "-classified_as->-child_of-><-child_of-<-classified_as-")
+`);
 
     if (dbPath !== ':memory:') {
         console.log(`\nDatabase saved to: ${dbPath}`);

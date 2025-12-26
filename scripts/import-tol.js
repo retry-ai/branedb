@@ -3,16 +3,14 @@
  * TOL (Toimialaluokitus) Import Script for BraneDB
  *
  * Imports Finnish Industry Classification data with hierarchical relationships.
- * This enables:
- * - Traversing the full TOL chain per company
- * - Discovering competitors at any hierarchy level
- * - Graph-based industry analysis
+ * Supports multiple TOL versions (2008, 2025, etc.)
  *
  * Usage:
- *   node scripts/import-tol.js <path-to-tol.json> [db-path]
+ *   node scripts/import-tol.js <path-to-tol.json> [db-path] [--collection=name]
  *
  * Example:
  *   node scripts/import-tol.js examples/data/classificationItems.json ./data/branedb.db
+ *   node scripts/import-tol.js examples/data/classificationItems-2008.json ./data/branedb.db --collection=tol2008
  */
 
 const fs = require('fs');
@@ -34,17 +32,40 @@ try {
 
 // Parse command line arguments
 const args = process.argv.slice(2);
-if (args.length < 1) {
-    console.error('Usage: node import-tol.js <path-to-tol.json> [db-path]');
+const flags = args.filter(a => a.startsWith('--'));
+const positional = args.filter(a => !a.startsWith('--'));
+
+if (positional.length < 1) {
+    console.error('Usage: node import-tol.js <path-to-tol.json> [db-path] [options]');
     console.error('');
     console.error('Arguments:');
     console.error('  path-to-tol.json  Path to the TOL classification JSON file');
     console.error('  db-path           Path to BraneDB database (default: :memory:)');
+    console.error('');
+    console.error('Options:');
+    console.error('  --collection=name Collection name (default: tol)');
+    console.error('  --prefix=prefix   ID prefix (default: tol)');
+    console.error('');
+    console.error('Examples:');
+    console.error('  node import-tol.js examples/data/classificationItems.json ./data/db.db');
+    console.error('  node import-tol.js examples/data/classificationItems-2008.json ./data/db.db --collection=tol2008 --prefix=tol2008');
     process.exit(1);
 }
 
-const tolFilePath = args[0];
-const dbPath = args[1] || ':memory:';
+const tolFilePath = positional[0];
+const dbPath = positional[1] || ':memory:';
+
+// Parse flags
+let collectionName = 'tol';
+let idPrefix = 'tol';
+
+for (const flag of flags) {
+    if (flag.startsWith('--collection=')) {
+        collectionName = flag.split('=')[1];
+    } else if (flag.startsWith('--prefix=')) {
+        idPrefix = flag.split('=')[1];
+    }
+}
 
 // Load TOL data
 console.log(`Loading TOL data from: ${tolFilePath}`);
@@ -101,7 +122,7 @@ function getLevelName(level) {
 }
 
 // Transform TOL items to BraneDB documents
-function transformItems(items) {
+function transformItems(items, prefix) {
     const documents = [];
     const stats = {
         byLevel: {},
@@ -121,12 +142,12 @@ function transformItems(items) {
         // Track stats
         stats.byLevel[level] = (stats.byLevel[level] || 0) + 1;
 
-        // Create document
+        // Create document with configurable prefix
         const doc = {
-            id: `tol:${code}`,
+            id: `${prefix}:${code}`,
             code: code,
             name: name,
-            type: 'tol',
+            type: prefix,  // Use prefix as type for easy filtering
             level: level,
             level_name: getLevelName(level)
         };
@@ -134,7 +155,7 @@ function transformItems(items) {
         // Add parent relationship as edge
         // Using "child_of" so we can traverse UP the hierarchy
         if (parentCode) {
-            doc.child_of = [`tol:${parentCode}`];
+            doc.child_of = [`${prefix}:${parentCode}`];
             stats.withParent++;
         } else {
             stats.roots++;
@@ -149,6 +170,7 @@ function transformItems(items) {
     }
 
     console.log(`\nTransformed ${documents.length} documents`);
+    console.log(`ID prefix: ${prefix}`);
     console.log(`Hierarchy levels:`);
     for (const [level, count] of Object.entries(stats.byLevel).sort((a, b) => a[0] - b[0])) {
         console.log(`  Level ${level} (${getLevelName(parseInt(level))}): ${count} items`);
@@ -162,9 +184,11 @@ function transformItems(items) {
 // Main import function
 async function main() {
     console.log('\n=== Transforming Data ===');
+    console.log(`Collection: ${collectionName}`);
+    console.log(`ID Prefix: ${idPrefix}`);
 
     // Transform data
-    const documents = transformItems(items);
+    const documents = transformItems(items, idPrefix);
 
     if (documents.length === 0) {
         console.error('No documents to import');
@@ -193,7 +217,7 @@ async function main() {
     // Create collection
     try {
         db.createCollection({
-            name: 'tol',
+            name: collectionName,
             fields: [
                 { name: 'code', type: 'string', optional: false, facet: true, sort: true },
                 { name: 'name', type: 'string', optional: false, facet: false, sort: true },
@@ -202,10 +226,10 @@ async function main() {
                 { name: 'level_name', type: 'string', optional: true, facet: true, sort: false }
             ]
         });
-        console.log('Created collection: tol');
+        console.log(`Created collection: ${collectionName}`);
     } catch (e) {
         if (e.message.includes('already exists')) {
-            console.log('Collection "tol" already exists, will upsert documents');
+            console.log(`Collection "${collectionName}" already exists, will upsert documents`);
         } else {
             throw e;
         }
@@ -215,7 +239,7 @@ async function main() {
     console.log(`\nImporting ${documents.length} documents...`);
     const startTime = Date.now();
 
-    const result = db.bulkUpsert('tol', documents, {
+    const result = db.bulkUpsert(collectionName, documents, {
         batch_size: 500,
         continue_on_error: true,
         return_errors: true
@@ -240,7 +264,7 @@ async function main() {
 
     // Search for software-related TOLs
     try {
-        const searchResult = db.search('tol', 'software', { limit: 5 });
+        const searchResult = db.search(collectionName, 'software', { limit: 5 });
         console.log(`\nSearch for "software": ${searchResult.found} results`);
         for (const hit of searchResult.hits.slice(0, 5)) {
             console.log(`  - [${hit.document.code}] ${hit.document.name} (${hit.document.level_name})`);
@@ -263,15 +287,15 @@ async function main() {
     console.log('\n=== Usage Examples ===');
     console.log(`
 // Find all ancestors of "Computer programming" (62010)
-db.traverse("tol", ["tol:62010"], "-child_of->*")
+db.traverse("${collectionName}", ["${idPrefix}:62010"], "-child_of->*")
 // Returns: 6201 -> 620 -> 62 -> J
 
 // Find siblings (same parent = competitors in same group)
-db.traverse("tol", ["tol:62010"], "-child_of-><-child_of-")
+db.traverse("${collectionName}", ["${idPrefix}:62010"], "-child_of-><-child_of-")
 // Returns: 62020, 62030, 62090 (other computer services)
 
 // Find all descendants of "Information and communication" (J)
-db.traverse("tol", ["tol:J"], "<-child_of-*")
+db.traverse("${collectionName}", ["${idPrefix}:J"], "<-child_of-*")
 // Returns: all codes under section J
 
 // Later with companies: find competitors

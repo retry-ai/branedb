@@ -2,8 +2,21 @@ const { Brane } = require('./index.js');
 const fs = require('fs');
 const { execSync } = require('child_process');
 
-const dbPath = process.argv[2] || ':memory:';
-const collection = process.argv[3] || 'entities';
+// Parse arguments
+const args = process.argv.slice(2);
+const flags = args.filter(a => a.startsWith('--'));
+const positional = args.filter(a => !a.startsWith('--'));
+
+const dbPath = positional[0] || ':memory:';
+const collection = positional[1] || 'entities';
+
+// Parse flags for max nodes (0 = unlimited)
+let maxNodes = 0; // Default: no limit
+for (const flag of flags) {
+  if (flag.startsWith('--max-nodes=')) {
+    maxNodes = parseInt(flag.split('=')[1]) || 0;
+  }
+}
 
 const db = new Brane(dbPath);
 
@@ -59,14 +72,26 @@ if (!targetCollection) {
   process.exit(1);
 }
 
-const allDocs = db.listDocuments(collection, 1000, 0);
+// Get all documents - use large limit to get everything
+const docLimit = maxNodes > 0 ? maxNodes : 100000;
+const allDocs = db.listDocuments(collection, docLimit, 0);
 const seedIds = allDocs.map(d => d.id);
-const graph = db.expand(collection, seedIds, { depth: 10, max_nodes: 1000 });
+
+// Expand with configurable max_nodes (0 means use all seeds)
+const expandOptions = { depth: 10 };
+if (maxNodes > 0) {
+  expandOptions.max_nodes = maxNodes;
+} else {
+  expandOptions.max_nodes = Math.max(allDocs.length, 100000);
+}
+const graph = db.expand(collection, seedIds, expandOptions);
+
+console.log(`Loaded ${allDocs.length} documents, expanded to ${graph.nodes.length} nodes with ${graph.edges.length} edges`);
 
 // Get PageRank data
 let pagerankData = {};
 try {
-  const topRanks = db.topByPagerank(collection, 1000);
+  const topRanks = db.topByPagerank(collection, docLimit);
   topRanks.forEach(([id, rank]) => {
     pagerankData[id] = rank;
   });

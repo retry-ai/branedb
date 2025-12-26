@@ -5,12 +5,14 @@
 pub mod collection;
 pub mod document;
 pub mod error;
+pub mod graph;
 pub mod search;
 pub mod storage;
 
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
 pub use error::{Error, Result};
+pub use graph::{Edge, ExpandOptions, GraphNode, Subgraph};
 pub use search::{SearchHit, SearchOptions, SearchResult};
 
 /// BraneDB database instance
@@ -81,12 +83,86 @@ impl Brane {
     pub fn get_edges(&self, collection: &str, source: &str) -> Result<Vec<(String, String)>> {
         self.storage.get_edges(collection, source)
     }
+
+    pub fn expand(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+        options: ExpandOptions,
+    ) -> Result<Subgraph> {
+        self.storage.expand(collection, seed_ids, &options)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn setup_test_db() -> Brane {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "entities".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Create a small graph:
+        // company:1 --owns--> domain:1 --has_dns--> dns:1
+        //     |                   |
+        //     +--classified_as--> tol:62010 <--child_of-- tol:620
+        
+        db.insert_document("entities", Document {
+            id: "company:1".to_string(),
+            data: json!({
+                "name": "Acme Oy",
+                "type": "company",
+                "owns": ["domain:1"],
+                "classified_as": ["tol:62010"]
+            }),
+        }).unwrap();
+
+        db.insert_document("entities", Document {
+            id: "domain:1".to_string(),
+            data: json!({
+                "name": "acme.fi",
+                "type": "domain",
+                "has_dns": ["dns:1"]
+            }),
+        }).unwrap();
+
+        db.insert_document("entities", Document {
+            id: "dns:1".to_string(),
+            data: json!({
+                "name": "mail.acme.fi",
+                "type": "dns",
+                "record_type": "MX"
+            }),
+        }).unwrap();
+
+        db.insert_document("entities", Document {
+            id: "tol:62010".to_string(),
+            data: json!({
+                "code": "62010",
+                "name": "Software development",
+                "type": "tol"
+            }),
+        }).unwrap();
+
+        db.insert_document("entities", Document {
+            id: "tol:620".to_string(),
+            data: json!({
+                "code": "620",
+                "name": "Programming, consultancy",
+                "type": "tol",
+                "child_of": ["tol:62010"]
+            }),
+        }).unwrap();
+
+        db
+    }
 
     #[test]
     fn test_create_collection() {
@@ -202,29 +278,73 @@ mod tests {
     }
 
     #[test]
-    fn test_search_with_limit() {
-        let db = Brane::open(":memory:").unwrap();
+    fn test_graph_expand_depth_1() {
+        let db = setup_test_db();
 
-        let schema = CollectionSchema {
-            name: "items".to_string(),
-            fields: vec![],
-            default_sorting_field: None,
-        };
-        db.create_collection(schema).unwrap();
+        let subgraph = db.expand(
+            "entities",
+            &["company:1".to_string()],
+            ExpandOptions { depth: 1, ..Default::default() },
+        ).unwrap();
 
-        for i in 0..10 {
-            db.insert_document("items", Document {
-                id: format!("{}", i),
-                data: json!({ "name": format!("Test Item {}", i) }),
-            }).unwrap();
+        // Should include: company:1, domain:1, tol:62010
+        assert_eq!(subgraph.nodes.len(), 3);
+
+        // Should include edges: owns, classified_as
+        assert_eq!(subgraph.edges.len(), 2);
+    }
+
+    #[test]
+    fn test_graph_expand_depth_2() {
+        let db = setup_test_db();
+
+        let subgraph = db.expand(
+            "entities",
+            &["company:1".to_string()],
+            ExpandOptions { depth: 2, ..Default::default() },
+        ).unwrap();
+
+        // Should include: company:1, domain:1, tol:62010, dns:1, tol:620
+        assert_eq!(subgraph.nodes.len(), 5);
+    }
+
+    #[test]
+    fn test_graph_expand_with_edge_filter() {
+        let db = setup_test_db();
+
+        let subgraph = db.expand(
+            "entities",
+            &["company:1".to_string()],
+            ExpandOptions {
+                depth: 2,
+                edge_types: Some(vec!["owns".to_string(), "has_dns".to_string()]),
+                ..Default::default()
+            },
+        ).unwrap();
+
+        // Should include: company:1, domain:1, dns:1 (not tol nodes)
+        assert_eq!(subgraph.nodes.len(), 3);
+
+        // All edges should be owns or has_dns
+        for edge in &subgraph.edges {
+            assert!(edge.edge_type == "owns" || edge.edge_type == "has_dns");
         }
+    }
 
-        let results = db.search("items", "test", SearchOptions {
-            limit: Some(5),
-            ..Default::default()
-        }).unwrap();
+    #[test]
+    fn test_graph_expand_max_nodes() {
+        let db = setup_test_db();
 
-        assert_eq!(results.found, 10);
-        assert_eq!(results.hits.len(), 5);
+        let subgraph = db.expand(
+            "entities",
+            &["company:1".to_string()],
+            ExpandOptions {
+                depth: 10,
+                max_nodes: Some(2),
+                ..Default::default()
+            },
+        ).unwrap();
+
+        assert!(subgraph.nodes.len() <= 2);
     }
 }

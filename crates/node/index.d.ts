@@ -11,6 +11,36 @@ export declare class Brane {
   deleteCollection(name: string): void
   insert(collection: string, id: string, data: any): void
   upsert(collection: string, id: string, data: any): void
+  /**
+   * Bulk insert documents with optimized transaction batching.
+   *
+   * Options:
+   * - batch_size: Number of documents per transaction batch (default: 1000)
+   * - continue_on_error: Whether to continue on error (default: true)
+   * - return_errors: Whether to return individual errors (default: true)
+   *
+   * Returns:
+   * - imported: Number of documents successfully imported
+   * - failed: Number of documents that failed to import
+   * - import_time_ms: Time taken in milliseconds
+   * - errors: Array of { id, error } for failed documents
+   */
+  bulkInsert(collection: string, documents: Array<any>, options?: any | undefined | null): any
+  /**
+   * Bulk upsert documents with optimized transaction batching.
+   *
+   * Options:
+   * - batch_size: Number of documents per transaction batch (default: 1000)
+   * - continue_on_error: Whether to continue on error (default: true)
+   * - return_errors: Whether to return individual errors (default: true)
+   *
+   * Returns:
+   * - imported: Number of documents successfully imported
+   * - failed: Number of documents that failed to import
+   * - import_time_ms: Time taken in milliseconds
+   * - errors: Array of { id, error } for failed documents
+   */
+  bulkUpsert(collection: string, documents: Array<any>, options?: any | undefined | null): any
   get(collection: string, id: string): any
   listDocuments(collection: string, limit?: number | undefined | null, offset?: number | undefined | null): any
   delete(collection: string, id: string): void

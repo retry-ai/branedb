@@ -31,6 +31,9 @@ impl Storage {
             Error::Database(e)
         })?;
 
+        // Index for full-text search
+        self.index_document(collection, doc)?;
+
         // Extract and store edges
         self.extract_edges(collection, &doc.id, &doc.data)?;
 
@@ -48,6 +51,9 @@ impl Storage {
                 updated_at = excluded.updated_at",
             params![collection, doc.id, doc.data.to_string(), now, now],
         )?;
+
+        // Re-index for full-text search
+        self.index_document(collection, doc)?;
 
         // Clear old edges and extract new ones
         self.conn().execute(
@@ -91,6 +97,9 @@ impl Storage {
             )));
         }
 
+        // Remove from FTS index
+        self.unindex_document(collection, id)?;
+
         // Delete associated edges
         self.conn().execute(
             "DELETE FROM _edges WHERE collection = ?1 AND (source = ?2 OR target = ?2)",
@@ -103,11 +112,9 @@ impl Storage {
     fn extract_edges(&self, collection: &str, source_id: &str, data: &Value) -> Result<()> {
         if let Value::Object(map) = data {
             for (key, value) in map {
-                // Check if value is an array of strings (edge references)
                 if let Value::Array(arr) = value {
                     let all_strings = arr.iter().all(|v| v.is_string());
                     if all_strings && !arr.is_empty() {
-                        // Assume this is an edge field
                         for target in arr {
                             if let Value::String(target_id) = target {
                                 self.conn().execute(

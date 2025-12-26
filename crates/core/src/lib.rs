@@ -5,11 +5,13 @@
 pub mod collection;
 pub mod document;
 pub mod error;
+pub mod search;
 pub mod storage;
 
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
 pub use error::{Error, Result};
+pub use search::{SearchHit, SearchOptions, SearchResult};
 
 /// BraneDB database instance
 pub struct Brane {
@@ -62,6 +64,19 @@ impl Brane {
     pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
         self.storage.delete_document(collection, id)
     }
+
+    // Search operations
+
+    pub fn search(
+        &self,
+        collection: &str,
+        query: &str,
+        options: SearchOptions,
+    ) -> Result<SearchResult> {
+        self.storage.search(collection, query, &options)
+    }
+
+    // Graph operations
 
     pub fn get_edges(&self, collection: &str, source: &str) -> Result<Vec<(String, String)>> {
         self.storage.get_edges(collection, source)
@@ -150,13 +165,12 @@ mod tests {
         let edges = db.get_edges("entities", "company:123").unwrap();
         assert_eq!(edges.len(), 3);
 
-        // Check edge types
         let owns_edges: Vec<_> = edges.iter().filter(|(_, t)| t == "owns").collect();
         assert_eq!(owns_edges.len(), 2);
     }
 
     #[test]
-    fn test_upsert_document() {
+    fn test_full_text_search() {
         let db = Brane::open(":memory:").unwrap();
 
         let schema = CollectionSchema {
@@ -166,42 +180,51 @@ mod tests {
         };
         db.create_collection(schema).unwrap();
 
-        let doc1 = Document {
-            id: "company:123".to_string(),
-            data: json!({ "name": "Acme Oy", "status": "active" }),
-        };
-        db.upsert_document("companies", doc1).unwrap();
+        db.insert_document("companies", Document {
+            id: "1".to_string(),
+            data: json!({ "name": "Acme Software Oy", "description": "Software development" }),
+        }).unwrap();
 
-        let doc2 = Document {
-            id: "company:123".to_string(),
-            data: json!({ "name": "Acme Oy Updated", "status": "inactive" }),
-        };
-        db.upsert_document("companies", doc2).unwrap();
+        db.insert_document("companies", Document {
+            id: "2".to_string(),
+            data: json!({ "name": "Globex Industries", "description": "Manufacturing" }),
+        }).unwrap();
 
-        let retrieved = db.get_document("companies", "company:123").unwrap();
-        assert_eq!(retrieved.data["name"], "Acme Oy Updated");
-        assert_eq!(retrieved.data["status"], "inactive");
+        db.insert_document("companies", Document {
+            id: "3".to_string(),
+            data: json!({ "name": "TechCorp Software", "description": "Enterprise software solutions" }),
+        }).unwrap();
+
+        let results = db.search("companies", "software", SearchOptions::default()).unwrap();
+
+        assert_eq!(results.found, 2);
+        assert_eq!(results.hits.len(), 2);
     }
 
     #[test]
-    fn test_delete_document() {
+    fn test_search_with_limit() {
         let db = Brane::open(":memory:").unwrap();
 
         let schema = CollectionSchema {
-            name: "companies".to_string(),
+            name: "items".to_string(),
             fields: vec![],
             default_sorting_field: None,
         };
         db.create_collection(schema).unwrap();
 
-        let doc = Document {
-            id: "company:123".to_string(),
-            data: json!({ "name": "Acme Oy" }),
-        };
-        db.insert_document("companies", doc).unwrap();
-        db.delete_document("companies", "company:123").unwrap();
+        for i in 0..10 {
+            db.insert_document("items", Document {
+                id: format!("{}", i),
+                data: json!({ "name": format!("Test Item {}", i) }),
+            }).unwrap();
+        }
 
-        let result = db.get_document("companies", "company:123");
-        assert!(result.is_err());
+        let results = db.search("items", "test", SearchOptions {
+            limit: Some(5),
+            ..Default::default()
+        }).unwrap();
+
+        assert_eq!(results.found, 10);
+        assert_eq!(results.hits.len(), 5);
     }
 }

@@ -1,4 +1,6 @@
-use branedb_core::{Brane as BraneCore, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions};
+use branedb_core::{
+    Brane as BraneCore, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions,
+};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 

@@ -311,16 +311,27 @@ const html = `<!DOCTYPE html>
       <div id="autocomplete"></div>
       <div id="match-count"></div>
     </div>
-    <div>
-      <label>Expansion depth</label>
-      <select id="depthSelect">
-        <option value="0">Direct matches only</option>
-        <option value="1">1 hop</option>
-        <option value="2">2 hops</option>
-        <option value="3" selected>3 hops</option>
-        <option value="5">5 hops</option>
-        <option value="999">Unlimited</option>
-      </select>
+    <div class="row">
+      <div style="flex:1">
+        <label>Expansion depth</label>
+        <select id="depthSelect">
+          <option value="0">Direct matches only</option>
+          <option value="1">1 hop</option>
+          <option value="2">2 hops</option>
+          <option value="3" selected>3 hops</option>
+          <option value="5">5 hops</option>
+          <option value="999">Unlimited</option>
+        </select>
+      </div>
+      <div style="flex:1">
+        <label>Node size</label>
+        <select id="nodeSizeSelect">
+          <option value="6">Small</option>
+          <option value="10" selected>Medium</option>
+          <option value="16">Large</option>
+          <option value="24">Extra Large</option>
+        </select>
+      </div>
     </div>
     <div class="row">
       <button onclick="performSearch()">Search</button>
@@ -585,12 +596,14 @@ const html = `<!DOCTYPE html>
 
       if (visibleNodes.length === 0) return;
 
+      const nodeSize = parseInt(document.getElementById('nodeSizeSelect').value) || 10;
+
       // Simulation
       simulation = d3.forceSimulation(visibleNodes)
-        .force('link', d3.forceLink(visibleLinks).id(d => d.id).distance(80).strength(0.5))
-        .force('charge', d3.forceManyBody().strength(-200))
+        .force('link', d3.forceLink(visibleLinks).id(d => d.id).distance(60 + nodeSize * 2).strength(0.5))
+        .force('charge', d3.forceManyBody().strength(-150 - nodeSize * 10))
         .force('center', d3.forceCenter(width / 2, height / 2))
-        .force('collision', d3.forceCollide().radius(30));
+        .force('collision', d3.forceCollide().radius(nodeSize + 20));
 
       // Links
       const link = linkGroup.selectAll('path')
@@ -621,11 +634,11 @@ const html = `<!DOCTYPE html>
           .on('end', dragended));
 
       node.append('circle')
-        .attr('r', 10)
+        .attr('r', nodeSize)
         .attr('fill', d => typeColors[d.type] || typeColors.default);
 
       node.append('text')
-        .attr('dy', 22)
+        .attr('dy', nodeSize + 12)
         .attr('text-anchor', 'middle')
         .text(d => d.label.length > 20 ? d.label.substring(0, 18) + '...' : d.label);
 
@@ -733,6 +746,11 @@ const html = `<!DOCTYPE html>
     document.getElementById('depthSelect').addEventListener('change', () => {
       const query = document.getElementById('searchInput').value.trim();
       if (query) performSearch();
+    });
+
+    // Re-render when node size changes
+    document.getElementById('nodeSizeSelect').addEventListener('change', () => {
+      if (visibleNodes.length > 0) renderGraph();
     });
 
     window.addEventListener('resize', () => {

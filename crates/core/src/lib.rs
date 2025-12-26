@@ -2,6 +2,7 @@
 //!
 //! "Query the surface. Access the bulk."
 
+pub mod bulk;
 pub mod collection;
 pub mod document;
 pub mod error;
@@ -13,6 +14,7 @@ pub mod path;
 pub mod search;
 pub mod storage;
 
+pub use bulk::{BulkImportError, BulkImportOptions, BulkImportResult};
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
 pub use error::{Error, Result};
@@ -80,6 +82,62 @@ impl Brane {
 
     pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
         self.storage.delete_document(collection, id)
+    }
+
+    // Bulk operations
+
+    /// Bulk insert documents with optimized transaction batching.
+    ///
+    /// This method inserts multiple documents in batches within transactions,
+    /// providing 10-100x better performance than inserting documents one by one.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let docs = vec![
+    ///     Document { id: "1".into(), data: json!({"name": "Alice"}) },
+    ///     Document { id: "2".into(), data: json!({"name": "Bob"}) },
+    /// ];
+    /// let result = db.bulk_insert_documents("users", docs, &BulkImportOptions::default())?;
+    /// println!("Imported {} documents in {}ms", result.imported, result.import_time_ms);
+    /// ```
+    pub fn bulk_insert_documents<I>(
+        &self,
+        collection: &str,
+        documents: I,
+        options: &BulkImportOptions,
+    ) -> Result<BulkImportResult>
+    where
+        I: IntoIterator<Item = Document>,
+    {
+        self.storage
+            .bulk_insert_documents(collection, documents, options)
+    }
+
+    /// Bulk upsert documents with optimized transaction batching.
+    ///
+    /// This method upserts (insert or update) multiple documents in batches,
+    /// providing 10-100x better performance than upserting documents one by one.
+    ///
+    /// # Example
+    /// ```ignore
+    /// let docs = vec![
+    ///     Document { id: "1".into(), data: json!({"name": "Alice", "updated": true}) },
+    ///     Document { id: "2".into(), data: json!({"name": "Bob", "updated": true}) },
+    /// ];
+    /// let result = db.bulk_upsert_documents("users", docs, &BulkImportOptions::default())?;
+    /// println!("Imported {} documents in {}ms", result.imported, result.import_time_ms);
+    /// ```
+    pub fn bulk_upsert_documents<I>(
+        &self,
+        collection: &str,
+        documents: I,
+        options: &BulkImportOptions,
+    ) -> Result<BulkImportResult>
+    where
+        I: IntoIterator<Item = Document>,
+    {
+        self.storage
+            .bulk_upsert_documents(collection, documents, options)
     }
 
     // Search operations

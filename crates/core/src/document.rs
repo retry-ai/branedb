@@ -137,7 +137,7 @@ impl Storage {
         Ok(())
     }
 
-    fn extract_edges(&self, collection: &str, source_id: &str, data: &Value) -> Result<()> {
+    pub(crate) fn extract_edges(&self, collection: &str, source_id: &str, data: &Value) -> Result<()> {
         if let Value::Object(map) = data {
             for (key, value) in map {
                 if let Value::Array(arr) = value {

@@ -5,7 +5,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use branedb_core::{Brane, CollectionSchema, Document, ExpandOptions, SearchOptions};
+use branedb_core::{Brane, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -190,6 +190,13 @@ async fn delete_document(
 #[derive(Deserialize)]
 struct ImportBody {
     documents: Vec<CreateDocumentBody>,
+    /// Batch size for transaction commits (default: 1000)
+    #[serde(default)]
+    batch_size: Option<usize>,
+    /// Whether to insert (fail on duplicate) or upsert (update on duplicate)
+    /// Default is "upsert" for backwards compatibility
+    #[serde(default)]
+    action: Option<String>,
 }
 
 async fn import_documents(
@@ -198,23 +205,45 @@ async fn import_documents(
     Json(body): Json<ImportBody>,
 ) -> Result<Json<Value>, AppError> {
     let db = db.lock().unwrap();
-    let mut imported = 0;
-    let mut errors: Vec<Value> = Vec::new();
 
-    for item in body.documents {
-        let doc = Document {
-            id: item.id.clone(),
+    // Convert documents to the internal format
+    let documents: Vec<Document> = body
+        .documents
+        .into_iter()
+        .map(|item| Document {
+            id: item.id,
             data: item.data,
-        };
-        match db.upsert_document(&collection, doc) {
-            Ok(_) => imported += 1,
-            Err(e) => errors.push(json!({ "id": item.id, "error": e.to_string() })),
-        }
-    }
+        })
+        .collect();
 
-    Ok(Json(
-        json!({ "ok": true, "imported": imported, "errors": errors }),
-    ))
+    let options = BulkImportOptions {
+        batch_size: body.batch_size,
+        continue_on_error: true,
+        return_errors: true,
+    };
+
+    // Use insert or upsert based on action parameter
+    let result = if body.action.as_deref() == Some("insert") {
+        db.bulk_insert_documents(&collection, documents, &options)?
+    } else {
+        // Default to upsert for backwards compatibility
+        db.bulk_upsert_documents(&collection, documents, &options)?
+    };
+
+    // Convert errors to JSON format
+    let errors: Vec<Value> = result
+        .errors
+        .into_iter()
+        .map(|e| json!({ "id": e.id, "error": e.error }))
+        .collect();
+
+    Ok(Json(json!({
+        "ok": true,
+        "imported": result.imported,
+        "failed": result.failed,
+        "import_time_ms": result.import_time_ms,
+        "errors": errors
+    })))
 }
 
 // Search

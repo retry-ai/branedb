@@ -1,8 +1,3 @@
-cd C:\Users\user\Desktop\branedb
-```
-
-Create/update **.gitignore**:
-```
 # Rust
 target/
 Cargo.lock
@@ -15,7 +10,12 @@ crates/node/index.d.ts
 
 # Generated
 *.html
-*.db
+data/*.db
+data/*.db-journal
+crates/node/graph.html
+
+# Extracted data (large files)
+examples/data/prh-data/
 
 # IDE
 .idea/
@@ -24,8 +24,4 @@ crates/node/index.d.ts
 
 # OS
 .DS_Store
-Thumbs.dbdata/*.db
-crates/node/graph.html
-crates/node/graph.html
-crates/node/index.d.ts
-crates/node/index.d.ts
+Thumbs.db

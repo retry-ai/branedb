@@ -25,3 +25,4 @@ examples/data/prh-data/
 # OS
 .DS_Store
 Thumbs.db
+data.db

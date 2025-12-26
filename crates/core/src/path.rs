@@ -71,15 +71,13 @@ impl PathPattern {
             // Determine direction
             let (direction, after_arrow) = if let Some(rest) = remaining.strip_prefix("<-") {
                 // Inbound: <-edge_type-
-                let _end = remaining.find('-').unwrap();
                 let edge_end = rest.find('-').ok_or_else(|| {
                     crate::Error::InvalidSchema("Invalid inbound edge syntax".to_string())
                 })?;
-                let _edge_part = &rest[..edge_end];
                 (Direction::Inbound, &rest[edge_end + 1..])
-            } else if remaining.starts_with('-') {
+            } else if let Some(stripped) = remaining.strip_prefix('-') {
                 // Outbound: -edge_type->
-                (Direction::Outbound, &remaining[1..])
+                (Direction::Outbound, stripped)
             } else {
                 // No more edges, just a final node filter
                 break;
@@ -95,13 +93,14 @@ impl PathPattern {
                     let after = &after_arrow[arrow_pos + 2..];
 
                     // Check for recursion modifier
-                    let (recursive, min_hops, max_hops, rest) = if let Some(stripped) = after.strip_prefix('*') {
-                        (true, 0, None, stripped)
-                    } else if let Some(stripped) = after.strip_prefix('+') {
-                        (true, 1, None, stripped)
-                    } else {
-                        (false, 1, Some(1), after)
-                    };
+                    let (recursive, min_hops, max_hops, rest) =
+                        if let Some(stripped) = after.strip_prefix('*') {
+                            (true, 0, None, stripped)
+                        } else if let Some(stripped) = after.strip_prefix('+') {
+                            (true, 1, None, stripped)
+                        } else {
+                            (false, 1, Some(1), after)
+                        };
 
                     (edge_type, recursive, min_hops, max_hops, rest)
                 } else {
@@ -113,7 +112,7 @@ impl PathPattern {
                     let modifier_and_rest = &after[..space_pos];
 
                     // Re-parse to get edge type from the original
-                    let edge_start = remaining.find("<-").unwrap() + 2;
+                    let edge_start = 2; // After "<-"
                     let edge_end = remaining[edge_start..].find('-').unwrap() + edge_start;
                     let edge_type = remaining[edge_start..edge_end].trim().to_string();
 
@@ -301,11 +300,11 @@ impl Storage {
                         }
 
                         // Continue BFS if under max hops
-                        if step.max_hops.is_none_or(|max| new_hops < max)
-                            && !visited.contains(&target_id)
-                        {
-                            visited.insert(target_id.clone());
-                            queue.push_back((target_id, new_hops, new_path));
+                        if step.max_hops.map_or(true, |max| new_hops < max) {
+                            if !visited.contains(&target_id) {
+                                visited.insert(target_id.clone());
+                                queue.push_back((target_id, new_hops, new_path));
+                            }
                         }
                     }
                 }
@@ -396,7 +395,7 @@ impl Storage {
         match direction {
             Direction::Outbound => {
                 let mut stmt = self.conn().prepare(
-                    "SELECT target FROM _edges WHERE collection = ?1 AND source = ?2 AND edge_type = ?3"
+                    "SELECT target FROM _edges WHERE collection = ?1 AND source = ?2 AND edge_type = ?3",
                 )?;
                 let mut rows = stmt.query(params![collection, node_id, edge_type])?;
 
@@ -414,7 +413,7 @@ impl Storage {
             }
             Direction::Inbound => {
                 let mut stmt = self.conn().prepare(
-                    "SELECT source FROM _edges WHERE collection = ?1 AND target = ?2 AND edge_type = ?3"
+                    "SELECT source FROM _edges WHERE collection = ?1 AND target = ?2 AND edge_type = ?3",
                 )?;
                 let mut rows = stmt.query(params![collection, node_id, edge_type])?;
 

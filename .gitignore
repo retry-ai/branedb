@@ -24,4 +24,4 @@ crates/node/index.d.ts
 
 # OS
 .DS_Store
-Thumbs.db
+Thumbs.dbdata/*.db

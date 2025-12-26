@@ -15,6 +15,8 @@ export declare class Brane {
   listDocuments(collection: string, limit?: number | undefined | null, offset?: number | undefined | null): any
   delete(collection: string, id: string): void
   search(collection: string, query: string, options?: any | undefined | null): any
+  facets(collection: string, fields: Array<string>, filterBy?: string | undefined | null): any
+  searchWithFacets(collection: string, query: string, facetFields: Array<string>, filterBy?: string | undefined | null): any
   expand(collection: string, seedIds: Array<string>, options?: any | undefined | null): any
   computePagerank(collection: string, damping?: number | undefined | null, iterations?: number | undefined | null): void
   getPagerank(collection: string, docId: string): number | null

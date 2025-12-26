@@ -6,29 +6,25 @@ use crate::storage::Storage;
 
 impl Storage {
     /// Compute PageRank for all nodes in a collection
-    pub fn compute_pagerank(
-        &self,
-        collection: &str,
-        damping: f64,
-        iterations: u32,
-    ) -> Result<()> {
+    pub fn compute_pagerank(&self, collection: &str, damping: f64, iterations: u32) -> Result<()> {
         // Get all nodes (documents)
-        let mut stmt = self.conn().prepare(
-            "SELECT id FROM _documents WHERE collection = ?1"
-        )?;
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id FROM _documents WHERE collection = ?1")?;
         let mut rows = stmt.query(params![collection])?;
-        
+
         let mut nodes: Vec<String> = Vec::new();
         while let Some(row) = rows.next()? {
             nodes.push(row.get(0)?);
         }
-        
+
         if nodes.is_empty() {
             return Ok(());
         }
 
         let n = nodes.len();
-        let node_to_idx: HashMap<String, usize> = nodes.iter()
+        let node_to_idx: HashMap<String, usize> = nodes
+            .iter()
             .enumerate()
             .map(|(i, id)| (id.clone(), i))
             .collect();
@@ -37,16 +33,18 @@ impl Storage {
         let mut outbound: Vec<Vec<usize>> = vec![Vec::new(); n];
         let mut inbound: Vec<Vec<usize>> = vec![Vec::new(); n];
 
-        let mut edge_stmt = self.conn().prepare(
-            "SELECT source, target FROM _edges WHERE collection = ?1"
-        )?;
+        let mut edge_stmt = self
+            .conn()
+            .prepare("SELECT source, target FROM _edges WHERE collection = ?1")?;
         let mut edge_rows = edge_stmt.query(params![collection])?;
 
         while let Some(row) = edge_rows.next()? {
             let source: String = row.get(0)?;
             let target: String = row.get(1)?;
 
-            if let (Some(&src_idx), Some(&tgt_idx)) = (node_to_idx.get(&source), node_to_idx.get(&target)) {
+            if let (Some(&src_idx), Some(&tgt_idx)) =
+                (node_to_idx.get(&source), node_to_idx.get(&target))
+            {
                 outbound[src_idx].push(tgt_idx);
                 inbound[tgt_idx].push(src_idx);
             }
@@ -62,7 +60,8 @@ impl Storage {
 
         for _ in 0..iterations {
             // Handle dangling nodes (no outbound edges)
-            let dangling_sum: f64 = nodes.iter()
+            let dangling_sum: f64 = nodes
+                .iter()
                 .enumerate()
                 .filter(|(i, _)| outbound[*i].is_empty())
                 .map(|(i, _)| ranks[i])
@@ -85,7 +84,7 @@ impl Storage {
 
         // Store ranks in database
         let now = chrono::Utc::now().timestamp();
-        
+
         // Clear old ranks
         self.conn().execute(
             "DELETE FROM _pagerank WHERE collection = ?1",
@@ -94,7 +93,7 @@ impl Storage {
 
         // Insert new ranks
         let mut insert_stmt = self.conn().prepare(
-            "INSERT INTO _pagerank (collection, doc_id, rank, computed_at) VALUES (?1, ?2, ?3, ?4)"
+            "INSERT INTO _pagerank (collection, doc_id, rank, computed_at) VALUES (?1, ?2, ?3, ?4)",
         )?;
 
         for (i, node_id) in nodes.iter().enumerate() {
@@ -125,7 +124,7 @@ impl Storage {
             "SELECT doc_id, rank FROM _pagerank 
              WHERE collection = ?1 
              ORDER BY rank DESC 
-             LIMIT ?2"
+             LIMIT ?2",
         )?;
 
         let mut results = Vec::new();

@@ -55,7 +55,7 @@ impl Storage {
 
     pub fn get_collection(&self, name: &str) -> Result<CollectionInfo> {
         let mut stmt = self.conn().prepare(
-            "SELECT name, schema, created_at, updated_at FROM _collections WHERE name = ?1"
+            "SELECT name, schema, created_at, updated_at FROM _collections WHERE name = ?1",
         )?;
 
         let mut rows = stmt.query(params![name])?;
@@ -79,9 +79,9 @@ impl Storage {
     }
 
     pub fn list_collections(&self) -> Result<Vec<CollectionInfo>> {
-        let mut stmt = self.conn().prepare(
-            "SELECT name, created_at, updated_at FROM _collections ORDER BY name"
-        )?;
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT name, created_at, updated_at FROM _collections ORDER BY name")?;
 
         let mut collections = Vec::new();
         let mut rows = stmt.query([])?;
@@ -106,18 +106,21 @@ impl Storage {
     }
 
     pub fn delete_collection(&self, name: &str) -> Result<()> {
-        let changes = self.conn().execute(
-            "DELETE FROM _collections WHERE name = ?1",
-            params![name],
-        )?;
+        let changes = self
+            .conn()
+            .execute("DELETE FROM _collections WHERE name = ?1", params![name])?;
 
         if changes == 0 {
             return Err(Error::NotFound(format!("Collection '{}' not found", name)));
         }
 
         // Delete associated documents and edges
-        self.conn().execute("DELETE FROM _documents WHERE collection = ?1", params![name])?;
-        self.conn().execute("DELETE FROM _edges WHERE collection = ?1", params![name])?;
+        self.conn().execute(
+            "DELETE FROM _documents WHERE collection = ?1",
+            params![name],
+        )?;
+        self.conn()
+            .execute("DELETE FROM _edges WHERE collection = ?1", params![name])?;
 
         Ok(())
     }

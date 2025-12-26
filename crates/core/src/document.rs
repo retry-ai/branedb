@@ -16,20 +16,23 @@ impl Storage {
     pub fn insert_document(&self, collection: &str, doc: &Document) -> Result<()> {
         let now = chrono::Utc::now().timestamp();
 
-        self.conn().execute(
-            "INSERT INTO _documents (collection, id, data, created_at, updated_at) 
+        self.conn()
+            .execute(
+                "INSERT INTO _documents (collection, id, data, created_at, updated_at) 
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![collection, doc.id, doc.data.to_string(), now, now],
-        ).map_err(|e| {
-            if let rusqlite::Error::SqliteFailure(err, _) = &e {
-                if err.code == rusqlite::ErrorCode::ConstraintViolation {
-                    return Error::InvalidSchema(format!(
-                        "Document '{}' already exists in '{}'", doc.id, collection
-                    ));
+                params![collection, doc.id, doc.data.to_string(), now, now],
+            )
+            .map_err(|e| {
+                if let rusqlite::Error::SqliteFailure(err, _) = &e {
+                    if err.code == rusqlite::ErrorCode::ConstraintViolation {
+                        return Error::InvalidSchema(format!(
+                            "Document '{}' already exists in '{}'",
+                            doc.id, collection
+                        ));
+                    }
                 }
-            }
-            Error::Database(e)
-        })?;
+                Error::Database(e)
+            })?;
 
         // Index for full-text search
         self.index_document(collection, doc)?;
@@ -66,9 +69,9 @@ impl Storage {
     }
 
     pub fn get_document(&self, collection: &str, id: &str) -> Result<Document> {
-        let mut stmt = self.conn().prepare(
-            "SELECT id, data FROM _documents WHERE collection = ?1 AND id = ?2"
-        )?;
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id, data FROM _documents WHERE collection = ?1 AND id = ?2")?;
 
         let mut rows = stmt.query(params![collection, id])?;
 
@@ -80,15 +83,21 @@ impl Storage {
             Ok(Document { id, data })
         } else {
             Err(Error::NotFound(format!(
-                "Document '{}' not found in '{}'", id, collection
+                "Document '{}' not found in '{}'",
+                id, collection
             )))
         }
     }
 
-    pub fn list_documents(&self, collection: &str, limit: usize, offset: usize) -> Result<Vec<Document>> {
-        let mut stmt = self.conn().prepare(
-            "SELECT id, data FROM _documents WHERE collection = ?1 LIMIT ?2 OFFSET ?3"
-        )?;
+    pub fn list_documents(
+        &self,
+        collection: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<Document>> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id, data FROM _documents WHERE collection = ?1 LIMIT ?2 OFFSET ?3")?;
 
         let mut docs = Vec::new();
         let mut rows = stmt.query(params![collection, limit as i64, offset as i64])?;
@@ -111,7 +120,8 @@ impl Storage {
 
         if changes == 0 {
             return Err(Error::NotFound(format!(
-                "Document '{}' not found in '{}'", id, collection
+                "Document '{}' not found in '{}'",
+                id, collection
             )));
         }
 
@@ -151,7 +161,7 @@ impl Storage {
 
     pub fn get_edges(&self, collection: &str, source: &str) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn().prepare(
-            "SELECT target, edge_type FROM _edges WHERE collection = ?1 AND source = ?2"
+            "SELECT target, edge_type FROM _edges WHERE collection = ?1 AND source = ?2",
         )?;
 
         let mut edges = Vec::new();

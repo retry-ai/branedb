@@ -1,5 +1,5 @@
-use crate::{Document, Result};
 use crate::filter::FilterOp;
+use crate::{Document, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -26,7 +26,7 @@ pub struct SearchResult {
 pub struct SearchOptions {
     pub query_by: Vec<String>,
     pub filter_by: Option<String>,
-    pub sort_by: Option<String>,  // e.g. "name:asc", "_score:desc", "_rank:desc"
+    pub sort_by: Option<String>, // e.g. "name:asc", "_score:desc", "_rank:desc"
     pub limit: Option<usize>,
     pub offset: Option<usize>,
 }
@@ -100,7 +100,7 @@ impl Storage {
 
         // Parse filter if provided
         let filter = if let Some(filter_str) = &options.filter_by {
-            Some(FilterOp::parse(filter_str).map_err(|e| crate::Error::InvalidSchema(e))?)
+            Some(FilterOp::parse(filter_str).map_err(crate::Error::InvalidSchema)?)
         } else {
             None
         };
@@ -152,7 +152,10 @@ impl Storage {
         if let Some(ref spec) = sort_spec {
             all_hits.sort_by(|a, b| {
                 let cmp = match &spec.field {
-                    SortField::Score => a.score.partial_cmp(&b.score).unwrap_or(std::cmp::Ordering::Equal),
+                    SortField::Score => a
+                        .score
+                        .partial_cmp(&b.score)
+                        .unwrap_or(std::cmp::Ordering::Equal),
                     SortField::PageRank => {
                         let ra = a.pagerank.unwrap_or(0.0);
                         let rb = b.pagerank.unwrap_or(0.0);
@@ -164,21 +167,25 @@ impl Storage {
                         va.partial_cmp(&vb).unwrap_or(std::cmp::Ordering::Equal)
                     }
                 };
-                if spec.descending { cmp.reverse() } else { cmp }
+                if spec.descending {
+                    cmp.reverse()
+                } else {
+                    cmp
+                }
             });
         } else {
             // Default: sort by score descending
-            all_hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+            all_hits.sort_by(|a, b| {
+                b.score
+                    .partial_cmp(&a.score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
         }
 
         let found = all_hits.len();
 
         // Apply pagination
-        let hits: Vec<SearchHit> = all_hits
-            .into_iter()
-            .skip(offset)
-            .take(limit)
-            .collect();
+        let hits: Vec<SearchHit> = all_hits.into_iter().skip(offset).take(limit).collect();
 
         let search_time_ms = start.elapsed().as_millis() as u64;
 

@@ -2,14 +2,14 @@ use serde_json::Value;
 
 #[derive(Debug, Clone)]
 pub enum FilterOp {
-    Eq(String, String),           // field:value
-    Ne(String, String),           // field:!=value
-    In(String, Vec<String>),      // field:[a,b,c]
-    Gt(String, f64),              // field:>100
-    Gte(String, f64),             // field:>=100
-    Lt(String, f64),              // field:<100
-    Lte(String, f64),             // field:<=100
-    Range(String, f64, f64),      // field:[100..200]
+    Eq(String, String),      // field:value
+    Ne(String, String),      // field:!=value
+    In(String, Vec<String>), // field:[a,b,c]
+    Gt(String, f64),         // field:>100
+    Gte(String, f64),        // field:>=100
+    Lt(String, f64),         // field:<100
+    Lte(String, f64),        // field:<=100
+    Range(String, f64, f64), // field:[100..200]
     And(Box<FilterOp>, Box<FilterOp>),
     Or(Box<FilterOp>, Box<FilterOp>),
 }
@@ -18,7 +18,7 @@ impl FilterOp {
     /// Parse a filter string like "type:company && status:active"
     pub fn parse(input: &str) -> Result<Self, String> {
         let input = input.trim();
-        
+
         // Handle OR (lowest precedence)
         if let Some(pos) = Self::find_logical_op(input, "||") {
             let left = Self::parse(&input[..pos])?;
@@ -75,7 +75,9 @@ impl FilterOp {
         // field:>=value
         if let Some(pos) = input.find(":>=") {
             let field = input[..pos].trim().to_string();
-            let value: f64 = input[pos + 3..].trim().parse()
+            let value: f64 = input[pos + 3..]
+                .trim()
+                .parse()
                 .map_err(|_| format!("Invalid number in filter: {}", input))?;
             return Ok(FilterOp::Gte(field, value));
         }
@@ -83,7 +85,9 @@ impl FilterOp {
         // field:<=value
         if let Some(pos) = input.find(":<=") {
             let field = input[..pos].trim().to_string();
-            let value: f64 = input[pos + 3..].trim().parse()
+            let value: f64 = input[pos + 3..]
+                .trim()
+                .parse()
                 .map_err(|_| format!("Invalid number in filter: {}", input))?;
             return Ok(FilterOp::Lte(field, value));
         }
@@ -91,7 +95,9 @@ impl FilterOp {
         // field:>value
         if let Some(pos) = input.find(":>") {
             let field = input[..pos].trim().to_string();
-            let value: f64 = input[pos + 2..].trim().parse()
+            let value: f64 = input[pos + 2..]
+                .trim()
+                .parse()
                 .map_err(|_| format!("Invalid number in filter: {}", input))?;
             return Ok(FilterOp::Gt(field, value));
         }
@@ -100,7 +106,9 @@ impl FilterOp {
         if let Some(pos) = input.find(":") {
             if input[pos + 1..].starts_with('<') {
                 let field = input[..pos].trim().to_string();
-                let value: f64 = input[pos + 2..].trim().parse()
+                let value: f64 = input[pos + 2..]
+                    .trim()
+                    .parse()
                     .map_err(|_| format!("Invalid number in filter: {}", input))?;
                 return Ok(FilterOp::Lt(field, value));
             }
@@ -115,9 +123,13 @@ impl FilterOp {
             if bracket_content.contains("..") {
                 let parts: Vec<&str> = bracket_content.split("..").collect();
                 if parts.len() == 2 {
-                    let min: f64 = parts[0].trim().parse()
+                    let min: f64 = parts[0]
+                        .trim()
+                        .parse()
                         .map_err(|_| format!("Invalid range min: {}", parts[0]))?;
-                    let max: f64 = parts[1].trim().parse()
+                    let max: f64 = parts[1]
+                        .trim()
+                        .parse()
                         .map_err(|_| format!("Invalid range max: {}", parts[1]))?;
                     return Ok(FilterOp::Range(field, min, max));
                 }
@@ -144,52 +156,32 @@ impl FilterOp {
     /// Check if a document matches this filter
     pub fn matches(&self, doc: &Value) -> bool {
         match self {
-            FilterOp::Eq(field, value) => {
-                Self::get_field_value(doc, field)
-                    .map(|v| Self::value_equals(&v, value))
-                    .unwrap_or(false)
-            }
-            FilterOp::Ne(field, value) => {
-                Self::get_field_value(doc, field)
-                    .map(|v| !Self::value_equals(&v, value))
-                    .unwrap_or(true)
-            }
-            FilterOp::In(field, values) => {
-                Self::get_field_value(doc, field)
-                    .map(|v| values.iter().any(|val| Self::value_equals(&v, val)))
-                    .unwrap_or(false)
-            }
-            FilterOp::Gt(field, num) => {
-                Self::get_field_number(doc, field)
-                    .map(|v| v > *num)
-                    .unwrap_or(false)
-            }
-            FilterOp::Gte(field, num) => {
-                Self::get_field_number(doc, field)
-                    .map(|v| v >= *num)
-                    .unwrap_or(false)
-            }
-            FilterOp::Lt(field, num) => {
-                Self::get_field_number(doc, field)
-                    .map(|v| v < *num)
-                    .unwrap_or(false)
-            }
-            FilterOp::Lte(field, num) => {
-                Self::get_field_number(doc, field)
-                    .map(|v| v <= *num)
-                    .unwrap_or(false)
-            }
-            FilterOp::Range(field, min, max) => {
-                Self::get_field_number(doc, field)
-                    .map(|v| v >= *min && v <= *max)
-                    .unwrap_or(false)
-            }
-            FilterOp::And(left, right) => {
-                left.matches(doc) && right.matches(doc)
-            }
-            FilterOp::Or(left, right) => {
-                left.matches(doc) || right.matches(doc)
-            }
+            FilterOp::Eq(field, value) => Self::get_field_value(doc, field)
+                .map(|v| Self::value_equals(&v, value))
+                .unwrap_or(false),
+            FilterOp::Ne(field, value) => Self::get_field_value(doc, field)
+                .map(|v| !Self::value_equals(&v, value))
+                .unwrap_or(true),
+            FilterOp::In(field, values) => Self::get_field_value(doc, field)
+                .map(|v| values.iter().any(|val| Self::value_equals(&v, val)))
+                .unwrap_or(false),
+            FilterOp::Gt(field, num) => Self::get_field_number(doc, field)
+                .map(|v| v > *num)
+                .unwrap_or(false),
+            FilterOp::Gte(field, num) => Self::get_field_number(doc, field)
+                .map(|v| v >= *num)
+                .unwrap_or(false),
+            FilterOp::Lt(field, num) => Self::get_field_number(doc, field)
+                .map(|v| v < *num)
+                .unwrap_or(false),
+            FilterOp::Lte(field, num) => Self::get_field_number(doc, field)
+                .map(|v| v <= *num)
+                .unwrap_or(false),
+            FilterOp::Range(field, min, max) => Self::get_field_number(doc, field)
+                .map(|v| v >= *min && v <= *max)
+                .unwrap_or(false),
+            FilterOp::And(left, right) => left.matches(doc) && right.matches(doc),
+            FilterOp::Or(left, right) => left.matches(doc) || right.matches(doc),
         }
     }
 
@@ -198,7 +190,8 @@ impl FilterOp {
     }
 
     fn get_field_number(doc: &Value, field: &str) -> Option<f64> {
-        doc.get(field).and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+        doc.get(field)
+            .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
     }
 
     fn value_equals(v: &Value, s: &str) -> bool {
@@ -230,7 +223,7 @@ mod tests {
     #[test]
     fn test_parse_and() {
         let filter = FilterOp::parse("type:company && status:active").unwrap();
-        
+
         let doc1 = json!({ "type": "company", "status": "active" });
         assert!(filter.matches(&doc1));
 
@@ -241,7 +234,7 @@ mod tests {
     #[test]
     fn test_parse_or() {
         let filter = FilterOp::parse("type:company || type:domain").unwrap();
-        
+
         let doc1 = json!({ "type": "company" });
         assert!(filter.matches(&doc1));
 
@@ -255,7 +248,7 @@ mod tests {
     #[test]
     fn test_parse_in() {
         let filter = FilterOp::parse("type:[company,domain]").unwrap();
-        
+
         assert!(filter.matches(&json!({ "type": "company" })));
         assert!(filter.matches(&json!({ "type": "domain" })));
         assert!(!filter.matches(&json!({ "type": "dns" })));
@@ -282,7 +275,7 @@ mod tests {
     #[test]
     fn test_complex_filter() {
         let filter = FilterOp::parse("type:company && (status:active || status:pending)").unwrap();
-        
+
         assert!(filter.matches(&json!({ "type": "company", "status": "active" })));
         assert!(filter.matches(&json!({ "type": "company", "status": "pending" })));
         assert!(!filter.matches(&json!({ "type": "company", "status": "inactive" })));

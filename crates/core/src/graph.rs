@@ -50,7 +50,8 @@ impl Storage {
         let depth = options.depth;
 
         let mut visited: HashSet<String> = HashSet::new();
-        let mut node_depths: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut node_depths: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
         let mut edges: Vec<Edge> = Vec::new();
         let mut queue: VecDeque<(String, usize)> = VecDeque::new();
 
@@ -98,7 +99,10 @@ impl Storage {
         for node_id in &visited {
             let doc = self.get_document_optional(collection, node_id)?;
             let node_type = doc.as_ref().and_then(|d| {
-                d.data.get("type").and_then(|v| v.as_str()).map(|s| s.to_string())
+                d.data
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
             });
 
             nodes.push(GraphNode {
@@ -148,7 +152,7 @@ impl Storage {
         } else {
             let mut stmt = self.conn().prepare(
                 "SELECT source, target, edge_type FROM _edges 
-                 WHERE collection = ?1 AND source = ?2"
+                 WHERE collection = ?1 AND source = ?2",
             )?;
 
             let mut edges = Vec::new();
@@ -200,7 +204,7 @@ impl Storage {
         } else {
             let mut stmt = self.conn().prepare(
                 "SELECT source, target, edge_type FROM _edges 
-                 WHERE collection = ?1 AND target = ?2"
+                 WHERE collection = ?1 AND target = ?2",
             )?;
 
             let mut edges = Vec::new();
@@ -218,9 +222,9 @@ impl Storage {
     }
 
     fn get_document_optional(&self, collection: &str, id: &str) -> Result<Option<Document>> {
-        let mut stmt = self.conn().prepare(
-            "SELECT id, data FROM _documents WHERE collection = ?1 AND id = ?2"
-        )?;
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id, data FROM _documents WHERE collection = ?1 AND id = ?2")?;
 
         let mut rows = stmt.query(params![collection, id])?;
 

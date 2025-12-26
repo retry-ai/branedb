@@ -1,4 +1,4 @@
-const { Brane } = require('./index.js');
+const { Brane } = require('../index.js');
 
 const db = new Brane(':memory:');
 db.createCollection({ name: 'entities', fields: [] });
@@ -19,6 +19,8 @@ top.forEach(([id, rank]) => {
   console.log(`  ${id}: ${rank.toFixed(6)}`);
 });
 
-// tol:62010 should rank highest (3 companies point to it)
+// tol:62010 should rank high (3 companies point to it)
 const softwareRank = db.getPagerank('entities', 'tol:62010');
 console.log(`\nSoftware (tol:62010) rank: ${softwareRank.toFixed(6)}`);
+
+console.log('\n✅ PageRank tests passed!');

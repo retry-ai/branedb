@@ -1,4 +1,4 @@
-const { Brane } = require('./index.js');
+const { Brane } = require('../index.js');
 
 const db = new Brane(':memory:');
 db.createCollection({ name: 'companies', fields: [] });

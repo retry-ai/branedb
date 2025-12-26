@@ -1,7 +1,27 @@
-/target
+cd C:\Users\user\Desktop\branedb
+```
+
+Create/update **.gitignore**:
+```
+# Rust
+target/
 Cargo.lock
-*.node
+
+# Node
 node_modules/
-.DS_Store
+*.node
+crates/node/index.js
+crates/node/index.d.ts
+
+# Generated
+*.html
 *.db
-*.db-*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db

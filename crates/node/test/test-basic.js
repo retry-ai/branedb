@@ -1,4 +1,4 @@
-const { Brane } = require('./index.js');
+const { Brane } = require('../index.js');
 
 // Open in-memory database
 const db = new Brane(':memory:');
@@ -51,4 +51,4 @@ console.log(`✓ Expanded graph: ${graph.nodes.length} nodes, ${graph.edges.leng
 const collections = db.listCollections();
 console.log(`✓ Collections: ${collections.map(c => c.name).join(', ')}`);
 
-console.log('\n✅ All tests passed!');
+console.log('\n✅ Basic tests passed!');

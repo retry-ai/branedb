@@ -5,6 +5,7 @@
 pub mod collection;
 pub mod document;
 pub mod error;
+pub mod facet;
 pub mod filter;
 pub mod graph;
 pub mod pagerank;
@@ -14,6 +15,7 @@ pub mod storage;
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
 pub use error::{Error, Result};
+pub use facet::{FacetCount, FacetResult};
 pub use graph::{Edge, ExpandOptions, GraphNode, Subgraph};
 pub use search::{SearchHit, SearchOptions, SearchResult};
 
@@ -65,7 +67,12 @@ impl Brane {
         self.storage.get_document(collection, id)
     }
 
-    pub fn list_documents(&self, collection: &str, limit: usize, offset: usize) -> Result<Vec<Document>> {
+    pub fn list_documents(
+        &self,
+        collection: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<Document>> {
         self.storage.list_documents(collection, limit, offset)
     }
 
@@ -82,6 +89,28 @@ impl Brane {
         options: SearchOptions,
     ) -> Result<SearchResult> {
         self.storage.search(collection, query, &options)
+    }
+
+    // Facet operations
+
+    pub fn facets(
+        &self,
+        collection: &str,
+        fields: &[String],
+        filter_by: Option<&str>,
+    ) -> Result<Vec<FacetResult>> {
+        self.storage.compute_facets(collection, fields, filter_by)
+    }
+
+    pub fn search_with_facets(
+        &self,
+        collection: &str,
+        query: &str,
+        facet_fields: &[String],
+        filter_by: Option<&str>,
+    ) -> Result<(Vec<SearchHit>, Vec<FacetResult>)> {
+        self.storage
+            .search_with_facets(collection, query, facet_fields, filter_by)
     }
 
     // Graph operations
@@ -138,52 +167,72 @@ mod tests {
         };
         db.create_collection(schema).unwrap();
 
-        db.insert_document("entities", Document {
-            id: "company:1".to_string(),
-            data: json!({
-                "name": "Acme Oy",
-                "type": "company",
-                "owns": ["domain:1"],
-                "classified_as": ["tol:62010"]
-            }),
-        }).unwrap();
+        db.insert_document(
+            "entities",
+            Document {
+                id: "company:1".to_string(),
+                data: json!({
+                    "name": "Acme Oy",
+                    "type": "company",
+                    "owns": ["domain:1"],
+                    "classified_as": ["tol:62010"]
+                }),
+            },
+        )
+        .unwrap();
 
-        db.insert_document("entities", Document {
-            id: "domain:1".to_string(),
-            data: json!({
-                "name": "acme.fi",
-                "type": "domain",
-                "has_dns": ["dns:1"]
-            }),
-        }).unwrap();
+        db.insert_document(
+            "entities",
+            Document {
+                id: "domain:1".to_string(),
+                data: json!({
+                    "name": "acme.fi",
+                    "type": "domain",
+                    "has_dns": ["dns:1"]
+                }),
+            },
+        )
+        .unwrap();
 
-        db.insert_document("entities", Document {
-            id: "dns:1".to_string(),
-            data: json!({
-                "name": "mail.acme.fi",
-                "type": "dns",
-                "record_type": "MX"
-            }),
-        }).unwrap();
+        db.insert_document(
+            "entities",
+            Document {
+                id: "dns:1".to_string(),
+                data: json!({
+                    "name": "mail.acme.fi",
+                    "type": "dns",
+                    "record_type": "MX"
+                }),
+            },
+        )
+        .unwrap();
 
-        db.insert_document("entities", Document {
-            id: "tol:62010".to_string(),
-            data: json!({
-                "code": "62010",
-                "name": "Software development",
-                "type": "tol"
-            }),
-        }).unwrap();
+        db.insert_document(
+            "entities",
+            Document {
+                id: "tol:62010".to_string(),
+                data: json!({
+                    "code": "62010",
+                    "name": "Software development",
+                    "type": "tol"
+                }),
+            },
+        )
+        .unwrap();
 
-        db.insert_document("entities", Document {
-            id: "tol:620".to_string(),
-            data: json!({
-                "code": "620",
-                "name": "Programming, consultancy",
-                "type": "tol",
-                "child_of": ["tol:62010"]
-            }),
-        }).unwrap();
+        db.insert_document(
+            "entities",
+            Document {
+                id: "tol:620".to_string(),
+                data: json!({
+                    "code": "620",
+                    "name": "Programming, consultancy",
+                    "type": "tol",
+                    "child_of": ["tol:62010"]
+                }),
+            },
+        )
+        .unwrap();
 
         db
     }
@@ -194,15 +243,13 @@ mod tests {
 
         let schema = CollectionSchema {
             name: "companies".to_string(),
-            fields: vec![
-                FieldDef {
-                    name: "name".to_string(),
-                    field_type: "string".to_string(),
-                    optional: false,
-                    facet: false,
-                    sort: false,
-                },
-            ],
+            fields: vec![FieldDef {
+                name: "name".to_string(),
+                field_type: "string".to_string(),
+                optional: false,
+                facet: false,
+                sort: false,
+            }],
             default_sorting_field: None,
         };
 
@@ -252,10 +299,14 @@ mod tests {
         db.create_collection(schema).unwrap();
 
         for i in 0..5 {
-            db.insert_document("items", Document {
-                id: format!("item:{}", i),
-                data: json!({ "name": format!("Item {}", i) }),
-            }).unwrap();
+            db.insert_document(
+                "items",
+                Document {
+                    id: format!("item:{}", i),
+                    data: json!({ "name": format!("Item {}", i) }),
+                },
+            )
+            .unwrap();
         }
 
         let docs = db.list_documents("items", 3, 0).unwrap();
@@ -305,22 +356,32 @@ mod tests {
         };
         db.create_collection(schema).unwrap();
 
-        db.insert_document("companies", Document {
-            id: "1".to_string(),
-            data: json!({ "name": "Acme Software Oy", "description": "Software development" }),
-        }).unwrap();
+        db.insert_document(
+            "companies",
+            Document {
+                id: "1".to_string(),
+                data: json!({ "name": "Acme Software Oy", "description": "Software development" }),
+            },
+        )
+        .unwrap();
 
-        db.insert_document("companies", Document {
-            id: "2".to_string(),
-            data: json!({ "name": "Globex Industries", "description": "Manufacturing" }),
-        }).unwrap();
+        db.insert_document(
+            "companies",
+            Document {
+                id: "2".to_string(),
+                data: json!({ "name": "Globex Industries", "description": "Manufacturing" }),
+            },
+        )
+        .unwrap();
 
         db.insert_document("companies", Document {
             id: "3".to_string(),
             data: json!({ "name": "TechCorp Software", "description": "Enterprise software solutions" }),
         }).unwrap();
 
-        let results = db.search("companies", "software", SearchOptions::default()).unwrap();
+        let results = db
+            .search("companies", "software", SearchOptions::default())
+            .unwrap();
 
         assert_eq!(results.found, 2);
         assert_eq!(results.hits.len(), 2);
@@ -330,11 +391,16 @@ mod tests {
     fn test_graph_expand_depth_1() {
         let db = setup_test_db();
 
-        let subgraph = db.expand(
-            "entities",
-            &["company:1".to_string()],
-            ExpandOptions { depth: 1, ..Default::default() },
-        ).unwrap();
+        let subgraph = db
+            .expand(
+                "entities",
+                &["company:1".to_string()],
+                ExpandOptions {
+                    depth: 1,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
 
         assert_eq!(subgraph.nodes.len(), 3);
         assert_eq!(subgraph.edges.len(), 2);
@@ -344,11 +410,16 @@ mod tests {
     fn test_graph_expand_depth_2() {
         let db = setup_test_db();
 
-        let subgraph = db.expand(
-            "entities",
-            &["company:1".to_string()],
-            ExpandOptions { depth: 2, ..Default::default() },
-        ).unwrap();
+        let subgraph = db
+            .expand(
+                "entities",
+                &["company:1".to_string()],
+                ExpandOptions {
+                    depth: 2,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
 
         assert_eq!(subgraph.nodes.len(), 5);
     }
@@ -357,15 +428,17 @@ mod tests {
     fn test_graph_expand_with_edge_filter() {
         let db = setup_test_db();
 
-        let subgraph = db.expand(
-            "entities",
-            &["company:1".to_string()],
-            ExpandOptions {
-                depth: 2,
-                edge_types: Some(vec!["owns".to_string(), "has_dns".to_string()]),
-                ..Default::default()
-            },
-        ).unwrap();
+        let subgraph = db
+            .expand(
+                "entities",
+                &["company:1".to_string()],
+                ExpandOptions {
+                    depth: 2,
+                    edge_types: Some(vec!["owns".to_string(), "has_dns".to_string()]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
 
         assert_eq!(subgraph.nodes.len(), 3);
 
@@ -378,15 +451,17 @@ mod tests {
     fn test_graph_expand_max_nodes() {
         let db = setup_test_db();
 
-        let subgraph = db.expand(
-            "entities",
-            &["company:1".to_string()],
-            ExpandOptions {
-                depth: 10,
-                max_nodes: Some(3),
-                ..Default::default()
-            },
-        ).unwrap();
+        let subgraph = db
+            .expand(
+                "entities",
+                &["company:1".to_string()],
+                ExpandOptions {
+                    depth: 10,
+                    max_nodes: Some(3),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
 
         // Should stop at or near the limit
         assert!(subgraph.nodes.len() <= 4); // Allow slight overshoot due to BFS batch

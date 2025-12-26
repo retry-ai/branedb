@@ -1,1 +1,141 @@
-// Node.js bindings - to be implemented
+use napi::bindgen_prelude::*;
+use napi_derive::napi;
+use branedb_core::{
+    Brane as BraneCore,
+    CollectionSchema, FieldDef, Document,
+    SearchOptions, ExpandOptions,
+};
+
+#[napi]
+pub struct Brane {
+    inner: BraneCore,
+}
+
+#[napi]
+impl Brane {
+    #[napi(constructor)]
+    pub fn new(path: String) -> Result<Self> {
+        let inner = BraneCore::open(&path)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(Self { inner })
+    }
+
+    #[napi]
+    pub fn create_collection(&self, schema: serde_json::Value) -> Result<()> {
+        let schema: CollectionSchema = serde_json::from_value(schema)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        self.inner
+            .create_collection(schema)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn get_collection(&self, name: String) -> Result<serde_json::Value> {
+        let info = self.inner
+            .get_collection(&name)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&info)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn list_collections(&self) -> Result<serde_json::Value> {
+        let collections = self.inner
+            .list_collections()
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&collections)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn delete_collection(&self, name: String) -> Result<()> {
+        self.inner
+            .delete_collection(&name)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn insert(&self, collection: String, id: String, data: serde_json::Value) -> Result<()> {
+        let doc = Document { id, data };
+        self.inner
+            .insert_document(&collection, doc)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn upsert(&self, collection: String, id: String, data: serde_json::Value) -> Result<()> {
+        let doc = Document { id, data };
+        self.inner
+            .upsert_document(&collection, doc)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn get(&self, collection: String, id: String) -> Result<serde_json::Value> {
+        let doc = self.inner
+            .get_document(&collection, &id)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&doc)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn delete(&self, collection: String, id: String) -> Result<()> {
+        self.inner
+            .delete_document(&collection, &id)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn search(
+        &self,
+        collection: String,
+        query: String,
+        options: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let opts = if let Some(v) = options {
+            SearchOptions {
+                query_by: v.get("query_by")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .unwrap_or_default(),
+                limit: v.get("limit").and_then(|v| v.as_u64()).map(|n| n as usize),
+                offset: v.get("offset").and_then(|v| v.as_u64()).map(|n| n as usize),
+            }
+        } else {
+            SearchOptions::default()
+        };
+
+        let results = self.inner
+            .search(&collection, &query, opts)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&results)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn expand(
+        &self,
+        collection: String,
+        seed_ids: Vec<String>,
+        options: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let opts = if let Some(v) = options {
+            ExpandOptions {
+                depth: v.get("depth").and_then(|v| v.as_u64()).unwrap_or(1) as usize,
+                edge_types: v.get("edge_types")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect()),
+                max_nodes: v.get("max_nodes").and_then(|v| v.as_u64()).map(|n| n as usize),
+            }
+        } else {
+            ExpandOptions { depth: 1, ..Default::default() }
+        };
+
+        let subgraph = self.inner
+            .expand(&collection, &seed_ids, opts)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&subgraph)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+}

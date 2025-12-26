@@ -546,4 +546,110 @@ mod tests {
 
         assert_eq!(results.found, 2);
     }
+
+    #[test]
+    fn test_bulk_upsert_with_edges_from_json() {
+        // This test mimics how the Node.js binding processes documents:
+        // - Documents come with id as a field
+        // - We extract id and remove it from data
+        let db = setup_test_db();
+
+        // Simulate JSON documents as they would come from JavaScript
+        let json_docs: Vec<serde_json::Value> = vec![
+            json!({
+                "id": "tol:62010",
+                "code": "62010",
+                "name": "Computer programming",
+                "type": "tol",
+                "child_of": ["tol:6201"]
+            }),
+            json!({
+                "id": "tol:6201",
+                "code": "6201",
+                "name": "Programming activities",
+                "type": "tol",
+                "child_of": ["tol:620"]
+            }),
+            json!({
+                "id": "tol:620",
+                "code": "620",
+                "name": "Computer programming, consultancy",
+                "type": "tol"
+            }),
+        ];
+
+        // Process like Node.js binding does
+        let docs: Vec<Document> = json_docs
+            .into_iter()
+            .map(|v| {
+                let id = v
+                    .get("id")
+                    .and_then(|id| id.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+
+                let mut data = v.clone();
+                if let Some(obj) = data.as_object_mut() {
+                    obj.remove("id");
+                }
+
+                Document { id, data }
+            })
+            .collect();
+
+        // Verify data structure before insert
+        assert!(docs[0].data.is_object());
+        assert!(docs[0].data.get("child_of").is_some());
+
+        let result = db
+            .bulk_upsert_documents("test", docs, &BulkImportOptions::default())
+            .unwrap();
+
+        assert_eq!(result.imported, 3);
+        assert_eq!(result.failed, 0);
+
+        // Verify edges were extracted
+        let edges = db.get_edges("test", "tol:62010").unwrap();
+        assert_eq!(edges.len(), 1, "Expected 1 edge from tol:62010");
+        assert_eq!(edges[0].0, "tol:6201"); // target
+        assert_eq!(edges[0].1, "child_of"); // edge_type
+
+        let edges = db.get_edges("test", "tol:6201").unwrap();
+        assert_eq!(edges.len(), 1, "Expected 1 edge from tol:6201");
+        assert_eq!(edges[0].0, "tol:620"); // target
+
+        // Test that expand() also returns edges
+        let subgraph = db
+            .expand(
+                "test",
+                &["tol:62010".to_string()],
+                crate::ExpandOptions {
+                    depth: 5,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // Should find all 3 nodes via edges
+        assert_eq!(subgraph.nodes.len(), 3, "Should expand to all 3 nodes");
+        // Note: expand() returns edges from both outbound and inbound traversal,
+        // so we may see duplicate edges (which is fine for visualization)
+        assert!(subgraph.edges.len() >= 2, "Should have at least 2 edges");
+
+        // Edges should contain both relationships
+        let edge_pairs: Vec<(String, String)> = subgraph
+            .edges
+            .iter()
+            .map(|e| (e.source.clone(), e.target.clone()))
+            .collect();
+
+        assert!(
+            edge_pairs.contains(&("tol:62010".to_string(), "tol:6201".to_string())),
+            "Should have edge from tol:62010 to tol:6201"
+        );
+        assert!(
+            edge_pairs.contains(&("tol:6201".to_string(), "tol:620".to_string())),
+            "Should have edge from tol:6201 to tol:620"
+        );
+    }
 }

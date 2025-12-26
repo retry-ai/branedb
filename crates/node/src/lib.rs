@@ -419,4 +419,13 @@ impl Brane {
             .map_err(|e| Error::from_reason(e.to_string()))?;
         serde_json::to_value(&top).map_err(|e| Error::from_reason(e.to_string()))
     }
+
+    #[napi]
+    pub fn get_edges(&self, collection: String, source: String) -> Result<serde_json::Value> {
+        let edges = self
+            .inner
+            .get_edges(&collection, &source)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&edges).map_err(|e| Error::from_reason(e.to_string()))
+    }
 }

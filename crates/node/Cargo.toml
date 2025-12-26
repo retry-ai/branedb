@@ -1,0 +1,12 @@
+[package]
+name = "branedb-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BraneDB Node.js bindings"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+branedb-core = { path = "../core" }

@@ -1,0 +1,23 @@
+{
+  "packages": {
+    "crates/core": {
+      "release-type": "rust",
+      "component": "branedb-core"
+    },
+    "crates/node": {
+      "release-type": "node",
+      "component": "branedb"
+    },
+    "crates/server": {
+      "release-type": "rust",
+      "component": "branedb-server"
+    }
+  },
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "docs", "section": "Documentation" },
+    { "type": "chore", "section": "Maintenance", "hidden": true }
+  ]
+}

@@ -22,3 +22,116 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # Build server binaries for each platform
+  build-server:
+    name: Build Server (${{ matrix.target }})
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            name: branedb-server-linux-x64
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            name: branedb-server-windows-x64.exe
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            name: branedb-server-darwin-x64
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            name: branedb-server-darwin-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build server
+        run: cargo build --release --target ${{ matrix.target }} -p branedb-server
+
+      - name: Rename binary (Unix)
+        if: matrix.os != 'windows-latest'
+        run: mv target/${{ matrix.target }}/release/branedb ${{ matrix.name }}
+
+      - name: Rename binary (Windows)
+        if: matrix.os == 'windows-latest'
+        run: mv target/${{ matrix.target }}/release/branedb.exe ${{ matrix.name }}
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.release-please.outputs.tag_name }}
+          files: ${{ matrix.name }}
+
+  # Build Node.js native addon for each platform
+  build-node:
+    name: Build Node.js (${{ matrix.target }})
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            name: branedb.linux-x64-gnu.node
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            name: branedb.win32-x64-msvc.node
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            name: branedb.darwin-x64.node
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            name: branedb.darwin-arm64.node
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-node-${{ matrix.target }}
+
+      - name: Install dependencies
+        working-directory: crates/node
+        run: npm install
+
+      - name: Build native addon
+        working-directory: crates/node
+        run: npm run build -- --target ${{ matrix.target }}
+
+      - name: Rename artifact
+        working-directory: crates/node
+        run: mv branedb.*.node ${{ matrix.name }}
+        shell: bash
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.release-please.outputs.tag_name }}
+          files: crates/node/${{ matrix.name }}

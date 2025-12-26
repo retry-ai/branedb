@@ -1,6 +1,10 @@
-use branedb_core::{Brane as BraneCore, CollectionSchema, Document, ExpandOptions, SearchOptions};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
+use branedb_core::{
+    Brane as BraneCore,
+    CollectionSchema, Document,
+    SearchOptions, ExpandOptions,
+};
 
 #[napi]
 pub struct Brane {
@@ -11,14 +15,15 @@ pub struct Brane {
 impl Brane {
     #[napi(constructor)]
     pub fn new(path: String) -> Result<Self> {
-        let inner = BraneCore::open(&path).map_err(|e| Error::from_reason(e.to_string()))?;
+        let inner = BraneCore::open(&path)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
         Ok(Self { inner })
     }
 
     #[napi]
     pub fn create_collection(&self, schema: serde_json::Value) -> Result<()> {
-        let schema: CollectionSchema =
-            serde_json::from_value(schema).map_err(|e| Error::from_reason(e.to_string()))?;
+        let schema: CollectionSchema = serde_json::from_value(schema)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
         self.inner
             .create_collection(schema)
             .map_err(|e| Error::from_reason(e.to_string()))
@@ -26,20 +31,20 @@ impl Brane {
 
     #[napi]
     pub fn get_collection(&self, name: String) -> Result<serde_json::Value> {
-        let info = self
-            .inner
+        let info = self.inner
             .get_collection(&name)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&info).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&info)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]
     pub fn list_collections(&self) -> Result<serde_json::Value> {
-        let collections = self
-            .inner
+        let collections = self.inner
             .list_collections()
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&collections).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&collections)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]
@@ -67,11 +72,11 @@ impl Brane {
 
     #[napi]
     pub fn get(&self, collection: String, id: String) -> Result<serde_json::Value> {
-        let doc = self
-            .inner
+        let doc = self.inner
             .get_document(&collection, &id)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&doc).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&doc)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]
@@ -81,15 +86,11 @@ impl Brane {
         limit: Option<u32>,
         offset: Option<u32>,
     ) -> Result<serde_json::Value> {
-        let docs = self
-            .inner
-            .list_documents(
-                &collection,
-                limit.unwrap_or(1000) as usize,
-                offset.unwrap_or(0) as usize,
-            )
+        let docs = self.inner
+            .list_documents(&collection, limit.unwrap_or(1000) as usize, offset.unwrap_or(0) as usize)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&docs).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&docs)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]
@@ -108,20 +109,16 @@ impl Brane {
     ) -> Result<serde_json::Value> {
         let opts = if let Some(v) = options {
             SearchOptions {
-                query_by: v
-                    .get("query_by")
+                query_by: v.get("query_by")
                     .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|v| v.as_str().map(String::from))
-                            .collect()
-                    })
+                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
                     .unwrap_or_default(),
-                filter_by: v
-                    .get("filter_by")
+                filter_by: v.get("filter_by")
                     .and_then(|v| v.as_str())
                     .map(String::from),
-                sort_by: v.get("sort_by").and_then(|v| v.as_str()).map(String::from),
+                sort_by: v.get("sort_by")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
                 limit: v.get("limit").and_then(|v| v.as_u64()).map(|n| n as usize),
                 offset: v.get("offset").and_then(|v| v.as_u64()).map(|n| n as usize),
             }
@@ -129,11 +126,11 @@ impl Brane {
             SearchOptions::default()
         };
 
-        let results = self
-            .inner
+        let results = self.inner
             .search(&collection, &query, opts)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&results).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&results)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]
@@ -143,11 +140,11 @@ impl Brane {
         fields: Vec<String>,
         filter_by: Option<String>,
     ) -> Result<serde_json::Value> {
-        let results = self
-            .inner
+        let results = self.inner
             .facets(&collection, &fields, filter_by.as_deref())
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&results).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&results)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]
@@ -158,11 +155,10 @@ impl Brane {
         facet_fields: Vec<String>,
         filter_by: Option<String>,
     ) -> Result<serde_json::Value> {
-        let (hits, facets) = self
-            .inner
+        let (hits, facets) = self.inner
             .search_with_facets(&collection, &query, &facet_fields, filter_by.as_deref())
             .map_err(|e| Error::from_reason(e.to_string()))?;
-
+        
         let result = serde_json::json!({
             "hits": hits,
             "facets": facets
@@ -180,28 +176,35 @@ impl Brane {
         let opts = if let Some(v) = options {
             ExpandOptions {
                 depth: v.get("depth").and_then(|v| v.as_u64()).unwrap_or(1) as usize,
-                edge_types: v.get("edge_types").and_then(|v| v.as_array()).map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| v.as_str().map(String::from))
-                        .collect()
-                }),
-                max_nodes: v
-                    .get("max_nodes")
-                    .and_then(|v| v.as_u64())
-                    .map(|n| n as usize),
+                edge_types: v.get("edge_types")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect()),
+                max_nodes: v.get("max_nodes").and_then(|v| v.as_u64()).map(|n| n as usize),
             }
         } else {
-            ExpandOptions {
-                depth: 1,
-                ..Default::default()
-            }
+            ExpandOptions { depth: 1, ..Default::default() }
         };
 
-        let subgraph = self
-            .inner
+        let subgraph = self.inner
             .expand(&collection, &seed_ids, opts)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&subgraph).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&subgraph)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn traverse(
+        &self,
+        collection: String,
+        seeds: Vec<String>,
+        pattern: String,
+        max_results: Option<u32>,
+    ) -> Result<serde_json::Value> {
+        let result = self.inner
+            .traverse(&collection, &seeds, &pattern, max_results.map(|n| n as usize))
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&result)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]
@@ -225,10 +228,10 @@ impl Brane {
 
     #[napi]
     pub fn top_by_pagerank(&self, collection: String, limit: u32) -> Result<serde_json::Value> {
-        let top = self
-            .inner
+        let top = self.inner
             .top_by_pagerank(&collection, limit as usize)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&top).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&top)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 }

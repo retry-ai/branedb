@@ -18,6 +18,7 @@ export declare class Brane {
   facets(collection: string, fields: Array<string>, filterBy?: string | undefined | null): any
   searchWithFacets(collection: string, query: string, facetFields: Array<string>, filterBy?: string | undefined | null): any
   expand(collection: string, seedIds: Array<string>, options?: any | undefined | null): any
+  traverse(collection: string, seeds: Array<string>, pattern: string, maxResults?: number | undefined | null): any
   computePagerank(collection: string, damping?: number | undefined | null, iterations?: number | undefined | null): void
   getPagerank(collection: string, docId: string): number | null
   topByPagerank(collection: string, limit: number): any

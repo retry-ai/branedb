@@ -9,6 +9,7 @@ pub mod facet;
 pub mod filter;
 pub mod graph;
 pub mod pagerank;
+pub mod path;
 pub mod search;
 pub mod storage;
 
@@ -17,6 +18,7 @@ pub use document::Document;
 pub use error::{Error, Result};
 pub use facet::{FacetCount, FacetResult};
 pub use graph::{Edge, ExpandOptions, GraphNode, Subgraph};
+pub use path::{PathNode, PathPattern, PathResult};
 pub use search::{SearchHit, SearchOptions, SearchResult};
 
 /// BraneDB database instance
@@ -126,6 +128,19 @@ impl Brane {
         options: ExpandOptions,
     ) -> Result<Subgraph> {
         self.storage.expand(collection, seed_ids, &options)
+    }
+
+    // Path pattern operations
+
+    pub fn traverse(
+        &self,
+        collection: &str,
+        seeds: &[String],
+        pattern: &str,
+        max_results: Option<usize>,
+    ) -> Result<PathResult> {
+        let parsed = PathPattern::parse(pattern)?;
+        self.storage.traverse_path(collection, seeds, &parsed, max_results.unwrap_or(1000))
     }
 
     // PageRank operations

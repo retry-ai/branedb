@@ -27,19 +27,36 @@ async fn main() {
         // Health
         .route("/health", get(health))
         // Collections
-        .route("/collections", get(list_collections).post(create_collection))
-        .route("/collections/:name", get(get_collection).delete(delete_collection))
+        .route(
+            "/collections",
+            get(list_collections).post(create_collection),
+        )
+        .route(
+            "/collections/:name",
+            get(get_collection).delete(delete_collection),
+        )
         // Documents
         .route("/collections/:collection/documents", post(create_document))
-        .route("/collections/:collection/documents/search", get(search_documents))
-        .route("/collections/:collection/documents/import", post(import_documents))
+        .route(
+            "/collections/:collection/documents/search",
+            get(search_documents),
+        )
+        .route(
+            "/collections/:collection/documents/import",
+            post(import_documents),
+        )
         .route(
             "/collections/:collection/documents/:id",
-            get(get_document).delete(delete_document).patch(update_document),
+            get(get_document)
+                .delete(delete_document)
+                .patch(update_document),
         )
         // Graph
         .route("/collections/:collection/graph/expand", post(graph_expand))
-        .route("/collections/:collection/graph/traverse", post(graph_traverse))
+        .route(
+            "/collections/:collection/graph/traverse",
+            post(graph_traverse),
+        )
         .route(
             "/collections/:collection/graph/pagerank",
             post(compute_pagerank).get(get_top_pagerank),
@@ -130,7 +147,10 @@ async fn create_document(
     Json(body): Json<CreateDocumentBody>,
 ) -> Result<Json<Value>, AppError> {
     let db = db.lock().unwrap();
-    let doc = Document { id: body.id.clone(), data: body.data };
+    let doc = Document {
+        id: body.id.clone(),
+        data: body.data,
+    };
     db.insert_document(&collection, doc)?;
     Ok(Json(json!({ "ok": true, "id": body.id })))
 }
@@ -150,7 +170,10 @@ async fn update_document(
     Json(data): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
     let db = db.lock().unwrap();
-    let doc = Document { id: id.clone(), data };
+    let doc = Document {
+        id: id.clone(),
+        data,
+    };
     db.upsert_document(&collection, doc)?;
     Ok(Json(json!({ "ok": true, "id": id })))
 }
@@ -179,14 +202,19 @@ async fn import_documents(
     let mut errors: Vec<Value> = Vec::new();
 
     for item in body.documents {
-        let doc = Document { id: item.id.clone(), data: item.data };
+        let doc = Document {
+            id: item.id.clone(),
+            data: item.data,
+        };
         match db.upsert_document(&collection, doc) {
             Ok(_) => imported += 1,
             Err(e) => errors.push(json!({ "id": item.id, "error": e.to_string() })),
         }
     }
 
-    Ok(Json(json!({ "ok": true, "imported": imported, "errors": errors })))
+    Ok(Json(
+        json!({ "ok": true, "imported": imported, "errors": errors }),
+    ))
 }
 
 // Search
@@ -320,7 +348,11 @@ async fn get_facets(
     Query(query): Query<FacetQuery>,
 ) -> Result<Json<Value>, AppError> {
     let db = db.lock().unwrap();
-    let fields: Vec<String> = query.fields.split(',').map(|s| s.trim().to_string()).collect();
+    let fields: Vec<String> = query
+        .fields
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
     let facets = db.facets(&collection, &fields, query.filter_by.as_deref())?;
     Ok(Json(json!(facets)))
 }

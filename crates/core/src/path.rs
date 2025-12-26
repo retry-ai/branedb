@@ -11,8 +11,8 @@ use crate::storage::Storage;
 /// Direction of edge traversal
 #[derive(Debug, Clone, PartialEq)]
 pub enum Direction {
-    Outbound,  // -edge->
-    Inbound,   // <-edge-
+    Outbound, // -edge->
+    Inbound,  // <-edge-
 }
 
 /// A single step in a path pattern
@@ -20,10 +20,10 @@ pub enum Direction {
 pub struct PathStep {
     pub direction: Direction,
     pub edge_type: String,
-    pub recursive: bool,      // * or +
-    pub min_hops: usize,      // 0 for *, 1 for +
+    pub recursive: bool, // * or +
+    pub min_hops: usize, // 0 for *, 1 for +
     pub max_hops: Option<usize>,
-    pub target_filter: Option<String>,  // [type:domain && status:active]
+    pub target_filter: Option<String>, // [type:domain && status:active]
 }
 
 /// A complete path pattern
@@ -38,7 +38,7 @@ pub struct PathNode {
     pub id: String,
     pub document: Option<Value>,
     pub depth: usize,
-    pub path: Vec<String>,  // IDs of nodes leading here
+    pub path: Vec<String>, // IDs of nodes leading here
 }
 
 /// Result of path traversal
@@ -58,7 +58,7 @@ impl PathPattern {
     pub fn parse(input: &str) -> Result<Self> {
         let mut steps = Vec::new();
         let input = input.trim();
-        
+
         if input.is_empty() {
             return Ok(PathPattern { steps });
         }
@@ -67,7 +67,7 @@ impl PathPattern {
 
         while !remaining.is_empty() {
             remaining = remaining.trim();
-            
+
             // Determine direction
             let (direction, after_arrow) = if let Some(rest) = remaining.strip_prefix("<-") {
                 // Inbound: <-edge_type-
@@ -85,45 +85,48 @@ impl PathPattern {
                 break;
             };
 
-            let (edge_type, recursive, min_hops, max_hops, rest) = if direction == Direction::Outbound {
-                // Parse: edge_type->  or  edge_type->*  or  edge_type->+
-                let arrow_pos = after_arrow.find("->").ok_or_else(|| {
-                    crate::Error::InvalidSchema("Expected -> in path".to_string())
-                })?;
-                let edge_type = after_arrow[..arrow_pos].trim().to_string();
-                let after = &after_arrow[arrow_pos + 2..];
-                
-                // Check for recursion modifier
-                let (recursive, min_hops, max_hops, rest) = if after.starts_with('*') {
-                    (true, 0, None, &after[1..])
-                } else if after.starts_with('+') {
-                    (true, 1, None, &after[1..])
+            let (edge_type, recursive, min_hops, max_hops, rest) =
+                if direction == Direction::Outbound {
+                    // Parse: edge_type->  or  edge_type->*  or  edge_type->+
+                    let arrow_pos = after_arrow.find("->").ok_or_else(|| {
+                        crate::Error::InvalidSchema("Expected -> in path".to_string())
+                    })?;
+                    let edge_type = after_arrow[..arrow_pos].trim().to_string();
+                    let after = &after_arrow[arrow_pos + 2..];
+
+                    // Check for recursion modifier
+                    let (recursive, min_hops, max_hops, rest) = if after.starts_with('*') {
+                        (true, 0, None, &after[1..])
+                    } else if after.starts_with('+') {
+                        (true, 1, None, &after[1..])
+                    } else {
+                        (false, 1, Some(1), after)
+                    };
+
+                    (edge_type, recursive, min_hops, max_hops, rest)
                 } else {
-                    (false, 1, Some(1), after)
+                    // Inbound already parsed edge_type above
+                    let after = after_arrow;
+                    let space_pos = after
+                        .find(|c: char| c.is_whitespace() || c == '-' || c == '<')
+                        .unwrap_or(after.len());
+                    let modifier_and_rest = &after[..space_pos];
+
+                    // Re-parse to get edge type from the original
+                    let edge_start = remaining.find("<-").unwrap() + 2;
+                    let edge_end = remaining[edge_start..].find('-').unwrap() + edge_start;
+                    let edge_type = remaining[edge_start..edge_end].trim().to_string();
+
+                    let (recursive, min_hops, max_hops) = if modifier_and_rest.starts_with('*') {
+                        (true, 0, None)
+                    } else if modifier_and_rest.starts_with('+') {
+                        (true, 1, None)
+                    } else {
+                        (false, 1, Some(1))
+                    };
+
+                    (edge_type, recursive, min_hops, max_hops, after)
                 };
-                
-                (edge_type, recursive, min_hops, max_hops, rest)
-            } else {
-                // Inbound already parsed edge_type above
-                let after = after_arrow;
-                let space_pos = after.find(|c: char| c.is_whitespace() || c == '-' || c == '<').unwrap_or(after.len());
-                let modifier_and_rest = &after[..space_pos];
-                
-                // Re-parse to get edge type from the original
-                let edge_start = remaining.find("<-").unwrap() + 2;
-                let edge_end = remaining[edge_start..].find('-').unwrap() + edge_start;
-                let edge_type = remaining[edge_start..edge_end].trim().to_string();
-                
-                let (recursive, min_hops, max_hops) = if modifier_and_rest.starts_with('*') {
-                    (true, 0, None)
-                } else if modifier_and_rest.starts_with('+') {
-                    (true, 1, None)
-                } else {
-                    (false, 1, Some(1))
-                };
-                
-                (edge_type, recursive, min_hops, max_hops, after)
-            };
 
             // Parse target filter if present
             let rest = rest.trim();
@@ -146,7 +149,7 @@ impl PathPattern {
 
     fn parse_target(input: &str) -> Result<(Option<String>, &str)> {
         let input = input.trim();
-        
+
         if input.is_empty() {
             return Ok((None, ""));
         }
@@ -177,14 +180,14 @@ impl PathPattern {
             if target_part.ends_with(']') {
                 let node_type = &target_part[..bracket_start];
                 let filter_content = &target_part[bracket_start + 1..target_part.len() - 1];
-                
+
                 // Combine node type filter with bracket filter
                 let filter = if !node_type.is_empty() {
                     format!("type:{} && {}", node_type, filter_content)
                 } else {
                     filter_content.to_string()
                 };
-                
+
                 return Ok((Some(filter), remaining));
             }
         }
@@ -231,7 +234,7 @@ impl Storage {
 
         for (step_idx, step) in pattern.steps.iter().enumerate() {
             let mut next_ids: Vec<String> = Vec::new();
-            
+
             if step.recursive {
                 // BFS for recursive patterns
                 let mut queue: VecDeque<(String, usize, Vec<String>)> = VecDeque::new();
@@ -248,11 +251,16 @@ impl Storage {
                     }
 
                     // Get adjacent nodes
-                    let adjacent = self.get_adjacent(collection, &node_id, &step.direction, &step.edge_type)?;
+                    let adjacent =
+                        self.get_adjacent(collection, &node_id, &step.direction, &step.edge_type)?;
 
                     for (target_id, edge) in adjacent {
                         // Add edge
-                        let edge_key = (edge.source.clone(), edge.target.clone(), edge.edge_type.clone());
+                        let edge_key = (
+                            edge.source.clone(),
+                            edge.target.clone(),
+                            edge.edge_type.clone(),
+                        );
                         if !seen_edges.contains(&edge_key) {
                             seen_edges.insert(edge_key);
                             all_edges.push(edge);
@@ -260,7 +268,8 @@ impl Storage {
 
                         // Check filter
                         if let Some(ref filter_str) = step.target_filter {
-                            let filter = FilterOp::parse(filter_str).map_err(crate::Error::InvalidSchema)?;
+                            let filter =
+                                FilterOp::parse(filter_str).map_err(crate::Error::InvalidSchema)?;
                             if let Ok(doc) = self.get_document(collection, &target_id) {
                                 if !filter.matches(&doc.data) {
                                     continue;
@@ -293,10 +302,11 @@ impl Storage {
 
                         // Continue BFS if under max hops
                         if step.max_hops.is_none_or(|max| new_hops < max)
-                            && !visited.contains(&target_id) {
-                                visited.insert(target_id.clone());
-                                queue.push_back((target_id, new_hops, new_path));
-                            }
+                            && !visited.contains(&target_id)
+                        {
+                            visited.insert(target_id.clone());
+                            queue.push_back((target_id, new_hops, new_path));
+                        }
                     }
                 }
             } else {
@@ -306,11 +316,16 @@ impl Storage {
                         break;
                     }
 
-                    let adjacent = self.get_adjacent(collection, node_id, &step.direction, &step.edge_type)?;
+                    let adjacent =
+                        self.get_adjacent(collection, node_id, &step.direction, &step.edge_type)?;
 
                     for (target_id, edge) in adjacent {
                         // Add edge
-                        let edge_key = (edge.source.clone(), edge.target.clone(), edge.edge_type.clone());
+                        let edge_key = (
+                            edge.source.clone(),
+                            edge.target.clone(),
+                            edge.edge_type.clone(),
+                        );
                         if !seen_edges.contains(&edge_key) {
                             seen_edges.insert(edge_key);
                             all_edges.push(edge);
@@ -318,7 +333,8 @@ impl Storage {
 
                         // Check filter
                         if let Some(ref filter_str) = step.target_filter {
-                            let filter = FilterOp::parse(filter_str).map_err(crate::Error::InvalidSchema)?;
+                            let filter =
+                                FilterOp::parse(filter_str).map_err(crate::Error::InvalidSchema)?;
                             if let Ok(doc) = self.get_document(collection, &target_id) {
                                 if !filter.matches(&doc.data) {
                                     continue;
@@ -328,7 +344,10 @@ impl Storage {
 
                         // Add node
                         if !all_nodes.contains_key(&target_id) {
-                            let existing_path = all_nodes.get(node_id).map(|n| n.path.clone()).unwrap_or_default();
+                            let existing_path = all_nodes
+                                .get(node_id)
+                                .map(|n| n.path.clone())
+                                .unwrap_or_default();
                             let mut new_path = existing_path;
                             new_path.push(target_id.clone());
 
@@ -351,7 +370,7 @@ impl Storage {
             }
 
             current_ids = next_ids;
-            
+
             if current_ids.is_empty() {
                 break;
             }
@@ -359,7 +378,10 @@ impl Storage {
 
         let nodes: Vec<PathNode> = all_nodes.into_values().collect();
 
-        Ok(PathResult { nodes, edges: all_edges })
+        Ok(PathResult {
+            nodes,
+            edges: all_edges,
+        })
     }
 
     fn get_adjacent(

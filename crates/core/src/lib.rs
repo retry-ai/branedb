@@ -140,7 +140,8 @@ impl Brane {
         max_results: Option<usize>,
     ) -> Result<PathResult> {
         let parsed = PathPattern::parse(pattern)?;
-        self.storage.traverse_path(collection, seeds, &parsed, max_results.unwrap_or(1000))
+        self.storage
+            .traverse_path(collection, seeds, &parsed, max_results.unwrap_or(1000))
     }
 
     // PageRank operations

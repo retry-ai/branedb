@@ -1,4 +1,4 @@
-use branedb_core::{Brane as BraneCore, CollectionSchema, Document, ExpandOptions, SearchOptions};
+use branedb_core::{Brane as BraneCore, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -63,6 +63,172 @@ impl Brane {
         self.inner
             .upsert_document(&collection, doc)
             .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Bulk insert documents with optimized transaction batching.
+    ///
+    /// Options:
+    /// - batch_size: Number of documents per transaction batch (default: 1000)
+    /// - continue_on_error: Whether to continue on error (default: true)
+    /// - return_errors: Whether to return individual errors (default: true)
+    ///
+    /// Returns:
+    /// - imported: Number of documents successfully imported
+    /// - failed: Number of documents that failed to import
+    /// - import_time_ms: Time taken in milliseconds
+    /// - errors: Array of { id, error } for failed documents
+    #[napi]
+    pub fn bulk_insert(
+        &self,
+        collection: String,
+        documents: Vec<serde_json::Value>,
+        options: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let docs: Vec<Document> = documents
+            .into_iter()
+            .map(|v| {
+                let id = v
+                    .get("id")
+                    .and_then(|id| id.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+
+                // Clone the data, removing the 'id' field since Document stores it separately
+                let mut data = v.clone();
+                if let Some(obj) = data.as_object_mut() {
+                    obj.remove("id");
+                }
+
+                Document { id, data }
+            })
+            .collect();
+
+        // Validate that all documents have IDs
+        for doc in &docs {
+            if doc.id.is_empty() {
+                return Err(Error::from_reason("Each document must have an 'id' field"));
+            }
+        }
+
+        let opts = if let Some(v) = options {
+            BulkImportOptions {
+                batch_size: v
+                    .get("batch_size")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize),
+                continue_on_error: v
+                    .get("continue_on_error")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+                return_errors: v
+                    .get("return_errors")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+            }
+        } else {
+            BulkImportOptions::default()
+        };
+
+        let result = self
+            .inner
+            .bulk_insert_documents(&collection, docs, &opts)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+
+        let errors: Vec<serde_json::Value> = result
+            .errors
+            .into_iter()
+            .map(|e| serde_json::json!({ "id": e.id, "error": e.error }))
+            .collect();
+
+        Ok(serde_json::json!({
+            "imported": result.imported,
+            "failed": result.failed,
+            "import_time_ms": result.import_time_ms,
+            "errors": errors
+        }))
+    }
+
+    /// Bulk upsert documents with optimized transaction batching.
+    ///
+    /// Options:
+    /// - batch_size: Number of documents per transaction batch (default: 1000)
+    /// - continue_on_error: Whether to continue on error (default: true)
+    /// - return_errors: Whether to return individual errors (default: true)
+    ///
+    /// Returns:
+    /// - imported: Number of documents successfully imported
+    /// - failed: Number of documents that failed to import
+    /// - import_time_ms: Time taken in milliseconds
+    /// - errors: Array of { id, error } for failed documents
+    #[napi]
+    pub fn bulk_upsert(
+        &self,
+        collection: String,
+        documents: Vec<serde_json::Value>,
+        options: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let docs: Vec<Document> = documents
+            .into_iter()
+            .map(|v| {
+                let id = v
+                    .get("id")
+                    .and_then(|id| id.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+
+                // Clone the data, removing the 'id' field since Document stores it separately
+                let mut data = v.clone();
+                if let Some(obj) = data.as_object_mut() {
+                    obj.remove("id");
+                }
+
+                Document { id, data }
+            })
+            .collect();
+
+        // Validate that all documents have IDs
+        for doc in &docs {
+            if doc.id.is_empty() {
+                return Err(Error::from_reason("Each document must have an 'id' field"));
+            }
+        }
+
+        let opts = if let Some(v) = options {
+            BulkImportOptions {
+                batch_size: v
+                    .get("batch_size")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize),
+                continue_on_error: v
+                    .get("continue_on_error")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+                return_errors: v
+                    .get("return_errors")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+            }
+        } else {
+            BulkImportOptions::default()
+        };
+
+        let result = self
+            .inner
+            .bulk_upsert_documents(&collection, docs, &opts)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+
+        let errors: Vec<serde_json::Value> = result
+            .errors
+            .into_iter()
+            .map(|e| serde_json::json!({ "id": e.id, "error": e.error }))
+            .collect();
+
+        Ok(serde_json::json!({
+            "imported": result.imported,
+            "failed": result.failed,
+            "import_time_ms": result.import_time_ms,
+            "errors": errors
+        }))
     }
 
     #[napi]

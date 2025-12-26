@@ -203,12 +203,7 @@ impl Storage {
     }
 
     /// Internal method to insert a document within an existing transaction
-    fn insert_document_in_batch(
-        &self,
-        collection: &str,
-        doc: &Document,
-        now: i64,
-    ) -> Result<()> {
+    fn insert_document_in_batch(&self, collection: &str, doc: &Document, now: i64) -> Result<()> {
         // Insert document
         self.conn()
             .execute(
@@ -238,12 +233,7 @@ impl Storage {
     }
 
     /// Internal method to upsert a document within an existing transaction
-    fn upsert_document_in_batch(
-        &self,
-        collection: &str,
-        doc: &Document,
-        now: i64,
-    ) -> Result<()> {
+    fn upsert_document_in_batch(&self, collection: &str, doc: &Document, now: i64) -> Result<()> {
         // Upsert document
         self.conn().execute(
             "INSERT INTO _documents (collection, id, data, created_at, updated_at)

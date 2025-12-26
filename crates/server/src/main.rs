@@ -5,7 +5,9 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use branedb_core::{Brane, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions};
+use branedb_core::{
+    Brane, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};

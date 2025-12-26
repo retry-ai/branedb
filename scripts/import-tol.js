@@ -259,6 +259,20 @@ async function main() {
         }
     }
 
+    // Compute PageRank
+    console.log('\n=== Computing PageRank ===');
+    try {
+        db.computePagerank(collectionName);
+        const topRanks = db.topByPagerank(collectionName, 5);
+        console.log('Top 5 by PageRank:');
+        for (const [id, rank] of topRanks) {
+            const doc = db.get(collectionName, id);
+            console.log(`  - ${doc?.name || id}: ${rank.toFixed(6)}`);
+        }
+    } catch (e) {
+        console.log('PageRank computation skipped:', e.message);
+    }
+
     // Verify import with some queries
     console.log('\n=== Verification ===');
 

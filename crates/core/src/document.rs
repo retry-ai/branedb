@@ -1,0 +1,141 @@
+use crate::{Error, Result};
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::storage::Storage;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Document {
+    pub id: String,
+    #[serde(flatten)]
+    pub data: Value,
+}
+
+impl Storage {
+    pub fn insert_document(&self, collection: &str, doc: &Document) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+
+        self.conn().execute(
+            "INSERT INTO _documents (collection, id, data, created_at, updated_at) 
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![collection, doc.id, doc.data.to_string(), now, now],
+        ).map_err(|e| {
+            if let rusqlite::Error::SqliteFailure(err, _) = &e {
+                if err.code == rusqlite::ErrorCode::ConstraintViolation {
+                    return Error::InvalidSchema(format!(
+                        "Document '{}' already exists in '{}'", doc.id, collection
+                    ));
+                }
+            }
+            Error::Database(e)
+        })?;
+
+        // Extract and store edges
+        self.extract_edges(collection, &doc.id, &doc.data)?;
+
+        Ok(())
+    }
+
+    pub fn upsert_document(&self, collection: &str, doc: &Document) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+
+        self.conn().execute(
+            "INSERT INTO _documents (collection, id, data, created_at, updated_at) 
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(collection, id) DO UPDATE SET 
+                data = excluded.data,
+                updated_at = excluded.updated_at",
+            params![collection, doc.id, doc.data.to_string(), now, now],
+        )?;
+
+        // Clear old edges and extract new ones
+        self.conn().execute(
+            "DELETE FROM _edges WHERE collection = ?1 AND source = ?2",
+            params![collection, doc.id],
+        )?;
+        self.extract_edges(collection, &doc.id, &doc.data)?;
+
+        Ok(())
+    }
+
+    pub fn get_document(&self, collection: &str, id: &str) -> Result<Document> {
+        let mut stmt = self.conn().prepare(
+            "SELECT id, data FROM _documents WHERE collection = ?1 AND id = ?2"
+        )?;
+
+        let mut rows = stmt.query(params![collection, id])?;
+
+        if let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let data_str: String = row.get(1)?;
+            let data: Value = serde_json::from_str(&data_str)?;
+
+            Ok(Document { id, data })
+        } else {
+            Err(Error::NotFound(format!(
+                "Document '{}' not found in '{}'", id, collection
+            )))
+        }
+    }
+
+    pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
+        let changes = self.conn().execute(
+            "DELETE FROM _documents WHERE collection = ?1 AND id = ?2",
+            params![collection, id],
+        )?;
+
+        if changes == 0 {
+            return Err(Error::NotFound(format!(
+                "Document '{}' not found in '{}'", id, collection
+            )));
+        }
+
+        // Delete associated edges
+        self.conn().execute(
+            "DELETE FROM _edges WHERE collection = ?1 AND (source = ?2 OR target = ?2)",
+            params![collection, id],
+        )?;
+
+        Ok(())
+    }
+
+    fn extract_edges(&self, collection: &str, source_id: &str, data: &Value) -> Result<()> {
+        if let Value::Object(map) = data {
+            for (key, value) in map {
+                // Check if value is an array of strings (edge references)
+                if let Value::Array(arr) = value {
+                    let all_strings = arr.iter().all(|v| v.is_string());
+                    if all_strings && !arr.is_empty() {
+                        // Assume this is an edge field
+                        for target in arr {
+                            if let Value::String(target_id) = target {
+                                self.conn().execute(
+                                    "INSERT OR IGNORE INTO _edges (collection, source, target, edge_type) 
+                                     VALUES (?1, ?2, ?3, ?4)",
+                                    params![collection, source_id, target_id, key],
+                                )?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn get_edges(&self, collection: &str, source: &str) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT target, edge_type FROM _edges WHERE collection = ?1 AND source = ?2"
+        )?;
+
+        let mut edges = Vec::new();
+        let mut rows = stmt.query(params![collection, source])?;
+
+        while let Some(row) = rows.next()? {
+            edges.push((row.get(0)?, row.get(1)?));
+        }
+
+        Ok(edges)
+    }
+}

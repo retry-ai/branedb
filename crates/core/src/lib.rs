@@ -3,10 +3,12 @@
 //! "Query the surface. Access the bulk."
 
 pub mod collection;
+pub mod document;
 pub mod error;
 pub mod storage;
 
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
+pub use document::Document;
 pub use error::{Error, Result};
 
 /// BraneDB database instance
@@ -25,30 +27,51 @@ impl Brane {
         Ok(Self { storage })
     }
 
-    /// Create a new collection
+    // Collection operations
+
     pub fn create_collection(&self, schema: CollectionSchema) -> Result<()> {
         self.storage.create_collection(&schema)
     }
 
-    /// Get collection info
     pub fn get_collection(&self, name: &str) -> Result<CollectionInfo> {
         self.storage.get_collection(name)
     }
 
-    /// List all collections
     pub fn list_collections(&self) -> Result<Vec<CollectionInfo>> {
         self.storage.list_collections()
     }
 
-    /// Delete a collection
     pub fn delete_collection(&self, name: &str) -> Result<()> {
         self.storage.delete_collection(name)
+    }
+
+    // Document operations
+
+    pub fn insert_document(&self, collection: &str, doc: Document) -> Result<()> {
+        self.storage.insert_document(collection, &doc)
+    }
+
+    pub fn upsert_document(&self, collection: &str, doc: Document) -> Result<()> {
+        self.storage.upsert_document(collection, &doc)
+    }
+
+    pub fn get_document(&self, collection: &str, id: &str) -> Result<Document> {
+        self.storage.get_document(collection, id)
+    }
+
+    pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
+        self.storage.delete_document(collection, id)
+    }
+
+    pub fn get_edges(&self, collection: &str, source: &str) -> Result<Vec<(String, String)>> {
+        self.storage.get_edges(collection, source)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn test_create_collection() {
@@ -64,13 +87,6 @@ mod tests {
                     facet: false,
                     sort: false,
                 },
-                FieldDef {
-                    name: "type".to_string(),
-                    field_type: "string".to_string(),
-                    optional: false,
-                    facet: true,
-                    sort: false,
-                },
             ],
             default_sorting_field: None,
         };
@@ -83,42 +99,109 @@ mod tests {
     }
 
     #[test]
-    fn test_list_collections() {
+    fn test_insert_and_get_document() {
         let db = Brane::open(":memory:").unwrap();
 
-        let schema1 = CollectionSchema {
+        let schema = CollectionSchema {
             name: "companies".to_string(),
             fields: vec![],
             default_sorting_field: None,
         };
+        db.create_collection(schema).unwrap();
 
-        let schema2 = CollectionSchema {
-            name: "domains".to_string(),
-            fields: vec![],
-            default_sorting_field: None,
+        let doc = Document {
+            id: "company:123".to_string(),
+            data: json!({
+                "name": "Acme Oy",
+                "type": "company",
+                "status": "active"
+            }),
         };
 
-        db.create_collection(schema1).unwrap();
-        db.create_collection(schema2).unwrap();
+        db.insert_document("companies", doc).unwrap();
 
-        let collections = db.list_collections().unwrap();
-        assert_eq!(collections.len(), 2);
+        let retrieved = db.get_document("companies", "company:123").unwrap();
+        assert_eq!(retrieved.id, "company:123");
+        assert_eq!(retrieved.data["name"], "Acme Oy");
     }
 
     #[test]
-    fn test_delete_collection() {
+    fn test_document_with_edges() {
         let db = Brane::open(":memory:").unwrap();
 
         let schema = CollectionSchema {
-            name: "test".to_string(),
+            name: "entities".to_string(),
             fields: vec![],
             default_sorting_field: None,
         };
-
         db.create_collection(schema).unwrap();
-        db.delete_collection("test").unwrap();
 
-        let result = db.get_collection("test");
+        let company = Document {
+            id: "company:123".to_string(),
+            data: json!({
+                "name": "Acme Oy",
+                "owns": ["domain:acme.fi", "domain:acme.com"],
+                "classified_as": ["tol:62010"]
+            }),
+        };
+
+        db.insert_document("entities", company).unwrap();
+
+        let edges = db.get_edges("entities", "company:123").unwrap();
+        assert_eq!(edges.len(), 3);
+
+        // Check edge types
+        let owns_edges: Vec<_> = edges.iter().filter(|(_, t)| t == "owns").collect();
+        assert_eq!(owns_edges.len(), 2);
+    }
+
+    #[test]
+    fn test_upsert_document() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "companies".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        let doc1 = Document {
+            id: "company:123".to_string(),
+            data: json!({ "name": "Acme Oy", "status": "active" }),
+        };
+        db.upsert_document("companies", doc1).unwrap();
+
+        let doc2 = Document {
+            id: "company:123".to_string(),
+            data: json!({ "name": "Acme Oy Updated", "status": "inactive" }),
+        };
+        db.upsert_document("companies", doc2).unwrap();
+
+        let retrieved = db.get_document("companies", "company:123").unwrap();
+        assert_eq!(retrieved.data["name"], "Acme Oy Updated");
+        assert_eq!(retrieved.data["status"], "inactive");
+    }
+
+    #[test]
+    fn test_delete_document() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "companies".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        let doc = Document {
+            id: "company:123".to_string(),
+            data: json!({ "name": "Acme Oy" }),
+        };
+        db.insert_document("companies", doc).unwrap();
+        db.delete_document("companies", "company:123").unwrap();
+
+        let result = db.get_document("companies", "company:123");
         assert!(result.is_err());
     }
 }

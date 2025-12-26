@@ -372,10 +372,10 @@ const html = `<!DOCTYPE html>
     svg.append('defs').append('marker')
       .attr('id', 'arrow')
       .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 20)
+      .attr('refX', 10)
       .attr('refY', 0)
-      .attr('markerWidth', 8)
-      .attr('markerHeight', 8)
+      .attr('markerWidth', 6)
+      .attr('markerHeight', 6)
       .attr('orient', 'auto')
       .append('path')
       .attr('d', 'M0,-5L10,0L0,5')
@@ -597,11 +597,13 @@ const html = `<!DOCTYPE html>
 
       const sizeMode = document.getElementById('nodeSizeSelect').value;
 
-      // Calculate node sizes based on mode
+      // Calculate node sizes based on mode (use id strings, not D3 objects)
       const connectionCounts = {};
       visibleLinks.forEach(e => {
-        connectionCounts[e.source] = (connectionCounts[e.source] || 0) + 1;
-        connectionCounts[e.target] = (connectionCounts[e.target] || 0) + 1;
+        const sourceId = typeof e.source === 'object' ? e.source.id : e.source;
+        const targetId = typeof e.target === 'object' ? e.target.id : e.target;
+        connectionCounts[sourceId] = (connectionCounts[sourceId] || 0) + 1;
+        connectionCounts[targetId] = (connectionCounts[targetId] || 0) + 1;
       });
 
       const maxConnections = Math.max(1, ...Object.values(connectionCounts));
@@ -668,7 +670,18 @@ const html = `<!DOCTYPE html>
       });
 
       simulation.on('tick', () => {
-        link.attr('d', d => 'M' + d.source.x + ',' + d.source.y + 'L' + d.target.x + ',' + d.target.y);
+        // Shorten links to stop at node edge (for proper arrow positioning)
+        link.attr('d', d => {
+          const dx = d.target.x - d.source.x;
+          const dy = d.target.y - d.source.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist === 0) return 'M' + d.source.x + ',' + d.source.y + 'L' + d.target.x + ',' + d.target.y;
+          const targetRadius = getNodeSize(d.target) + 6; // +6 for arrow
+          const ratio = (dist - targetRadius) / dist;
+          const endX = d.source.x + dx * ratio;
+          const endY = d.source.y + dy * ratio;
+          return 'M' + d.source.x + ',' + d.source.y + 'L' + endX + ',' + endY;
+        });
         linkLabel.attr('x', d => (d.source.x + d.target.x) / 2).attr('y', d => (d.source.y + d.target.y) / 2);
         node.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
       });

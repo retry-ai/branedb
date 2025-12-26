@@ -2,55 +2,122 @@
 <html>
 <head>
   <title>BraneDB Visualizer</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: system-ui, sans-serif; background: #1a1a2e; color: #eee; }
-    #cy { width: 100%; height: 100vh; }
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #eee;
+      overflow: hidden;
+    }
+    svg { display: block; }
+    
     #info {
-      position: fixed; top: 10px; left: 10px;
-      background: rgba(0,0,0,0.8); padding: 15px; border-radius: 8px;
-      max-width: 350px; font-size: 13px;
+      position: fixed; top: 20px; left: 20px;
+      background: rgba(0,0,0,0.85); padding: 20px; border-radius: 12px;
+      max-width: 380px; font-size: 13px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.3);
     }
-    #info h3 { margin-bottom: 8px; color: #4ecca3; }
+    #info h3 { margin-bottom: 12px; color: #4ecca3; font-weight: 600; }
     #info pre { 
-      background: #16213e; padding: 10px; border-radius: 4px;
+      background: #0d1117; padding: 12px; border-radius: 8px;
       overflow: auto; max-height: 300px; font-size: 11px;
+      font-family: 'SF Mono', Monaco, monospace;
+      border: 1px solid #30363d;
     }
+    
     #stats {
-      position: fixed; top: 10px; right: 10px;
-      background: rgba(0,0,0,0.8); padding: 15px; border-radius: 8px;
+      position: fixed; top: 20px; right: 20px;
+      background: rgba(0,0,0,0.85); padding: 16px 20px; border-radius: 12px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.1);
     }
+    
     #controls {
-      position: fixed; bottom: 10px; left: 10px;
-      background: rgba(0,0,0,0.8); padding: 15px; border-radius: 8px;
-      display: flex; flex-direction: column; gap: 10px;
+      position: fixed; bottom: 20px; left: 20px;
+      background: rgba(0,0,0,0.85); padding: 20px; border-radius: 12px;
+      display: flex; flex-direction: column; gap: 12px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.1);
     }
     #controls input, #controls select {
-      background: #16213e; border: 1px solid #4ecca3; color: #eee;
-      padding: 8px 12px; border-radius: 4px; width: 250px;
+      background: #0d1117; border: 1px solid #30363d; color: #eee;
+      padding: 10px 14px; border-radius: 8px; width: 260px;
+      font-size: 13px;
+      transition: border-color 0.2s;
+    }
+    #controls input:focus, #controls select:focus {
+      outline: none;
+      border-color: #4ecca3;
     }
     #controls button {
-      background: #4ecca3; border: none; color: #1a1a2e;
-      padding: 8px 16px; border-radius: 4px; cursor: pointer;
+      background: linear-gradient(135deg, #4ecca3 0%, #38b892 100%);
+      border: none; color: #1a1a2e;
+      padding: 10px 18px; border-radius: 8px; cursor: pointer;
+      font-weight: 600; font-size: 13px;
+      transition: transform 0.1s, box-shadow 0.2s;
     }
-    #controls button:hover { background: #3db892; }
-    #controls .row { display: flex; gap: 5px; }
-    #controls label { font-size: 11px; color: #888; margin-bottom: 2px; }
-    .legend { display: flex; gap: 15px; margin-top: 10px; flex-wrap: wrap; }
-    .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+    #controls button:hover { 
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(78, 204, 163, 0.3);
+    }
+    #controls button:active { transform: translateY(0); }
+    #controls .row { display: flex; gap: 8px; }
+    #controls label { font-size: 11px; color: #8b949e; margin-bottom: 4px; display: block; }
+    
+    .legend { display: flex; gap: 16px; margin-top: 12px; flex-wrap: wrap; }
+    .legend-item { 
+      display: flex; align-items: center; gap: 6px; 
+      font-size: 12px; cursor: pointer;
+      padding: 4px 8px; border-radius: 6px;
+      transition: background 0.2s;
+    }
+    .legend-item:hover { background: rgba(255,255,255,0.1); }
     .legend-item.disabled { opacity: 0.3; }
-    .legend-dot { width: 12px; height: 12px; border-radius: 50%; }
-    #filter-info { font-size: 11px; color: #888; margin-top: 5px; }
-    #match-count { font-size: 11px; color: #4ecca3; margin-top: 5px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+    
+    #match-count { font-size: 12px; color: #4ecca3; margin-top: 6px; }
+    #filter-info { font-size: 11px; color: #8b949e; margin-top: 8px; }
+    
+    .node { cursor: pointer; transition: filter 0.2s; }
+    .node:hover { filter: brightness(1.2); }
+    .node.selected circle { stroke: #fff; stroke-width: 3px; }
+    .node.faded { opacity: 0.15; }
+    .node text { 
+      font-size: 11px; 
+      fill: #fff;
+      paint-order: stroke;
+      stroke: #1a1a2e;
+      stroke-width: 3px;
+      pointer-events: none;
+    }
+    
+    .link { stroke-opacity: 0.6; fill: none; }
+    .link.faded { opacity: 0.1; }
+    
+    .link-label {
+      font-size: 10px;
+      fill: #94a3b8;
+      font-weight: 500;
+      paint-order: stroke;
+      stroke: #1a1a2e;
+      stroke-width: 4px;
+      pointer-events: none;
+    }
+    .link-label.faded { opacity: 0.1; }
+    
+    .arrow { fill: #64748b; }
   </style>
 </head>
 <body>
-  <div id="cy"></div>
+  <svg id="graph"></svg>
   
   <div id="info">
-    <h3>BraneDB Visualizer</h3>
-    <p style="color:#888; margin-bottom:10px;">Click a node to see details</p>
+    <h3>🔮 BraneDB Visualizer</h3>
+    <p style="color:#8b949e; margin-bottom:12px;">Click a node to inspect</p>
     <pre id="details">Select a node...</pre>
   </div>
   
@@ -62,25 +129,19 @@
   
   <div id="controls">
     <div>
-      <label>Search nodes (live)</label>
+      <label>Search nodes</label>
       <input type="text" id="searchInput" placeholder="Type to search..." />
       <div id="match-count"></div>
     </div>
     <div>
       <label>Filter by type</label>
-      <select id="typeFilter" onchange="applyFilters()">
+      <select id="typeFilter">
         <option value="">All types</option>
       </select>
     </div>
     <div>
-      <label>Filter by status</label>
-      <select id="statusFilter" onchange="applyFilters()">
-        <option value="">All statuses</option>
-      </select>
-    </div>
-    <div>
       <label>Node size</label>
-      <select id="sizeBy" onchange="updateNodeSizes()">
+      <select id="sizeBy">
         <option value="fixed">Fixed</option>
         <option value="pagerank">PageRank</option>
         <option value="connections">Connections</option>
@@ -94,274 +155,24 @@
   </div>
   
   <script>
-    const graphData = {
-  "edges": [
-    {
-      "source": "company:1",
-      "target": "tol:62010",
-      "type": "classified_as"
-    },
-    {
-      "source": "company:1",
-      "target": "domain:1",
-      "type": "owns"
-    },
-    {
-      "source": "company:1",
-      "target": "domain:2",
-      "type": "owns"
-    },
-    {
-      "source": "company:2",
-      "target": "tol:62010",
-      "type": "classified_as"
-    },
-    {
-      "source": "company:2",
-      "target": "domain:3",
-      "type": "owns"
-    },
-    {
-      "source": "domain:1",
-      "target": "dns:1",
-      "type": "has_dns"
-    },
-    {
-      "source": "domain:1",
-      "target": "dns:2",
-      "type": "has_dns"
-    },
-    {
-      "source": "domain:2",
-      "target": "dns:3",
-      "type": "has_dns"
-    },
-    {
-      "source": "domain:1",
-      "target": "dns:1",
-      "type": "has_dns"
-    },
-    {
-      "source": "domain:1",
-      "target": "dns:2",
-      "type": "has_dns"
-    },
-    {
-      "source": "company:1",
-      "target": "domain:1",
-      "type": "owns"
-    },
-    {
-      "source": "domain:2",
-      "target": "dns:3",
-      "type": "has_dns"
-    },
-    {
-      "source": "company:1",
-      "target": "domain:2",
-      "type": "owns"
-    },
-    {
-      "source": "company:2",
-      "target": "domain:3",
-      "type": "owns"
-    },
-    {
-      "source": "tol:620",
-      "target": "tol:62",
-      "type": "child_of"
-    },
-    {
-      "source": "tol:620",
-      "target": "tol:62",
-      "type": "child_of"
-    },
-    {
-      "source": "tol:62010",
-      "target": "tol:620",
-      "type": "child_of"
-    },
-    {
-      "source": "tol:62010",
-      "target": "tol:620",
-      "type": "child_of"
-    },
-    {
-      "source": "company:1",
-      "target": "tol:62010",
-      "type": "classified_as"
-    },
-    {
-      "source": "company:2",
-      "target": "tol:62010",
-      "type": "classified_as"
-    }
-  ],
-  "nodes": [
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "child_of": [
-          "tol:62"
-        ],
-        "code": "620",
-        "name": "Programming, consultancy",
-        "type": "tol"
-      },
-      "id": "tol:620",
-      "type": "tol"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "name": "mail.acme.com",
-        "record_type": "MX",
-        "type": "dns"
-      },
-      "id": "dns:3",
-      "type": "dns"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "classified_as": [
-          "tol:62010"
-        ],
-        "name": "Acme Oy",
-        "owns": [
-          "domain:1",
-          "domain:2"
-        ],
-        "status": "active",
-        "type": "company"
-      },
-      "id": "company:1",
-      "type": "company"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "code": "62",
-        "name": "Computer programming",
-        "type": "tol"
-      },
-      "id": "tol:62",
-      "type": "tol"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "name": "ns1.acme.fi",
-        "record_type": "NS",
-        "type": "dns"
-      },
-      "id": "dns:2",
-      "type": "dns"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "name": "globex.com",
-        "status": "inactive",
-        "type": "domain"
-      },
-      "id": "domain:3",
-      "type": "domain"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "child_of": [
-          "tol:620"
-        ],
-        "code": "62010",
-        "name": "Software development",
-        "type": "tol"
-      },
-      "id": "tol:62010",
-      "type": "tol"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "has_dns": [
-          "dns:3"
-        ],
-        "name": "acme.com",
-        "status": "active",
-        "type": "domain"
-      },
-      "id": "domain:2",
-      "type": "domain"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "has_dns": [
-          "dns:1",
-          "dns:2"
-        ],
-        "name": "acme.fi",
-        "status": "active",
-        "type": "domain"
-      },
-      "id": "domain:1",
-      "type": "domain"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "classified_as": [
-          "tol:62010"
-        ],
-        "name": "Globex Corp",
-        "owns": [
-          "domain:3"
-        ],
-        "status": "inactive",
-        "type": "company"
-      },
-      "id": "company:2",
-      "type": "company"
-    },
-    {
-      "_depth": 0,
-      "_is_hit": true,
-      "document": {
-        "name": "mail.acme.fi",
-        "record_type": "MX",
-        "type": "dns"
-      },
-      "id": "dns:1",
-      "type": "dns"
-    }
-  ]
-};
-    const pagerankData = {"tol:62":0.1674594060108602,"tol:620":0.1331350072204227,"dns:3":0.11352106468656571,"tol:62010":0.09275336087780411,"dns:1":0.0839078574833759,"dns:2":0.0839078574833759,"domain:3":0.07736987663875688,"domain:1":0.06967813451923328,"domain:2":0.06967813451923328,"company:1":0.05429465028018607,"company:2":0.05429465028018607};
+    const nodes = [{"id":"domain:1","label":"acme.fi","type":"domain","status":"active","pagerank":0.06967813451923328,"document":{"has_dns":["dns:1","dns:2"],"name":"acme.fi","status":"active","type":"domain"}},{"id":"domain:2","label":"acme.com","type":"domain","status":"active","pagerank":0.06967813451923328,"document":{"has_dns":["dns:3"],"name":"acme.com","status":"active","type":"domain"}},{"id":"company:1","label":"Acme Oy","type":"company","status":"active","pagerank":0.05429465028018607,"document":{"classified_as":["tol:62010"],"name":"Acme Oy","owns":["domain:1","domain:2"],"status":"active","type":"company"}},{"id":"company:2","label":"Globex Corp","type":"company","status":"inactive","pagerank":0.05429465028018607,"document":{"classified_as":["tol:62010"],"name":"Globex Corp","owns":["domain:3"],"status":"inactive","type":"company"}},{"id":"dns:3","label":"mail.acme.com","type":"dns","status":"","pagerank":0.11352106468656571,"document":{"name":"mail.acme.com","record_type":"MX","type":"dns"}},{"id":"dns:2","label":"ns1.acme.fi","type":"dns","status":"","pagerank":0.0839078574833759,"document":{"name":"ns1.acme.fi","record_type":"NS","type":"dns"}},{"id":"domain:3","label":"globex.com","type":"domain","status":"inactive","pagerank":0.07736987663875688,"document":{"name":"globex.com","status":"inactive","type":"domain"}},{"id":"tol:62010","label":"Software development","type":"tol","status":"","pagerank":0.09275336087780411,"document":{"child_of":["tol:620"],"code":"62010","name":"Software development","type":"tol"}},{"id":"dns:1","label":"mail.acme.fi","type":"dns","status":"","pagerank":0.0839078574833759,"document":{"name":"mail.acme.fi","record_type":"MX","type":"dns"}},{"id":"tol:62","label":"Computer programming","type":"tol","status":"","pagerank":0.1674594060108602,"document":{"code":"62","name":"Computer programming","type":"tol"}},{"id":"tol:620","label":"Programming, consultancy","type":"tol","status":"","pagerank":0.1331350072204227,"document":{"child_of":["tol:62"],"code":"620","name":"Programming, consultancy","type":"tol"}}];
+    const links = [{"source":"company:1","target":"tol:62010","type":"classified_as"},{"source":"company:1","target":"domain:1","type":"owns"},{"source":"company:1","target":"domain:2","type":"owns"},{"source":"company:2","target":"tol:62010","type":"classified_as"},{"source":"company:2","target":"domain:3","type":"owns"},{"source":"domain:1","target":"dns:1","type":"has_dns"},{"source":"domain:1","target":"dns:2","type":"has_dns"},{"source":"domain:2","target":"dns:3","type":"has_dns"},{"source":"domain:1","target":"dns:1","type":"has_dns"},{"source":"domain:1","target":"dns:2","type":"has_dns"},{"source":"company:1","target":"domain:1","type":"owns"},{"source":"domain:2","target":"dns:3","type":"has_dns"},{"source":"company:1","target":"domain:2","type":"owns"},{"source":"company:2","target":"domain:3","type":"owns"},{"source":"tol:620","target":"tol:62","type":"child_of"},{"source":"tol:620","target":"tol:62","type":"child_of"},{"source":"tol:62010","target":"tol:620","type":"child_of"},{"source":"tol:62010","target":"tol:620","type":"child_of"},{"source":"company:1","target":"tol:62010","type":"classified_as"},{"source":"company:2","target":"tol:62010","type":"classified_as"}];
     
     const typeColors = {
       company: '#4ecca3',
-      domain: '#7b68ee',
-      dns: '#ffa500',
-      tol: '#ff6b6b',
-      default: '#888888'
+      domain: '#a78bfa',
+      dns: '#fb923c',
+      tol: '#f87171',
+      default: '#6b7280'
     };
     
-    // Collect unique types and statuses for filters
-    const types = [...new Set(graphData.nodes.map(n => n.type || 'unknown'))];
-    const statuses = [...new Set(graphData.nodes.map(n => n.document?.status).filter(Boolean))];
+    const width = window.innerWidth;
+    const height = window.innerHeight;
     
-    // Populate filter dropdowns
+    // Collect unique types
+    const types = [...new Set(nodes.map(n => n.type))];
+    
+    // Populate type filter
     const typeSelect = document.getElementById('typeFilter');
     types.forEach(t => {
       const opt = document.createElement('option');
@@ -370,16 +181,9 @@
       typeSelect.appendChild(opt);
     });
     
-    const statusSelect = document.getElementById('statusFilter');
-    statuses.forEach(s => {
-      const opt = document.createElement('option');
-      opt.value = s;
-      opt.textContent = s;
-      statusSelect.appendChild(opt);
-    });
-    
     // Build legend
     const legend = document.getElementById('legend');
+    const hiddenTypes = new Set();
     types.forEach(t => {
       const color = typeColors[t] || typeColors.default;
       const div = document.createElement('div');
@@ -389,8 +193,6 @@
       div.onclick = () => toggleType(t);
       legend.appendChild(div);
     });
-    
-    const hiddenTypes = new Set();
     
     function toggleType(type) {
       const item = legend.querySelector(`[data-type="${type}"]`);
@@ -404,266 +206,303 @@
       applyFilters();
     }
     
-    // Calculate max pagerank for scaling
-    const maxRank = Math.max(...Object.values(pagerankData), 0.001);
+    // Create SVG
+    const svg = d3.select('#graph')
+      .attr('width', width)
+      .attr('height', height);
     
-    const cy = cytoscape({
-      container: document.getElementById('cy'),
-      elements: [
-        ...graphData.nodes.map(n => ({
-          data: { 
-            id: n.id, 
-            label: n.document?.name || n.document?.code || n.id.split(':')[1],
-            type: n.type || 'unknown',
-            status: n.document?.status || '',
-            pagerank: pagerankData[n.id] || 0,
-            fullData: n
-          }
-        })),
-        ...graphData.edges.map((e, i) => ({
-          data: { 
-            id: 'e' + i, 
-            source: e.source, 
-            target: e.target,
-            label: e.type
-          }
-        }))
-      ],
-      style: [
-        {
-          selector: 'node',
-          style: {
-            'background-color': (el) => typeColors[el.data('type')] || typeColors.default,
-            'label': 'data(label)',
-            'color': '#fff',
-            'text-valign': 'bottom',
-            'text-margin-y': 5,
-            'font-size': '10px',
-            'width': 30,
-            'height': 30,
-            'border-width': 0
-          }
-        },
-        {
-          selector: 'edge',
-          style: {
-            'width': 2,
-            'line-color': '#444',
-            'target-arrow-color': '#444',
-            'target-arrow-shape': 'triangle',
-            'curve-style': 'bezier',
-            'label': 'data(label)',
-            'font-size': '8px',
-            'color': '#666',
-            'text-rotation': 'autorotate'
-          }
-        },
-        {
-          selector: '.highlighted',
-          style: {
-            'line-color': '#4ecca3',
-            'target-arrow-color': '#4ecca3',
-            'width': 3
-          }
-        },
-        {
-          selector: 'node.highlighted',
-          style: {
-            'background-blacken': -0.3
-          }
-        },
-        {
-          selector: '.faded',
-          style: {
-            'opacity': 0.15
-          }
-        },
-        {
-          selector: '.hidden',
-          style: {
-            'display': 'none'
-          }
-        }
-      ],
-      layout: {
-        name: 'cose',
-        idealEdgeLength: 100,
-        nodeOverlap: 20,
-        refresh: 20,
-        fit: true,
-        padding: 30,
-        randomize: false,
-        componentSpacing: 100,
-        nodeRepulsion: 400000,
-        edgeElasticity: 100,
-        nestingFactor: 5,
-        gravity: 80,
-        numIter: 1000,
-        coolingFactor: 0.95,
-        minTemp: 1.0
-      }
+    // Arrow markers
+    svg.append('defs').append('marker')
+      .attr('id', 'arrow')
+      .attr('viewBox', '0 -5 10 10')
+      .attr('refX', 20)
+      .attr('refY', 0)
+      .attr('markerWidth', 6)
+      .attr('markerHeight', 6)
+      .attr('orient', 'auto')
+      .append('path')
+      .attr('d', 'M0,-5L10,0L0,5')
+      .attr('class', 'arrow');
+    
+    // Container for zoom
+    const g = svg.append('g');
+    
+    // Zoom behavior
+    const zoom = d3.zoom()
+      .scaleExtent([0.1, 4])
+      .on('zoom', (event) => g.attr('transform', event.transform));
+    svg.call(zoom);
+    
+    // Force simulation
+    const simulation = d3.forceSimulation(nodes)
+      .force('link', d3.forceLink(links).id(d => d.id).distance(120))
+      .force('charge', d3.forceManyBody().strength(-500))
+      .force('center', d3.forceCenter(width / 2, height / 2))
+      .force('collision', d3.forceCollide().radius(50));
+    
+    // Links
+    const link = g.append('g')
+      .selectAll('path')
+      .data(links)
+      .join('path')
+      .attr('class', 'link')
+      .attr('stroke', '#475569')
+      .attr('stroke-width', 2)
+      .attr('marker-end', 'url(#arrow)');
+    
+    // Link labels - DEBUG
+    const linkLabel = g.append('g')
+      .selectAll('text')
+      .data(links)
+      .join('text')
+      .attr('class', 'link-label')
+      .attr('text-anchor', 'middle')
+      .attr('dominant-baseline', 'central')
+      .attr('fill', 'white')
+      .attr('font-size', '14px')
+      .text(d => d.type || 'NO TYPE');
+    
+    console.log('Links:', links);
+    
+    // Nodes
+    const node = g.append('g')
+      .selectAll('g')
+      .data(nodes)
+      .join('g')
+      .attr('class', 'node')
+      .call(d3.drag()
+        .on('start', dragstarted)
+        .on('drag', dragged)
+        .on('end', dragended));
+    
+    // Node circles
+    node.append('circle')
+      .attr('r', 14)
+      .attr('fill', d => typeColors[d.type] || typeColors.default);
+    
+    // Node labels
+    node.append('text')
+      .attr('dy', 28)
+      .attr('text-anchor', 'middle')
+      .text(d => d.label);
+    
+    // Click handlers
+    node.on('click', (event, d) => {
+      event.stopPropagation();
+      selectNode(d);
     });
     
-    cy.on('tap', 'node', function(evt) {
-      const node = evt.target;
-      const data = node.data('fullData');
-      const rank = pagerankData[node.id()] || 'N/A';
-      const displayData = { ...data, _pagerank: rank };
-      document.getElementById('details').textContent = JSON.stringify(displayData, null, 2);
+    svg.on('click', () => {
+      clearSelection();
+    });
+    
+    let selectedNode = null;
+    
+    function selectNode(d) {
+      selectedNode = d;
+      document.getElementById('details').textContent = JSON.stringify({
+        id: d.id,
+        type: d.type,
+        document: d.document,
+        pagerank: d.pagerank.toFixed(6)
+      }, null, 2);
       
-      cy.elements().removeClass('highlighted faded');
-      const connected = node.closedNeighborhood();
-      cy.elements().not(connected).not('.hidden').addClass('faded');
-      connected.addClass('highlighted');
-    });
-    
-    cy.on('tap', function(evt) {
-      if (evt.target === cy) {
-        document.getElementById('details').textContent = 'Select a node...';
-        cy.elements().removeClass('highlighted faded');
-      }
-    });
-    
-    function applyFilters() {
-      const typeFilter = document.getElementById('typeFilter').value;
-      const statusFilter = document.getElementById('statusFilter').value;
-      
-      cy.nodes().forEach(node => {
-        const type = node.data('type');
-        const status = node.data('status');
-        
-        let hidden = false;
-        
-        if (hiddenTypes.has(type)) hidden = true;
-        if (typeFilter && type !== typeFilter) hidden = true;
-        if (statusFilter && status !== statusFilter) hidden = true;
-        
-        if (hidden) {
-          node.addClass('hidden');
-        } else {
-          node.removeClass('hidden');
-        }
+      // Highlight connected
+      const connectedIds = new Set([d.id]);
+      links.forEach(l => {
+        const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
+        const targetId = typeof l.target === 'object' ? l.target.id : l.target;
+        if (sourceId === d.id) connectedIds.add(targetId);
+        if (targetId === d.id) connectedIds.add(sourceId);
       });
       
-      cy.edges().forEach(edge => {
-        const source = edge.source();
-        const target = edge.target();
-        if (source.hasClass('hidden') || target.hasClass('hidden')) {
-          edge.addClass('hidden');
-        } else {
-          edge.removeClass('hidden');
-        }
+      node.classed('selected', n => n.id === d.id);
+      node.classed('faded', n => !connectedIds.has(n.id));
+      link.classed('faded', l => {
+        const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
+        const targetId = typeof l.target === 'object' ? l.target.id : l.target;
+        return sourceId !== d.id && targetId !== d.id;
       });
-      
-      updateStats();
-      // Re-apply search if there's a query
-      const query = document.getElementById('searchInput').value;
-      if (query) searchNodes();
-    }
-    
-    function updateStats() {
-      const visibleNodes = cy.nodes().not('.hidden').length;
-      const visibleEdges = cy.edges().not('.hidden').length;
-      document.getElementById('node-count').textContent = visibleNodes;
-      document.getElementById('edge-count').textContent = visibleEdges;
-      
-      const filters = [];
-      if (document.getElementById('typeFilter').value) filters.push('type');
-      if (document.getElementById('statusFilter').value) filters.push('status');
-      if (hiddenTypes.size > 0) filters.push('legend');
-      
-      document.getElementById('filter-info').textContent = 
-        filters.length ? 'Filtered by: ' + filters.join(', ') : '';
-    }
-    
-    function updateNodeSizes() {
-      const sizeBy = document.getElementById('sizeBy').value;
-      
-      cy.nodes().forEach(node => {
-        let size = 30;
-        
-        if (sizeBy === 'pagerank') {
-          const rank = node.data('pagerank') || 0;
-          size = 20 + (rank / maxRank) * 50;
-        } else if (sizeBy === 'connections') {
-          const degree = node.degree();
-          size = 20 + Math.min(degree * 5, 50);
-        }
-        
-        node.style({ 'width': size, 'height': size });
+      linkLabel.classed('faded', l => {
+        const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
+        const targetId = typeof l.target === 'object' ? l.target.id : l.target;
+        return sourceId !== d.id && targetId !== d.id;
       });
     }
     
-    // Debounce helper
+    function clearSelection() {
+      selectedNode = null;
+      document.getElementById('details').textContent = 'Select a node...';
+      node.classed('selected', false).classed('faded', false);
+      link.classed('faded', false);
+      linkLabel.classed('faded', false);
+    }
+    
+    // Simulation tick
+    simulation.on('tick', () => {
+      link.attr('d', d => `M${d.source.x},${d.source.y}L${d.target.x},${d.target.y}`);
+      
+      linkLabel
+        .attr('x', d => (d.source.x + d.target.x) / 2)
+        .attr('y', d => (d.source.y + d.target.y) / 2);
+      
+      node.attr('transform', d => `translate(${d.x},${d.y})`);
+    });
+    
+    // Drag functions
+    function dragstarted(event) {
+      if (!event.active) simulation.alphaTarget(0.3).restart();
+      event.subject.fx = event.subject.x;
+      event.subject.fy = event.subject.y;
+    }
+    
+    function dragged(event) {
+      event.subject.fx = event.x;
+      event.subject.fy = event.y;
+    }
+    
+    function dragended(event) {
+      if (!event.active) simulation.alphaTarget(0);
+      event.subject.fx = null;
+      event.subject.fy = null;
+    }
+    
+    // Debounce
     function debounce(fn, delay) {
       let timeout;
-      return function(...args) {
+      return (...args) => {
         clearTimeout(timeout);
-        timeout = setTimeout(() => fn.apply(this, args), delay);
+        timeout = setTimeout(() => fn(...args), delay);
       };
     }
     
+    // Search
     function searchNodes() {
       const query = document.getElementById('searchInput').value.toLowerCase();
       const matchCountEl = document.getElementById('match-count');
-      cy.elements().removeClass('highlighted faded');
       
       if (!query) {
         matchCountEl.textContent = '';
+        node.classed('faded', false);
+        link.classed('faded', false);
+        linkLabel.classed('faded', false);
         return;
       }
       
-      const matches = cy.nodes().not('.hidden').filter(n => {
-        const label = n.data('label')?.toLowerCase() || '';
-        const id = n.data('id')?.toLowerCase() || '';
-        const doc = JSON.stringify(n.data('fullData')?.document || {}).toLowerCase();
-        return label.includes(query) || id.includes(query) || doc.includes(query);
-      });
+      const matches = nodes.filter(n => 
+        n.label.toLowerCase().includes(query) || 
+        n.id.toLowerCase().includes(query) ||
+        JSON.stringify(n.document || {}).toLowerCase().includes(query)
+      );
       
+      const matchIds = new Set(matches.map(n => n.id));
       matchCountEl.textContent = `${matches.length} match${matches.length !== 1 ? 'es' : ''}`;
       
-      if (matches.length > 0) {
-        cy.elements().not('.hidden').addClass('faded');
-        matches.closedNeighborhood().not('.hidden').removeClass('faded').addClass('highlighted');
-        
-        // Smooth fit to matches
-        if (matches.length <= 10) {
-          cy.animate({
-            fit: { eles: matches, padding: 50 },
-            duration: 300,
-            easing: 'ease-out'
-          });
-        }
-      } else {
-        cy.elements().not('.hidden').addClass('faded');
-      }
+      node.classed('faded', n => !matchIds.has(n.id));
+      link.classed('faded', l => {
+        const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
+        const targetId = typeof l.target === 'object' ? l.target.id : l.target;
+        return !matchIds.has(sourceId) && !matchIds.has(targetId);
+      });
+      linkLabel.classed('faded', l => {
+        const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
+        const targetId = typeof l.target === 'object' ? l.target.id : l.target;
+        return !matchIds.has(sourceId) && !matchIds.has(targetId);
+      });
     }
     
     const debouncedSearch = debounce(searchNodes, 150);
+    document.getElementById('searchInput').addEventListener('input', debouncedSearch);
+    document.getElementById('searchInput').addEventListener('keyup', e => {
+      if (e.key === 'Escape') resetView();
+    });
+    
+    // Filters
+    function applyFilters() {
+      const typeFilter = document.getElementById('typeFilter').value;
+      
+      node.each(function(d) {
+        const el = d3.select(this);
+        let hidden = hiddenTypes.has(d.type);
+        if (typeFilter && d.type !== typeFilter) hidden = true;
+        el.style('display', hidden ? 'none' : null);
+      });
+      
+      link.each(function(d) {
+        const el = d3.select(this);
+        const sourceType = typeof d.source === 'object' ? d.source.type : nodes.find(n => n.id === d.source)?.type;
+        const targetType = typeof d.target === 'object' ? d.target.type : nodes.find(n => n.id === d.target)?.type;
+        const sourceHidden = hiddenTypes.has(sourceType) || (typeFilter && sourceType !== typeFilter);
+        const targetHidden = hiddenTypes.has(targetType) || (typeFilter && targetType !== typeFilter);
+        el.style('display', (sourceHidden || targetHidden) ? 'none' : null);
+      });
+      
+      linkLabel.each(function(d) {
+        const el = d3.select(this);
+        const sourceType = typeof d.source === 'object' ? d.source.type : nodes.find(n => n.id === d.source)?.type;
+        const targetType = typeof d.target === 'object' ? d.target.type : nodes.find(n => n.id === d.target)?.type;
+        const sourceHidden = hiddenTypes.has(sourceType) || (typeFilter && sourceType !== typeFilter);
+        const targetHidden = hiddenTypes.has(targetType) || (typeFilter && targetType !== typeFilter);
+        el.style('display', (sourceHidden || targetHidden) ? 'none' : null);
+      });
+      
+      updateStats();
+    }
+    
+    document.getElementById('typeFilter').addEventListener('change', applyFilters);
+    
+    function updateStats() {
+      const visible = nodes.filter(n => !hiddenTypes.has(n.type)).length;
+      document.getElementById('node-count').textContent = visible;
+    }
+    
+    // Node sizing
+    document.getElementById('sizeBy').addEventListener('change', (e) => {
+      const sizeBy = e.target.value;
+      const maxRank = Math.max(...nodes.map(n => n.pagerank), 0.001);
+      
+      node.select('circle').attr('r', d => {
+        if (sizeBy === 'pagerank') {
+          return 10 + (d.pagerank / maxRank) * 24;
+        } else if (sizeBy === 'connections') {
+          const conns = links.filter(l => {
+            const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
+            const targetId = typeof l.target === 'object' ? l.target.id : l.target;
+            return sourceId === d.id || targetId === d.id;
+          }).length;
+          return 10 + Math.min(conns * 4, 24);
+        }
+        return 14;
+      });
+    });
     
     function resetView() {
       document.getElementById('searchInput').value = '';
       document.getElementById('match-count').textContent = '';
-      cy.elements().removeClass('highlighted faded');
-      cy.animate({ fit: { padding: 30 }, duration: 300 });
+      clearSelection();
+      svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
     }
     
     function resetFilters() {
       document.getElementById('typeFilter').value = '';
-      document.getElementById('statusFilter').value = '';
       document.getElementById('searchInput').value = '';
       document.getElementById('match-count').textContent = '';
       hiddenTypes.clear();
       legend.querySelectorAll('.legend-item').forEach(el => el.classList.remove('disabled'));
-      cy.elements().removeClass('hidden highlighted faded');
+      node.style('display', null).classed('faded', false);
+      link.style('display', null).classed('faded', false);
+      linkLabel.style('display', null).classed('faded', false);
+      clearSelection();
       updateStats();
-      cy.animate({ fit: { padding: 30 }, duration: 300 });
     }
     
-    // Auto-search on typing with debounce
-    document.getElementById('searchInput').addEventListener('input', debouncedSearch);
-    document.getElementById('searchInput').addEventListener('keyup', (e) => {
-      if (e.key === 'Escape') resetView();
+    // Handle resize
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      svg.attr('width', w).attr('height', h);
+      simulation.force('center', d3.forceCenter(w / 2, h / 2));
+      simulation.alpha(0.3).restart();
     });
   </script>
 </body>

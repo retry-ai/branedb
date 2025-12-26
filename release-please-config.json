@@ -1,16 +1,9 @@
 {
+  "release-type": "node",
   "packages": {
-    "crates/core": {
-      "release-type": "rust",
-      "component": "branedb-core"
-    },
-    "crates/node": {
-      "release-type": "node",
+    ".": {
+      "release-type": "simple",
       "component": "branedb"
-    },
-    "crates/server": {
-      "release-type": "rust",
-      "component": "branedb-server"
     }
   },
   "changelog-sections": [

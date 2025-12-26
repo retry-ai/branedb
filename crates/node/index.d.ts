@@ -12,6 +12,7 @@ export declare class Brane {
   insert(collection: string, id: string, data: any): void
   upsert(collection: string, id: string, data: any): void
   get(collection: string, id: string): any
+  listDocuments(collection: string, limit?: number | undefined | null, offset?: number | undefined | null): any
   delete(collection: string, id: string): void
   search(collection: string, query: string, options?: any | undefined | null): any
   expand(collection: string, seedIds: Array<string>, options?: any | undefined | null): any

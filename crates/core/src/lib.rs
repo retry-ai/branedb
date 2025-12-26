@@ -63,6 +63,10 @@ impl Brane {
         self.storage.get_document(collection, id)
     }
 
+    pub fn list_documents(&self, collection: &str, limit: usize, offset: usize) -> Result<Vec<Document>> {
+        self.storage.list_documents(collection, limit, offset)
+    }
+
     pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
         self.storage.delete_document(collection, id)
     }
@@ -109,11 +113,6 @@ mod tests {
         };
         db.create_collection(schema).unwrap();
 
-        // Create a small graph:
-        // company:1 --owns--> domain:1 --has_dns--> dns:1
-        //     |                   |
-        //     +--classified_as--> tol:62010 <--child_of-- tol:620
-        
         db.insert_document("entities", Document {
             id: "company:1".to_string(),
             data: json!({
@@ -217,6 +216,31 @@ mod tests {
     }
 
     #[test]
+    fn test_list_documents() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "items".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        for i in 0..5 {
+            db.insert_document("items", Document {
+                id: format!("item:{}", i),
+                data: json!({ "name": format!("Item {}", i) }),
+            }).unwrap();
+        }
+
+        let docs = db.list_documents("items", 3, 0).unwrap();
+        assert_eq!(docs.len(), 3);
+
+        let docs = db.list_documents("items", 10, 3).unwrap();
+        assert_eq!(docs.len(), 2);
+    }
+
+    #[test]
     fn test_document_with_edges() {
         let db = Brane::open(":memory:").unwrap();
 
@@ -287,10 +311,7 @@ mod tests {
             ExpandOptions { depth: 1, ..Default::default() },
         ).unwrap();
 
-        // Should include: company:1, domain:1, tol:62010
         assert_eq!(subgraph.nodes.len(), 3);
-
-        // Should include edges: owns, classified_as
         assert_eq!(subgraph.edges.len(), 2);
     }
 
@@ -304,7 +325,6 @@ mod tests {
             ExpandOptions { depth: 2, ..Default::default() },
         ).unwrap();
 
-        // Should include: company:1, domain:1, tol:62010, dns:1, tol:620
         assert_eq!(subgraph.nodes.len(), 5);
     }
 
@@ -322,10 +342,8 @@ mod tests {
             },
         ).unwrap();
 
-        // Should include: company:1, domain:1, dns:1 (not tol nodes)
         assert_eq!(subgraph.nodes.len(), 3);
 
-        // All edges should be owns or has_dns
         for edge in &subgraph.edges {
             assert!(edge.edge_type == "owns" || edge.edge_type == "has_dns");
         }

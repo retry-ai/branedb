@@ -2,7 +2,7 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use branedb_core::{
     Brane as BraneCore,
-    CollectionSchema, FieldDef, Document,
+    CollectionSchema, Document,
     SearchOptions, ExpandOptions,
 };
 
@@ -76,6 +76,20 @@ impl Brane {
             .get_document(&collection, &id)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         serde_json::to_value(&doc)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn list_documents(
+        &self,
+        collection: String,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<serde_json::Value> {
+        let docs = self.inner
+            .list_documents(&collection, limit.unwrap_or(1000) as usize, offset.unwrap_or(0) as usize)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&docs)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 

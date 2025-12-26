@@ -85,6 +85,24 @@ impl Storage {
         }
     }
 
+    pub fn list_documents(&self, collection: &str, limit: usize, offset: usize) -> Result<Vec<Document>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT id, data FROM _documents WHERE collection = ?1 LIMIT ?2 OFFSET ?3"
+        )?;
+
+        let mut docs = Vec::new();
+        let mut rows = stmt.query(params![collection, limit as i64, offset as i64])?;
+
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let data_str: String = row.get(1)?;
+            let data: Value = serde_json::from_str(&data_str)?;
+            docs.push(Document { id, data });
+        }
+
+        Ok(docs)
+    }
+
     pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
         let changes = self.conn().execute(
             "DELETE FROM _documents WHERE collection = ?1 AND id = ?2",

@@ -11,6 +11,8 @@ pub struct SearchHit {
     pub id: String,
     pub score: f64,
     pub document: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pagerank: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,8 +26,38 @@ pub struct SearchResult {
 pub struct SearchOptions {
     pub query_by: Vec<String>,
     pub filter_by: Option<String>,
+    pub sort_by: Option<String>,  // e.g. "name:asc", "_score:desc", "_rank:desc"
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+enum SortField {
+    Score,
+    PageRank,
+    Field(String),
+}
+
+#[derive(Debug, Clone)]
+struct SortSpec {
+    field: SortField,
+    descending: bool,
+}
+
+impl SortSpec {
+    fn parse(s: &str) -> Self {
+        let parts: Vec<&str> = s.split(':').collect();
+        let field_name = parts[0].trim();
+        let descending = parts.get(1).map(|d| d.trim() == "desc").unwrap_or(true);
+
+        let field = match field_name {
+            "_score" => SortField::Score,
+            "_rank" | "_pagerank" => SortField::PageRank,
+            name => SortField::Field(name.to_string()),
+        };
+
+        SortSpec { field, descending }
+    }
 }
 
 impl Storage {
@@ -55,7 +87,7 @@ impl Storage {
         Ok(())
     }
 
-    /// Search documents using FTS5 with optional filters
+    /// Search documents using FTS5 with optional filters and sorting
     pub fn search(
         &self,
         collection: &str,
@@ -73,6 +105,9 @@ impl Storage {
             None
         };
 
+        // Parse sort spec
+        let sort_spec = options.sort_by.as_ref().map(|s| SortSpec::parse(s));
+
         // Search FTS and join with documents
         let mut stmt = self.conn().prepare(
             r#"
@@ -83,7 +118,6 @@ impl Storage {
             FROM _fts f
             JOIN _documents d ON f.collection = d.collection AND f.doc_id = d.id
             WHERE f.collection = ?1 AND _fts MATCH ?2
-            ORDER BY score
             "#,
         )?;
 
@@ -103,11 +137,38 @@ impl Storage {
                 }
             }
 
+            // Get pagerank if needed
+            let pagerank = self.get_pagerank(collection, &id).ok().flatten();
+
             all_hits.push(SearchHit {
                 id,
                 score,
                 document: data,
+                pagerank,
             });
+        }
+
+        // Apply sorting
+        if let Some(ref spec) = sort_spec {
+            all_hits.sort_by(|a, b| {
+                let cmp = match &spec.field {
+                    SortField::Score => a.score.partial_cmp(&b.score).unwrap_or(std::cmp::Ordering::Equal),
+                    SortField::PageRank => {
+                        let ra = a.pagerank.unwrap_or(0.0);
+                        let rb = b.pagerank.unwrap_or(0.0);
+                        ra.partial_cmp(&rb).unwrap_or(std::cmp::Ordering::Equal)
+                    }
+                    SortField::Field(name) => {
+                        let va = Self::get_sort_value(&a.document, name);
+                        let vb = Self::get_sort_value(&b.document, name);
+                        va.partial_cmp(&vb).unwrap_or(std::cmp::Ordering::Equal)
+                    }
+                };
+                if spec.descending { cmp.reverse() } else { cmp }
+            });
+        } else {
+            // Default: sort by score descending
+            all_hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
         }
 
         let found = all_hits.len();
@@ -126,6 +187,15 @@ impl Storage {
             hits,
             search_time_ms,
         })
+    }
+
+    fn get_sort_value(doc: &Value, field: &str) -> SortValue {
+        match doc.get(field) {
+            Some(Value::String(s)) => SortValue::String(s.clone()),
+            Some(Value::Number(n)) => SortValue::Number(n.as_f64().unwrap_or(0.0)),
+            Some(Value::Bool(b)) => SortValue::Number(if *b { 1.0 } else { 0.0 }),
+            _ => SortValue::Null,
+        }
     }
 
     fn extract_text_content(&self, data: &Value) -> String {
@@ -150,4 +220,11 @@ impl Storage {
             _ => {}
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
+enum SortValue {
+    Null,
+    Number(f64),
+    String(String),
 }

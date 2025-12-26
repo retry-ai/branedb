@@ -116,6 +116,9 @@ impl Brane {
                 filter_by: v.get("filter_by")
                     .and_then(|v| v.as_str())
                     .map(String::from),
+                sort_by: v.get("sort_by")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
                 limit: v.get("limit").and_then(|v| v.as_u64()).map(|n| n as usize),
                 offset: v.get("offset").and_then(|v| v.as_u64()).map(|n| n as usize),
             }

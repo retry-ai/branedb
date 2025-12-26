@@ -326,10 +326,9 @@ const html = `<!DOCTYPE html>
       <div style="flex:1">
         <label>Node size</label>
         <select id="nodeSizeSelect">
-          <option value="6">Small</option>
-          <option value="10" selected>Medium</option>
-          <option value="16">Large</option>
-          <option value="24">Extra Large</option>
+          <option value="fixed" selected>Fixed</option>
+          <option value="connections">By connections</option>
+          <option value="pagerank">By PageRank</option>
         </select>
       </div>
     </div>
@@ -596,14 +595,35 @@ const html = `<!DOCTYPE html>
 
       if (visibleNodes.length === 0) return;
 
-      const nodeSize = parseInt(document.getElementById('nodeSizeSelect').value) || 10;
+      const sizeMode = document.getElementById('nodeSizeSelect').value;
+
+      // Calculate node sizes based on mode
+      const connectionCounts = {};
+      visibleLinks.forEach(e => {
+        connectionCounts[e.source] = (connectionCounts[e.source] || 0) + 1;
+        connectionCounts[e.target] = (connectionCounts[e.target] || 0) + 1;
+      });
+
+      const maxConnections = Math.max(1, ...Object.values(connectionCounts));
+      const maxPagerank = Math.max(0.0001, ...visibleNodes.map(n => n.pagerank || 0));
+
+      function getNodeSize(node) {
+        if (sizeMode === 'connections') {
+          const count = connectionCounts[node.id] || 0;
+          return 6 + (count / maxConnections) * 18;
+        } else if (sizeMode === 'pagerank') {
+          const rank = node.pagerank || 0;
+          return 6 + (rank / maxPagerank) * 18;
+        }
+        return 10; // fixed
+      }
 
       // Simulation
       simulation = d3.forceSimulation(visibleNodes)
-        .force('link', d3.forceLink(visibleLinks).id(d => d.id).distance(60 + nodeSize * 2).strength(0.5))
-        .force('charge', d3.forceManyBody().strength(-150 - nodeSize * 10))
+        .force('link', d3.forceLink(visibleLinks).id(d => d.id).distance(80).strength(0.5))
+        .force('charge', d3.forceManyBody().strength(-200))
         .force('center', d3.forceCenter(width / 2, height / 2))
-        .force('collision', d3.forceCollide().radius(nodeSize + 20));
+        .force('collision', d3.forceCollide().radius(d => getNodeSize(d) + 15));
 
       // Links
       const link = linkGroup.selectAll('path')
@@ -634,11 +654,11 @@ const html = `<!DOCTYPE html>
           .on('end', dragended));
 
       node.append('circle')
-        .attr('r', nodeSize)
+        .attr('r', d => getNodeSize(d))
         .attr('fill', d => typeColors[d.type] || typeColors.default);
 
       node.append('text')
-        .attr('dy', nodeSize + 12)
+        .attr('dy', d => getNodeSize(d) + 12)
         .attr('text-anchor', 'middle')
         .text(d => d.label.length > 20 ? d.label.substring(0, 18) + '...' : d.label);
 

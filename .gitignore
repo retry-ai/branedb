@@ -25,3 +25,7 @@ crates/node/index.d.ts
 # OS
 .DS_Store
 Thumbs.dbdata/*.db
+crates/node/graph.html
+crates/node/graph.html
+crates/node/index.d.ts
+crates/node/index.d.ts

@@ -52,4 +52,5 @@ export declare class Brane {
   computePagerank(collection: string, damping?: number | undefined | null, iterations?: number | undefined | null): void
   getPagerank(collection: string, docId: string): number | null
   topByPagerank(collection: string, limit: number): any
+  getEdges(collection: string, source: string): any
 }

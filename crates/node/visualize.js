@@ -327,7 +327,7 @@ const html = `<!DOCTYPE html>
       <button class="secondary" onclick="clearGraph()">Clear</button>
       <button class="secondary" onclick="showAll()">Show All</button>
     </div>
-    <div id="hint">Type to see suggestions, Enter to search</div>
+    <div id="hint">Graph updates live as you type</div>
   </div>
 
   <script>
@@ -450,6 +450,7 @@ const html = `<!DOCTYPE html>
     }
 
     const debouncedAutocomplete = debounce(updateAutocomplete, 150);
+    const debouncedSearch = debounce(performSearch, 300);
 
     // Expand from seeds
     function expandFromSeeds(seedIds, maxDepth) {
@@ -486,13 +487,23 @@ const html = `<!DOCTYPE html>
       document.getElementById('autocomplete').classList.remove('show');
 
       if (!query) {
-        document.getElementById('match-count').textContent = 'Enter a search term';
+        document.getElementById('match-count').textContent = '';
+        visibleNodes = [];
+        visibleLinks = [];
+        searchHitIds = new Set();
+        document.getElementById('welcome').classList.remove('hidden');
+        renderGraph();
         return;
       }
 
       const matches = findMatches(query);
       if (matches.length === 0) {
         document.getElementById('match-count').textContent = 'No matches found';
+        visibleNodes = [];
+        visibleLinks = [];
+        searchHitIds = new Set();
+        document.getElementById('welcome').classList.add('hidden');
+        renderGraph();
         return;
       }
 
@@ -503,6 +514,7 @@ const html = `<!DOCTYPE html>
       const { nodeIds, edges } = expandFromSeeds([...searchHitIds], depth);
 
       // Initialize nodes with positions
+      const nodeIdSet = new Set(nodeIds);
       visibleNodes = nodeIds.map((id, i) => {
         const angle = (2 * Math.PI * i) / nodeIds.length;
         const radius = Math.min(width, height) * 0.3;
@@ -512,7 +524,8 @@ const html = `<!DOCTYPE html>
           y: height / 2 + radius * Math.sin(angle)
         };
       });
-      visibleLinks = edges.map(e => ({ ...e }));
+      // Filter edges to only include those where both source and target exist in visible nodes
+      visibleLinks = edges.filter(e => nodeIdSet.has(e.source) && nodeIdSet.has(e.target)).map(e => ({ ...e }));
 
       document.getElementById('welcome').classList.add('hidden');
       renderGraph();
@@ -679,7 +692,10 @@ const html = `<!DOCTYPE html>
 
     // Event listeners
     const searchInput = document.getElementById('searchInput');
-    searchInput.addEventListener('input', debouncedAutocomplete);
+    searchInput.addEventListener('input', () => {
+      debouncedAutocomplete();
+      debouncedSearch();
+    });
     searchInput.addEventListener('keydown', (e) => {
       const ac = document.getElementById('autocomplete');
       const items = ac.querySelectorAll('.autocomplete-item[data-id]');
@@ -711,6 +727,12 @@ const html = `<!DOCTYPE html>
     svg.on('click', () => {
       selectedNode = null;
       nodeGroup.selectAll('.node').classed('selected', false);
+    });
+
+    // Re-render when depth changes
+    document.getElementById('depthSelect').addEventListener('change', () => {
+      const query = document.getElementById('searchInput').value.trim();
+      if (query) performSearch();
     });
 
     window.addEventListener('resize', () => {

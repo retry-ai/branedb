@@ -300,11 +300,11 @@ impl Storage {
                         }
 
                         // Continue BFS if under max hops
-                        if step.max_hops.map_or(true, |max| new_hops < max) {
-                            if !visited.contains(&target_id) {
-                                visited.insert(target_id.clone());
-                                queue.push_back((target_id, new_hops, new_path));
-                            }
+                        if step.max_hops.is_none_or(|max| new_hops < max)
+                            && !visited.contains(&target_id)
+                        {
+                            visited.insert(target_id.clone());
+                            queue.push_back((target_id, new_hops, new_path));
                         }
                     }
                 }

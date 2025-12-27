@@ -59,7 +59,7 @@ impl Storage {
                 PRIMARY KEY (collection, source, edge_type, target)
             );
 
-            CREATE INDEX IF NOT EXISTS _edges_target 
+            CREATE INDEX IF NOT EXISTS _edges_target
                 ON _edges(collection, target, edge_type);
 
             -- PageRank cache
@@ -72,86 +72,86 @@ impl Storage {
             );
 
             -- ============================================
-            -- TEMPORAL FEATURES (Branes & Strings)
+            -- TEMPORAL FEATURES (Snapshots & Deltas)
             -- ============================================
 
-            -- Brane snapshots (temporal versions of the graph)
-            CREATE TABLE IF NOT EXISTS _branes (
+            -- Snapshots (point-in-time versions of the graph)
+            CREATE TABLE IF NOT EXISTS _snapshots (
                 collection TEXT NOT NULL,
-                brane_id TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
                 parent_id TEXT,
                 branch TEXT NOT NULL DEFAULT 'main',
                 created_at INTEGER NOT NULL,
                 metadata JSON,
-                PRIMARY KEY (collection, brane_id)
+                PRIMARY KEY (collection, snapshot_id)
             );
 
-            CREATE INDEX IF NOT EXISTS _branes_time
-                ON _branes(collection, created_at);
+            CREATE INDEX IF NOT EXISTS _snapshots_time
+                ON _snapshots(collection, created_at);
 
-            CREATE INDEX IF NOT EXISTS _branes_branch
-                ON _branes(collection, branch, created_at);
+            CREATE INDEX IF NOT EXISTS _snapshots_branch
+                ON _snapshots(collection, branch, created_at);
 
-            -- Document state per brane (copy-on-write)
-            -- Only stores documents that changed from parent brane
+            -- Document state per snapshot (copy-on-write)
+            -- Only stores documents that changed from parent snapshot
             CREATE TABLE IF NOT EXISTS _document_states (
                 collection TEXT NOT NULL,
-                brane_id TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
                 doc_id TEXT NOT NULL,
                 state TEXT NOT NULL,  -- 'active' or 'deleted'
                 data JSON,            -- NULL means inherit from parent
-                PRIMARY KEY (collection, brane_id, doc_id)
+                PRIMARY KEY (collection, snapshot_id, doc_id)
             );
 
             CREATE INDEX IF NOT EXISTS _document_states_doc
                 ON _document_states(collection, doc_id);
 
-            -- Edge state per brane
+            -- Edge state per snapshot
             CREATE TABLE IF NOT EXISTS _edge_states (
                 collection TEXT NOT NULL,
-                brane_id TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
                 source TEXT NOT NULL,
                 target TEXT NOT NULL,
                 edge_type TEXT NOT NULL,
                 state TEXT NOT NULL,  -- 'active' or 'deleted'
-                PRIMARY KEY (collection, brane_id, source, target, edge_type)
+                PRIMARY KEY (collection, snapshot_id, source, target, edge_type)
             );
 
-            -- String diffs (auto-computed between branes)
-            CREATE TABLE IF NOT EXISTS _strings (
+            -- Deltas (diffs auto-computed between snapshots)
+            CREATE TABLE IF NOT EXISTS _deltas (
                 collection TEXT NOT NULL,
-                from_brane TEXT NOT NULL,
-                to_brane TEXT NOT NULL,
+                from_snapshot TEXT NOT NULL,
+                to_snapshot TEXT NOT NULL,
                 doc_id TEXT NOT NULL,
                 operation TEXT NOT NULL,  -- 'created', 'modified', 'deleted', 'renamed'
                 old_data JSON,
                 new_data JSON,
                 field_changes JSON,
-                PRIMARY KEY (collection, from_brane, to_brane, doc_id)
+                PRIMARY KEY (collection, from_snapshot, to_snapshot, doc_id)
             );
 
-            CREATE INDEX IF NOT EXISTS _strings_doc
-                ON _strings(collection, doc_id);
+            CREATE INDEX IF NOT EXISTS _deltas_doc
+                ON _deltas(collection, doc_id);
 
-            -- Brane reports (user or LLM-provided summaries)
-            CREATE TABLE IF NOT EXISTS _brane_reports (
+            -- Snapshot reports (user or LLM-provided summaries)
+            CREATE TABLE IF NOT EXISTS _snapshot_reports (
                 collection TEXT NOT NULL,
-                brane_id TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
                 report_type TEXT NOT NULL,
                 content JSON NOT NULL,
                 created_at INTEGER NOT NULL,
-                PRIMARY KEY (collection, brane_id, report_type)
+                PRIMARY KEY (collection, snapshot_id, report_type)
             );
 
-            -- String reports (user or LLM-provided change summaries)
-            CREATE TABLE IF NOT EXISTS _string_reports (
+            -- Delta reports (user or LLM-provided change summaries)
+            CREATE TABLE IF NOT EXISTS _delta_reports (
                 collection TEXT NOT NULL,
-                from_brane TEXT NOT NULL,
-                to_brane TEXT NOT NULL,
+                from_snapshot TEXT NOT NULL,
+                to_snapshot TEXT NOT NULL,
                 report_type TEXT NOT NULL,
                 content JSON NOT NULL,
                 created_at INTEGER NOT NULL,
-                PRIMARY KEY (collection, from_brane, to_brane, report_type)
+                PRIMARY KEY (collection, from_snapshot, to_snapshot, report_type)
             );
 
             -- Collection-level setting for temporal features

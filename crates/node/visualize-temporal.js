@@ -1298,13 +1298,30 @@ const html = `<!DOCTYPE html>
         const currPanel = document.getElementById('brane-' + currBrane.id);
         if (!prevPanel || !currPanel) return;
 
-        // Get panel boundaries for clipping
+        // Get graph container boundaries for clipping (excludes header)
+        const prevGraph = document.getElementById('graph-' + prevBrane.id);
+        const currGraph = document.getElementById('graph-' + currBrane.id);
+        const activeGraph = document.getElementById('graph-' + branes[activeIndex].id);
+
         const prevPanelRect = prevPanel.getBoundingClientRect();
         const currPanelRect = currPanel.getBoundingClientRect();
+        const prevGraphRect = prevGraph ? prevGraph.getBoundingClientRect() : prevPanelRect;
+        const currGraphRect = currGraph ? currGraph.getBoundingClientRect() : currPanelRect;
+        const activeGraphRect = activeGraph ? activeGraph.getBoundingClientRect() : null;
+
+        // Horizontal boundaries (panel edges)
         const prevLeft = prevPanelRect.left - containerRect.left + container.scrollLeft;
         const prevRight = prevPanelRect.right - containerRect.left + container.scrollLeft;
         const currLeft = currPanelRect.left - containerRect.left + container.scrollLeft;
         const currRight = currPanelRect.right - containerRect.left + container.scrollLeft;
+
+        // Vertical boundaries (graph area, excludes header)
+        const prevTop = prevGraphRect.top - containerRect.top;
+        const prevBottom = prevGraphRect.bottom - containerRect.top;
+        const currTop = currGraphRect.top - containerRect.top;
+        const currBottom = currGraphRect.bottom - containerRect.top;
+        const activeTop = activeGraphRect ? activeGraphRect.top - containerRect.top : 0;
+        const activeBottom = activeGraphRect ? activeGraphRect.bottom - containerRect.top : svgHeight;
 
         // Draw string for each changed node
         currBrane.string.changes.forEach(change => {
@@ -1343,17 +1360,21 @@ const html = `<!DOCTYPE html>
 
           if (x1 === undefined || x2 === undefined) return;
 
-          // Clip BOTH endpoints to their respective brane panel boundaries
-          // For left side: prev brane (x1) → active brane (x2)
-          // For right side: active brane (x1) → next brane (x2)
+          // Clip BOTH endpoints to their respective brane boundaries (horizontal and vertical)
+          // For left side: prev brane (x1, y1) → active brane (x2, y2)
+          // For right side: active brane (x1, y1) → next brane (x2, y2)
           if (side === 'left') {
-            // x1 is in prev brane, x2 is in active brane
+            // x1, y1 is in prev brane, x2, y2 is in active brane
             x1 = Math.max(prevLeft, Math.min(prevRight, x1));
+            y1 = Math.max(prevTop, Math.min(prevBottom, y1));
             x2 = Math.max(activeLeft, Math.min(activeRight, x2));
+            y2 = Math.max(activeTop, Math.min(activeBottom, y2));
           } else {
-            // x1 is in active brane, x2 is in next brane
+            // x1, y1 is in active brane, x2, y2 is in next brane
             x1 = Math.max(activeLeft, Math.min(activeRight, x1));
+            y1 = Math.max(activeTop, Math.min(activeBottom, y1));
             x2 = Math.max(currLeft, Math.min(currRight, x2));
+            y2 = Math.max(currTop, Math.min(currBottom, y2));
           }
 
           // Draw curved arc (bowing downward like a hanging cable)

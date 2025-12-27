@@ -1,5 +1,6 @@
 use branedb_core::{
-    Brane as BraneCore, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions,
+    Brane as BraneCore, BulkImportOptions, CollectionSchema, CommitBraneOptions, Document,
+    ExpandOptions, SearchOptions,
 };
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -427,5 +428,235 @@ impl Brane {
             .get_edges(&collection, &source)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         serde_json::to_value(&edges).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    // ==========================================
+    // Temporal operations (Branes & Strings)
+    // ==========================================
+
+    /// Check if branes (temporal features) are enabled for a collection
+    #[napi]
+    pub fn has_branes(&self, collection: String) -> Result<bool> {
+        self.inner
+            .has_branes(&collection)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Enable temporal features for a collection.
+    /// Creates an initial brane snapshot of the current state.
+    #[napi]
+    pub fn enable_branes(&self, collection: String) -> Result<()> {
+        self.inner
+            .enable_branes(&collection)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Disable temporal features for a collection
+    #[napi]
+    pub fn disable_branes(&self, collection: String) -> Result<()> {
+        self.inner
+            .disable_branes(&collection)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Commit a new brane (snapshot) of the current state.
+    /// Automatically computes the String (diff) from the parent brane.
+    ///
+    /// Options:
+    /// - name: Optional name for this brane
+    /// - description: Optional description
+    /// - metadata: Optional custom metadata object
+    ///
+    /// Returns the new brane ID.
+    #[napi]
+    pub fn commit_brane(
+        &self,
+        collection: String,
+        options: Option<serde_json::Value>,
+    ) -> Result<String> {
+        let opts = if let Some(v) = options {
+            CommitBraneOptions {
+                name: v.get("name").and_then(|v| v.as_str()).map(String::from),
+                description: v
+                    .get("description")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
+                metadata: v.get("metadata").cloned(),
+            }
+        } else {
+            CommitBraneOptions::default()
+        };
+
+        self.inner
+            .commit_brane(&collection, &opts)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get the HEAD (most recent) brane for a collection
+    #[napi]
+    pub fn get_head_brane(&self, collection: String) -> Result<serde_json::Value> {
+        let brane = self
+            .inner
+            .get_head_brane(&collection)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&brane).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get a specific brane by ID
+    #[napi]
+    pub fn get_brane(&self, collection: String, brane_id: String) -> Result<serde_json::Value> {
+        let brane = self
+            .inner
+            .get_brane(&collection, &brane_id)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&brane).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// List branes for a collection
+    ///
+    /// Arguments:
+    /// - collection: Collection name
+    /// - branch: Optional branch name (defaults to "main")
+    /// - limit: Maximum number of branes to return
+    /// - offset: Number of branes to skip
+    #[napi]
+    pub fn list_branes(
+        &self,
+        collection: String,
+        branch: Option<String>,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<serde_json::Value> {
+        let branes = self
+            .inner
+            .list_branes(
+                &collection,
+                branch.as_deref(),
+                limit.unwrap_or(100) as usize,
+                offset.unwrap_or(0) as usize,
+            )
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&branes).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get a document at a specific point in time (brane).
+    /// Returns null if the document didn't exist or was deleted at that point.
+    #[napi]
+    pub fn get_document_at(
+        &self,
+        collection: String,
+        doc_id: String,
+        brane_id: String,
+    ) -> Result<Option<serde_json::Value>> {
+        self.inner
+            .get_document_at(&collection, &doc_id, &brane_id)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get the timeline of changes for a specific entity.
+    /// Returns a chronological list of when and how the entity changed.
+    ///
+    /// Arguments:
+    /// - collection: Collection name
+    /// - doc_id: Document ID to get timeline for
+    /// - include_data: Whether to include document data at each point
+    #[napi]
+    pub fn get_timeline(
+        &self,
+        collection: String,
+        doc_id: String,
+        include_data: Option<bool>,
+    ) -> Result<serde_json::Value> {
+        let timeline = self
+            .inner
+            .get_timeline(&collection, &doc_id, include_data.unwrap_or(false))
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&timeline).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get the String (diff) between two branes.
+    /// Returns all changes (created, modified, deleted) that occurred.
+    #[napi]
+    pub fn get_string(
+        &self,
+        collection: String,
+        from_brane: String,
+        to_brane: String,
+    ) -> Result<serde_json::Value> {
+        let string = self
+            .inner
+            .get_string(&collection, &from_brane, &to_brane)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&string).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Set a report for a brane (e.g., LLM-generated summary)
+    #[napi]
+    pub fn set_brane_report(
+        &self,
+        collection: String,
+        brane_id: String,
+        report_type: String,
+        content: serde_json::Value,
+    ) -> Result<()> {
+        self.inner
+            .set_brane_report(&collection, &brane_id, &report_type, &content)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get a report for a brane
+    #[napi]
+    pub fn get_brane_report(
+        &self,
+        collection: String,
+        brane_id: String,
+        report_type: String,
+    ) -> Result<Option<serde_json::Value>> {
+        let report = self
+            .inner
+            .get_brane_report(&collection, &brane_id, &report_type)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        match report {
+            Some(r) => Ok(Some(
+                serde_json::to_value(&r).map_err(|e| Error::from_reason(e.to_string()))?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// Set a report for a string (diff between branes)
+    #[napi]
+    pub fn set_string_report(
+        &self,
+        collection: String,
+        from_brane: String,
+        to_brane: String,
+        report_type: String,
+        content: serde_json::Value,
+    ) -> Result<()> {
+        self.inner
+            .set_string_report(&collection, &from_brane, &to_brane, &report_type, &content)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get a report for a string
+    #[napi]
+    pub fn get_string_report(
+        &self,
+        collection: String,
+        from_brane: String,
+        to_brane: String,
+        report_type: String,
+    ) -> Result<Option<serde_json::Value>> {
+        let report = self
+            .inner
+            .get_string_report(&collection, &from_brane, &to_brane, &report_type)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        match report {
+            Some(r) => Ok(Some(
+                serde_json::to_value(&r).map_err(|e| Error::from_reason(e.to_string()))?,
+            )),
+            None => Ok(None),
+        }
     }
 }

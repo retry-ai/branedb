@@ -53,4 +53,67 @@ export declare class Brane {
   getPagerank(collection: string, docId: string): number | null
   topByPagerank(collection: string, limit: number): any
   getEdges(collection: string, source: string): any
+  /** Check if branes (temporal features) are enabled for a collection */
+  hasBranes(collection: string): boolean
+  /**
+   * Enable temporal features for a collection.
+   * Creates an initial brane snapshot of the current state.
+   */
+  enableBranes(collection: string): void
+  /** Disable temporal features for a collection */
+  disableBranes(collection: string): void
+  /**
+   * Commit a new brane (snapshot) of the current state.
+   * Automatically computes the String (diff) from the parent brane.
+   *
+   * Options:
+   * - name: Optional name for this brane
+   * - description: Optional description
+   * - metadata: Optional custom metadata object
+   *
+   * Returns the new brane ID.
+   */
+  commitBrane(collection: string, options?: any | undefined | null): string
+  /** Get the HEAD (most recent) brane for a collection */
+  getHeadBrane(collection: string): any
+  /** Get a specific brane by ID */
+  getBrane(collection: string, braneId: string): any
+  /**
+   * List branes for a collection
+   *
+   * Arguments:
+   * - collection: Collection name
+   * - branch: Optional branch name (defaults to "main")
+   * - limit: Maximum number of branes to return
+   * - offset: Number of branes to skip
+   */
+  listBranes(collection: string, branch?: string | undefined | null, limit?: number | undefined | null, offset?: number | undefined | null): any
+  /**
+   * Get a document at a specific point in time (brane).
+   * Returns null if the document didn't exist or was deleted at that point.
+   */
+  getDocumentAt(collection: string, docId: string, braneId: string): any | null
+  /**
+   * Get the timeline of changes for a specific entity.
+   * Returns a chronological list of when and how the entity changed.
+   *
+   * Arguments:
+   * - collection: Collection name
+   * - doc_id: Document ID to get timeline for
+   * - include_data: Whether to include document data at each point
+   */
+  getTimeline(collection: string, docId: string, includeData?: boolean | undefined | null): any
+  /**
+   * Get the String (diff) between two branes.
+   * Returns all changes (created, modified, deleted) that occurred.
+   */
+  getString(collection: string, fromBrane: string, toBrane: string): any
+  /** Set a report for a brane (e.g., LLM-generated summary) */
+  setBraneReport(collection: string, braneId: string, reportType: string, content: any): void
+  /** Get a report for a brane */
+  getBraneReport(collection: string, braneId: string, reportType: string): any | null
+  /** Set a report for a string (diff between branes) */
+  setStringReport(collection: string, fromBrane: string, toBrane: string, reportType: string, content: any): void
+  /** Get a report for a string */
+  getStringReport(collection: string, fromBrane: string, toBrane: string, reportType: string): any | null
 }

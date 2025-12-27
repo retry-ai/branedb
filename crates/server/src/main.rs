@@ -6,7 +6,8 @@ use axum::{
     Router,
 };
 use branedb_core::{
-    Brane, BulkImportOptions, CollectionSchema, Document, ExpandOptions, SearchOptions,
+    Brane, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document, ExpandOptions,
+    ExpandWithHistoryOptions, SearchOptions,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -65,6 +66,72 @@ async fn main() {
         )
         // Facets
         .route("/collections/:collection/facets", get(get_facets))
+        // Temporal operations
+        .route(
+            "/collections/:collection/temporal",
+            post(enable_temporal).delete(disable_temporal),
+        )
+        .route(
+            "/collections/:collection/temporal/status",
+            get(get_temporal_status),
+        )
+        .route(
+            "/collections/:collection/snapshots",
+            get(list_snapshots).post(commit_snapshot),
+        )
+        .route(
+            "/collections/:collection/snapshots/at-time",
+            get(get_snapshot_at_time),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id",
+            get(get_snapshot),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id/documents",
+            get(list_documents_at),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id/documents/:doc_id",
+            get(get_document_at),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id/search",
+            get(search_at),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id/graph/expand",
+            post(expand_at),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id/reports",
+            get(list_snapshot_reports).post(set_snapshot_report),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id/reports/:report_type",
+            get(get_snapshot_report),
+        )
+        .route(
+            "/collections/:collection/delta/:from_snapshot/:to_snapshot",
+            get(get_delta),
+        )
+        .route(
+            "/collections/:collection/delta/:from_snapshot/:to_snapshot/reports",
+            get(list_delta_reports).post(set_delta_report),
+        )
+        .route(
+            "/collections/:collection/delta/:from_snapshot/:to_snapshot/reports/:report_type",
+            get(get_delta_report),
+        )
+        .route(
+            "/collections/:collection/timeline/:doc_id",
+            get(get_timeline),
+        )
+        .route("/collections/:collection/ghosts", get(get_ghost_nodes))
+        .route(
+            "/collections/:collection/graph/expand-with-history",
+            post(expand_with_history),
+        )
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -386,4 +453,367 @@ async fn get_facets(
         .collect();
     let facets = db.facets(&collection, &fields, query.filter_by.as_deref())?;
     Ok(Json(json!(facets)))
+}
+
+// ==========================================
+// Temporal operations
+// ==========================================
+
+// Enable temporal features
+async fn enable_temporal(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    db.enable_temporal(&collection)?;
+    Ok(Json(
+        json!({ "ok": true, "message": "Temporal features enabled" }),
+    ))
+}
+
+// Disable temporal features
+async fn disable_temporal(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    db.disable_temporal(&collection)?;
+    Ok(Json(
+        json!({ "ok": true, "message": "Temporal features disabled" }),
+    ))
+}
+
+// Check temporal status
+async fn get_temporal_status(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let enabled = db.has_temporal(&collection)?;
+    Ok(Json(json!({ "enabled": enabled })))
+}
+
+// Commit a new snapshot
+#[derive(Deserialize)]
+struct CommitSnapshotBody {
+    name: Option<String>,
+    description: Option<String>,
+    metadata: Option<Value>,
+}
+
+async fn commit_snapshot(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+    Json(body): Json<CommitSnapshotBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let options = CommitSnapshotOptions {
+        name: body.name,
+        description: body.description,
+        metadata: body.metadata,
+    };
+    let snapshot_id = db.commit_snapshot(&collection, &options)?;
+    Ok(Json(json!({ "ok": true, "snapshot_id": snapshot_id })))
+}
+
+// List snapshots
+#[derive(Deserialize)]
+struct ListSnapshotsQuery {
+    branch: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
+
+async fn list_snapshots(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+    Query(query): Query<ListSnapshotsQuery>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let snapshots = db.list_snapshots(
+        &collection,
+        query.branch.as_deref(),
+        query.limit.unwrap_or(100),
+        query.offset.unwrap_or(0),
+    )?;
+    Ok(Json(json!(snapshots)))
+}
+
+// Get snapshot by ID
+async fn get_snapshot(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let snapshot = db.get_snapshot(&collection, &snapshot_id)?;
+    Ok(Json(json!(snapshot)))
+}
+
+// Get snapshot at time
+#[derive(Deserialize)]
+struct AtTimeQuery {
+    timestamp: i64,
+}
+
+async fn get_snapshot_at_time(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+    Query(query): Query<AtTimeQuery>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let snapshot = db.get_snapshot_at_time(&collection, query.timestamp)?;
+    Ok(Json(json!(snapshot)))
+}
+
+// List documents at snapshot
+#[derive(Deserialize)]
+struct PaginationQuery {
+    limit: Option<u32>,
+    offset: Option<u32>,
+}
+
+async fn list_documents_at(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id)): Path<(String, String)>,
+    Query(query): Query<PaginationQuery>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let docs = db.list_documents_at(
+        &collection,
+        &snapshot_id,
+        query.limit.unwrap_or(100),
+        query.offset.unwrap_or(0),
+    )?;
+    Ok(Json(json!(docs)))
+}
+
+// Get document at snapshot
+async fn get_document_at(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id, doc_id)): Path<(String, String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let doc = db.get_document_at(&collection, &doc_id, &snapshot_id)?;
+    match doc {
+        Some(d) => Ok(Json(json!({ "id": doc_id, "data": d }))),
+        None => Err(AppError(branedb_core::Error::NotFound(format!(
+            "Document '{}' not found at snapshot '{}'",
+            doc_id, snapshot_id
+        )))),
+    }
+}
+
+// Search at snapshot
+async fn search_at(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id)): Path<(String, String)>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+
+    let page = query.page.unwrap_or(1);
+    let limit = query.limit.unwrap_or(20);
+    let offset = (page - 1) * limit;
+
+    let options = SearchOptions {
+        query_by: query
+            .query_by
+            .map(|s| s.split(',').map(|s| s.trim().to_string()).collect())
+            .unwrap_or_default(),
+        filter_by: query.filter_by,
+        sort_by: query.sort_by,
+        limit: Some(limit),
+        offset: Some(offset),
+    };
+
+    let result = db.search_at(&collection, &query.q, &snapshot_id, options)?;
+
+    Ok(Json(json!({
+        "found": result.found,
+        "hits": result.hits,
+        "page": page,
+        "search_time_ms": result.search_time_ms
+    })))
+}
+
+// Expand at snapshot
+async fn expand_at(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id)): Path<(String, String)>,
+    Json(body): Json<ExpandBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let options = ExpandOptions {
+        depth: body.depth.unwrap_or(1),
+        edge_types: body.edge_types,
+        max_nodes: body.max_nodes,
+    };
+    let result = db.expand_at(&collection, &body.seeds, &snapshot_id, options)?;
+    Ok(Json(json!(result)))
+}
+
+// Get delta between snapshots
+async fn get_delta(
+    State(db): State<AppState>,
+    Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let delta = db.get_delta(&collection, &from_snapshot, &to_snapshot)?;
+    Ok(Json(json!(delta)))
+}
+
+// Get timeline for a document
+#[derive(Deserialize)]
+struct TimelineQuery {
+    include_data: Option<bool>,
+}
+
+async fn get_timeline(
+    State(db): State<AppState>,
+    Path((collection, doc_id)): Path<(String, String)>,
+    Query(query): Query<TimelineQuery>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let timeline = db.get_timeline(&collection, &doc_id, query.include_data.unwrap_or(false))?;
+    Ok(Json(json!(timeline)))
+}
+
+// Get ghost nodes
+#[derive(Deserialize)]
+struct GhostQuery {
+    seeds: Option<String>,
+}
+
+async fn get_ghost_nodes(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+    Query(query): Query<GhostQuery>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+
+    let ghosts = if let Some(seeds_str) = query.seeds {
+        let seed_ids: Vec<String> = seeds_str.split(',').map(|s| s.trim().to_string()).collect();
+        db.get_related_ghosts(&collection, &seed_ids)?
+    } else {
+        db.get_ghost_nodes(&collection)?
+    };
+
+    Ok(Json(json!(ghosts)))
+}
+
+// Expand with history
+#[derive(Deserialize)]
+struct ExpandWithHistoryBody {
+    seeds: Vec<String>,
+    depth: Option<usize>,
+    edge_types: Option<Vec<String>>,
+    max_nodes: Option<usize>,
+    snapshot_range: Option<(String, String)>,
+    include_ghosts: Option<bool>,
+    include_deltas: Option<bool>,
+}
+
+async fn expand_with_history(
+    State(db): State<AppState>,
+    Path(collection): Path<String>,
+    Json(body): Json<ExpandWithHistoryBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let options = ExpandWithHistoryOptions {
+        depth: body.depth.unwrap_or(1),
+        edge_types: body.edge_types,
+        max_nodes: body.max_nodes,
+        snapshot_range: body.snapshot_range,
+        include_ghosts: body.include_ghosts.unwrap_or(false),
+        include_deltas: body.include_deltas.unwrap_or(false),
+    };
+    let result = db.expand_with_history(&collection, &body.seeds, &options)?;
+    Ok(Json(json!(result)))
+}
+
+// Snapshot reports
+#[derive(Deserialize)]
+struct SetReportBody {
+    report_type: String,
+    content: Value,
+}
+
+async fn set_snapshot_report(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id)): Path<(String, String)>,
+    Json(body): Json<SetReportBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    db.set_snapshot_report(&collection, &snapshot_id, &body.report_type, &body.content)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn get_snapshot_report(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id, report_type)): Path<(String, String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let report = db.get_snapshot_report(&collection, &snapshot_id, &report_type)?;
+    match report {
+        Some(r) => Ok(Json(json!(r))),
+        None => Err(AppError(branedb_core::Error::NotFound(format!(
+            "Report '{}' not found for snapshot '{}'",
+            report_type, snapshot_id
+        )))),
+    }
+}
+
+async fn list_snapshot_reports(
+    State(db): State<AppState>,
+    Path((collection, snapshot_id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let reports = db.list_snapshot_reports(&collection, &snapshot_id)?;
+    Ok(Json(json!(reports)))
+}
+
+// Delta reports
+async fn set_delta_report(
+    State(db): State<AppState>,
+    Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
+    Json(body): Json<SetReportBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    db.set_delta_report(
+        &collection,
+        &from_snapshot,
+        &to_snapshot,
+        &body.report_type,
+        &body.content,
+    )?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn get_delta_report(
+    State(db): State<AppState>,
+    Path((collection, from_snapshot, to_snapshot, report_type)): Path<(
+        String,
+        String,
+        String,
+        String,
+    )>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let report = db.get_delta_report(&collection, &from_snapshot, &to_snapshot, &report_type)?;
+    match report {
+        Some(r) => Ok(Json(json!(r))),
+        None => Err(AppError(branedb_core::Error::NotFound(format!(
+            "Report '{}' not found for delta '{} -> {}'",
+            report_type, from_snapshot, to_snapshot
+        )))),
+    }
+}
+
+async fn list_delta_reports(
+    State(db): State<AppState>,
+    Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = db.lock().unwrap();
+    let reports = db.list_delta_reports(&collection, &from_snapshot, &to_snapshot)?;
+    Ok(Json(json!(reports)))
 }

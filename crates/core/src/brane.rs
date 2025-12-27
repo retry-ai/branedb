@@ -184,7 +184,7 @@ impl Storage {
     fn create_initial_brane(&self, collection: &str) -> Result<String> {
         let brane_id = format!(
             "brane_{}",
-            uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string()
+            &uuid::Uuid::new_v4().to_string().replace("-", "")[..12]
         );
         let now = chrono::Utc::now().timestamp();
 
@@ -236,7 +236,7 @@ impl Storage {
         // Generate new brane ID
         let brane_id = format!(
             "brane_{}",
-            uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string()
+            &uuid::Uuid::new_v4().to_string().replace("-", "")[..12]
         );
         let now = chrono::Utc::now().timestamp();
 

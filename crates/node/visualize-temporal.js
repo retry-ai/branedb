@@ -1068,7 +1068,7 @@ const html = `<!DOCTYPE html>
       padding: 8px;
       border-radius: 4px;
       overflow-x: auto;
-      max-height: 200px;
+      max-height: 400px;
       color: #8b949e;
     }
 
@@ -2335,9 +2335,15 @@ const html = `<!DOCTYPE html>
     }
 
     function handleStringLineClick(docId, braneId) {
-      // Find the change item in the panel and toggle it
+      // Find the change item in the panel
       const changeItem = document.querySelector('.change-item[data-doc-id="' + docId + '"]');
       if (changeItem) {
+        // If already expanded, don't collapse - just keep it open
+        if (changeItem.classList.contains('expanded')) {
+          // Already open, do nothing (don't toggle closed)
+          return;
+        }
+        // Otherwise expand it
         toggleStringItem(changeItem, docId, braneId);
       } else {
         // If not in panel (filtered out), just highlight the node and update selection

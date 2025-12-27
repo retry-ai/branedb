@@ -304,62 +304,59 @@ const html = `<!DOCTYPE html>
       height: 100vh;
     }
 
-    /* Branes container - horizontal scroll with 3D perspective */
+    /* Branes container - carousel with 3D perspective */
     #branes-container {
       display: flex;
-      overflow-x: auto;
-      overflow-y: hidden;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
       background: linear-gradient(135deg, #0a0c10 0%, #161b22 50%, #0d1117 100%);
       position: relative;
-      perspective: 1500px;
-      perspective-origin: right center;
-      padding: 40px 60px 40px 100px;
-      align-items: center;
+      perspective: 1200px;
+      perspective-origin: center center;
     }
 
-    /* Individual brane panel - 3D transformed */
+    /* Carousel track - holds all branes */
+    #carousel-track {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      height: 100%;
+      transition: transform 0.5s ease;
+      transform-style: preserve-3d;
+    }
+
+    /* Individual brane panel - positioned via JS */
     .brane-panel {
-      flex: 0 0 350px;
-      min-width: 350px;
-      height: 80vh;
+      position: absolute;
+      width: 500px;
+      height: 85vh;
       border: 1px solid #30363d;
       border-radius: 12px;
       display: flex;
       flex-direction: column;
-      position: relative;
       background: linear-gradient(145deg, #161b22 0%, #0d1117 100%);
       box-shadow:
-        -5px 0 15px rgba(0, 0, 0, 0.3),
         0 10px 40px rgba(0, 0, 0, 0.4);
       transform-style: preserve-3d;
-      transform: rotateY(-25deg) translateZ(0px);
-      margin-right: -60px;
-      transition: transform 0.4s ease, box-shadow 0.4s ease, z-index 0s;
+      transition: all 0.5s ease;
+      cursor: pointer;
     }
 
-    .brane-panel:hover {
-      transform: rotateY(-15deg) translateZ(30px) scale(1.02);
+    /* Active brane - center, no tilt, prominent */
+    .brane-panel.active {
+      width: 550px;
+      border-color: #f0883e;
       box-shadow:
-        -8px 0 25px rgba(0, 0, 0, 0.4),
-        0 15px 50px rgba(0, 0, 0, 0.5);
+        0 15px 50px rgba(0, 0, 0, 0.5),
+        0 0 40px rgba(240, 136, 62, 0.15);
       z-index: 100;
     }
 
-    .brane-panel:last-child {
-      transform: rotateY(-10deg) translateZ(50px);
-      margin-right: 0;
-    }
-
-    .brane-panel:last-child:hover {
-      transform: rotateY(-5deg) translateZ(80px) scale(1.02);
-    }
-
-    .brane-panel.active {
-      border-color: #f0883e;
+    .brane-panel:hover:not(.active) {
       box-shadow:
-        -5px 0 15px rgba(0, 0, 0, 0.3),
-        0 10px 40px rgba(0, 0, 0, 0.4),
-        0 0 30px rgba(240, 136, 62, 0.2);
+        0 15px 50px rgba(0, 0, 0, 0.5);
     }
 
     /* Brane header */
@@ -442,15 +439,71 @@ const html = `<!DOCTYPE html>
       height: 100%;
     }
 
-    /* Depth fading for older branes */
-    .brane-panel:nth-child(1) { opacity: 0.6; }
-    .brane-panel:nth-child(2) { opacity: 0.7; }
-    .brane-panel:nth-child(3) { opacity: 0.8; }
-    .brane-panel:nth-child(4) { opacity: 0.85; }
-    .brane-panel:nth-child(5) { opacity: 0.9; }
-    .brane-panel:nth-child(6) { opacity: 0.95; }
-    .brane-panel:nth-last-child(1) { opacity: 1; }
-    .brane-panel:hover { opacity: 1 !important; }
+    /* Navigation arrows */
+    .nav-arrow {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 50px;
+      height: 50px;
+      background: rgba(48, 54, 61, 0.8);
+      border: 1px solid #484f58;
+      border-radius: 50%;
+      color: #e6edf3;
+      font-size: 24px;
+      cursor: pointer;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+    }
+
+    .nav-arrow:hover {
+      background: rgba(88, 166, 255, 0.3);
+      border-color: #58a6ff;
+    }
+
+    .nav-arrow:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    .nav-arrow.prev { left: 20px; }
+    .nav-arrow.next { right: 340px; }
+
+    /* Timeline indicator */
+    #timeline-indicator {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      z-index: 200;
+      background: rgba(22, 27, 34, 0.9);
+      padding: 8px 16px;
+      border-radius: 20px;
+      border: 1px solid #30363d;
+    }
+
+    .timeline-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #30363d;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .timeline-dot:hover {
+      background: #484f58;
+    }
+
+    .timeline-dot.active {
+      background: #f0883e;
+      box-shadow: 0 0 8px rgba(240, 136, 62, 0.5);
+    }
 
     /* Graph nodes */
     .node circle {
@@ -714,6 +767,10 @@ const html = `<!DOCTYPE html>
 <body>
   <div id="app">
     <div id="branes-container">
+      <button class="nav-arrow prev" onclick="navigateBrane(-1)">&#8249;</button>
+      <div id="carousel-track"></div>
+      <button class="nav-arrow next" onclick="navigateBrane(1)">&#8250;</button>
+      <div id="timeline-indicator"></div>
       <svg id="strings-overlay"></svg>
     </div>
 
@@ -764,7 +821,8 @@ const html = `<!DOCTYPE html>
       default: '#8b949e'
     };
 
-    let activeBraneId = branes.length > 0 ? branes[branes.length - 1].id : null;
+    let activeIndex = branes.length - 1; // Start with newest brane
+    let activeBraneId = branes.length > 0 ? branes[activeIndex].id : null;
     let selectedNode = null;
     let showStrings = false; // Disabled by default - doesn't work well with 3D perspective
     const braneSimulations = {};
@@ -772,12 +830,15 @@ const html = `<!DOCTYPE html>
 
     // ========== CREATE BRANE PANELS ==========
     const container = document.getElementById('branes-container');
+    const carouselTrack = document.getElementById('carousel-track');
+    const timelineIndicator = document.getElementById('timeline-indicator');
     const stringsOverlay = document.getElementById('strings-overlay');
 
     branes.forEach((brane, idx) => {
       const panel = document.createElement('div');
-      panel.className = 'brane-panel' + (brane.id === activeBraneId ? ' active' : '');
+      panel.className = 'brane-panel' + (idx === activeIndex ? ' active' : '');
       panel.id = 'brane-' + brane.id;
+      panel.dataset.index = idx;
 
       const r = brane.report || {};
       const hasChanges = brane.string && brane.string.changes.length > 0;
@@ -791,7 +852,7 @@ const html = `<!DOCTYPE html>
       }
 
       panel.innerHTML = \`
-        <div class="brane-header" onclick="selectBrane('\${brane.id}')">
+        <div class="brane-header">
           <div class="version">\${r.version || 'Brane ' + (idx + 1)}</div>
           <div class="description">\${r.description || brane.name || ''}</div>
           <div class="meta">
@@ -806,11 +867,78 @@ const html = `<!DOCTYPE html>
         </div>
       \`;
 
-      container.appendChild(panel);
+      // Click to select this brane
+      panel.addEventListener('click', () => selectBraneByIndex(idx));
+
+      carouselTrack.appendChild(panel);
+
+      // Create timeline dot
+      const dot = document.createElement('div');
+      dot.className = 'timeline-dot' + (idx === activeIndex ? ' active' : '');
+      dot.title = r.version || 'Brane ' + (idx + 1);
+      dot.addEventListener('click', () => selectBraneByIndex(idx));
+      timelineIndicator.appendChild(dot);
 
       // Initialize the graph for this brane
       initBraneGraph(brane, idx);
     });
+
+    // ========== CAROUSEL POSITIONING ==========
+    function updateCarouselPositions() {
+      const panels = document.querySelectorAll('.brane-panel');
+      const dots = document.querySelectorAll('.timeline-dot');
+
+      panels.forEach((panel, idx) => {
+        const offset = idx - activeIndex;
+        const absOffset = Math.abs(offset);
+
+        // Calculate transform values
+        const translateX = offset * 320; // Horizontal spacing
+        const translateZ = -absOffset * 150; // Depth
+        const rotateY = offset * 35; // Tilt angle (positive = rotated right, negative = rotated left)
+        const scale = 1 - absOffset * 0.08; // Scale down distant branes
+        const opacity = Math.max(0.3, 1 - absOffset * 0.25);
+
+        panel.style.transform = \`translateX(\${translateX}px) translateZ(\${translateZ}px) rotateY(\${rotateY}deg) scale(\${scale})\`;
+        panel.style.opacity = opacity;
+        panel.style.zIndex = 100 - absOffset;
+
+        // Update active class
+        panel.classList.toggle('active', idx === activeIndex);
+      });
+
+      // Update timeline dots
+      dots.forEach((dot, idx) => {
+        dot.classList.toggle('active', idx === activeIndex);
+      });
+
+      // Update navigation buttons
+      document.querySelector('.nav-arrow.prev').disabled = activeIndex === 0;
+      document.querySelector('.nav-arrow.next').disabled = activeIndex === branes.length - 1;
+
+      // Update side panel
+      updateStringsPanel(branes[activeIndex]);
+    }
+
+    function selectBraneByIndex(idx) {
+      if (idx < 0 || idx >= branes.length) return;
+      activeIndex = idx;
+      activeBraneId = branes[idx].id;
+      updateCarouselPositions();
+    }
+
+    function navigateBrane(direction) {
+      selectBraneByIndex(activeIndex + direction);
+    }
+
+    // Keyboard navigation
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') navigateBrane(-1);
+      else if (e.key === 'ArrowRight') navigateBrane(1);
+    });
+
+    // Initial positioning
+    updateCarouselPositions();
 
     // ========== INITIALIZE BRANE GRAPH ==========
     function initBraneGraph(brane, braneIdx) {
@@ -1076,16 +1204,10 @@ const html = `<!DOCTYPE html>
 
     // ========== SELECTION HANDLERS ==========
     function selectBrane(braneId) {
-      activeBraneId = braneId;
-
-      // Update panel styling
-      document.querySelectorAll('.brane-panel').forEach(p => p.classList.remove('active'));
-      const activePanel = document.getElementById('brane-' + braneId);
-      if (activePanel) activePanel.classList.add('active');
-
-      // Update strings panel
-      const brane = branes.find(b => b.id === braneId);
-      updateStringsPanel(brane);
+      const idx = branes.findIndex(b => b.id === braneId);
+      if (idx !== -1) {
+        selectBraneByIndex(idx);
+      }
     }
 
     function selectNode(d, braneId) {
@@ -1102,8 +1224,8 @@ const html = `<!DOCTYPE html>
         <pre>\${JSON.stringify(d.document, null, 2)}</pre>
       \`;
 
-      // Also select this brane
-      selectBrane(braneId);
+      // Also select this brane (but don't navigate carousel - just update side panel)
+      activeBraneId = braneId;
     }
 
     function updateStringsPanel(brane) {
@@ -1200,30 +1322,8 @@ const html = `<!DOCTYPE html>
 
     // Window resize
     window.addEventListener('resize', () => {
-      drawStrings();
+      updateCarouselPositions();
     });
-
-    // Scroll handler to update strings
-    container.addEventListener('scroll', () => {
-      drawStrings();
-    });
-
-    // Initialize
-    if (branes.length > 0) {
-      selectBrane(branes[branes.length - 1].id);
-    }
-
-    // Scroll to show latest branes (right side)
-    setTimeout(() => {
-      container.scrollLeft = container.scrollWidth;
-    }, 100);
-
-    // Draw strings after all branes have settled (wait for all simulations)
-    setTimeout(() => {
-      drawStrings();
-      // And again after zoom transitions complete
-      setTimeout(drawStrings, 1000);
-    }, 1500);
   </script>
 </body>
 </html>`;

@@ -94,6 +94,11 @@ export declare class Brane {
    */
   getDocumentAt(collection: string, docId: string, braneId: string): any | null
   /**
+   * List all documents at a specific point in time (brane).
+   * Reconstructs the full state by walking the brane chain.
+   */
+  listDocumentsAt(collection: string, braneId: string, limit?: number | undefined | null, offset?: number | undefined | null): Array<any>
+  /**
    * Get the timeline of changes for a specific entity.
    * Returns a chronological list of when and how the entity changed.
    *

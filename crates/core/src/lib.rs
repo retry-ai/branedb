@@ -296,6 +296,21 @@ impl Brane {
             .get_document_at_brane(collection, doc_id, brane_id)
     }
 
+    /// List all documents at a specific brane point in time
+    ///
+    /// This walks up the brane chain to reconstruct the full state
+    /// of all documents at the specified brane.
+    pub fn list_documents_at(
+        &self,
+        collection: &str,
+        brane_id: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<serde_json::Value>> {
+        self.storage
+            .list_documents_at_brane(collection, brane_id, limit, offset)
+    }
+
     /// Get the timeline of changes for a specific entity
     ///
     /// Returns a chronological list of when and how the entity changed

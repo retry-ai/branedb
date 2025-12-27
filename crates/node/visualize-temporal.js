@@ -479,25 +479,45 @@ const html = `<!DOCTYPE html>
         braneGroups.push(group);
       });
 
-      // Create strings (connections across branes for same entity)
+      // Create strings (individual connections between adjacent branes for same entity)
       Object.keys(docMap).forEach(entityId => {
-        const points = [];
+        for (let i = 0; i < branes.length - 1; i++) {
+          const fromPos = allNodePositions[i]?.[entityId];
+          const toPos = allNodePositions[i + 1]?.[entityId];
 
-        for (let i = 0; i < branes.length; i++) {
-          const np = allNodePositions[i]?.[entityId];
-          if (np) {
-            points.push(new THREE.Vector3(np.worldX, np.worldY, np.worldZ));
+          if (fromPos && toPos) {
+            // Create a curved string between this entity in brane i and brane i+1
+            const p1 = new THREE.Vector3(fromPos.worldX, fromPos.worldY, fromPos.worldZ);
+            const p2 = new THREE.Vector3(toPos.worldX, toPos.worldY, toPos.worldZ);
+
+            // Add control points for a nice curve
+            const mid = new THREE.Vector3().lerpVectors(p1, p2, 0.5);
+            mid.y += 1.5; // Arc upward slightly
+            mid.z += 0.5;
+
+            const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+            const tubeGeom = new THREE.TubeGeometry(curve, 20, 0.05, 8, false);
+
+            // Color based on change type in target brane
+            const changes = entityChanges[entityId] || [];
+            const change = changes.find(c => c.braneIdx === i + 1);
+            let color = 0x388bfd; // default blue
+            if (change) {
+              if (change.op === 'modified') color = 0xf0883e; // orange
+              else if (change.op === 'created') color = 0x3fb950; // green
+            }
+
+            const tubeMat = new THREE.MeshBasicMaterial({
+              color,
+              transparent: true,
+              opacity: 0.7
+            });
+
+            const tube = new THREE.Mesh(tubeGeom, tubeMat);
+            tube.userData = { entityId, fromBrane: i, toBrane: i + 1, isString: true };
+            scene.add(tube);
+            stringMeshes.push(tube);
           }
-        }
-
-        if (points.length > 1) {
-          const curve = new THREE.CatmullRomCurve3(points);
-          const tubeGeom = new THREE.TubeGeometry(curve, 32, 0.06, 8, false);
-          const tubeMat = new THREE.MeshBasicMaterial({ color: 0x388bfd, transparent: true, opacity: 0.6 });
-          const tube = new THREE.Mesh(tubeGeom, tubeMat);
-          tube.userData = { entityId, isString: true };
-          scene.add(tube);
-          stringMeshes.push(tube);
         }
       });
     }

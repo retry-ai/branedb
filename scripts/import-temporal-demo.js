@@ -57,7 +57,7 @@ const limit = parseInt(flags.find(f => f.startsWith('--limit='))?.split('=')[1] 
 const samplePath = flags.find(f => f.startsWith('--sample='))?.split('=')[1]
     || path.join(__dirname, '../examples/data/prh-sample-500.json');
 const tolPath = flags.find(f => f.startsWith('--tol='))?.split('=')[1]
-    || path.join(__dirname, '../examples/data/classificationItems-2025.json');
+    || path.join(__dirname, '../examples/data/classificationItems-2008.json');
 
 const TOL_COLLECTION = 'tol';
 const COMPANIES_COLLECTION = 'companies';

@@ -553,6 +553,26 @@ impl Brane {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
+    /// List all documents at a specific point in time (brane).
+    /// Reconstructs the full state by walking the brane chain.
+    #[napi]
+    pub fn list_documents_at(
+        &self,
+        collection: String,
+        brane_id: String,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<Vec<serde_json::Value>> {
+        self.inner
+            .list_documents_at(
+                &collection,
+                &brane_id,
+                limit.unwrap_or(100000),
+                offset.unwrap_or(0),
+            )
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
     /// Get the timeline of changes for a specific entity.
     /// Returns a chronological list of when and how the entity changed.
     ///

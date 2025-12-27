@@ -236,7 +236,14 @@ allDocs.forEach(d => {
 });
 
 const allEdges = [];
-const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements', 'child_of'];
+// Edge fields for various data types (codebase, Zod repo, TOL, companies, etc.)
+const edgeFields = [
+  // Codebase evolution
+  'calls', 'uses', 'imports', 'extends', 'implements', 'child_of',
+  // Repository data (Zod, GitHub)
+  'belongs_to', 'authored_by', 'contributes_to', 'depends_on', 'depended_by',
+  'top_contributors', 'classified_as', 'located_in'
+];
 allDocs.forEach(doc => {
   edgeFields.forEach(field => {
     const targets = doc[field];

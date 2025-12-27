@@ -702,6 +702,63 @@ impl Storage {
         Ok(None)
     }
 
+    /// List all documents at a specific brane point in time
+    /// This walks the brane chain to reconstruct the full state
+    pub fn list_documents_at_brane(
+        &self,
+        collection: &str,
+        brane_id: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<Value>> {
+        // First, get all unique document IDs that have ever existed
+        // (from document_states across all branes in the chain)
+        let mut all_doc_ids: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+
+        // Walk up the brane chain collecting all doc_ids
+        let mut current_brane = Some(brane_id.to_string());
+        while let Some(ref brane) = current_brane {
+            let mut stmt = self.conn().prepare(
+                "SELECT DISTINCT doc_id FROM _document_states
+                 WHERE collection = ?1 AND brane_id = ?2",
+            )?;
+            let mut rows = stmt.query(params![collection, brane])?;
+            while let Some(row) = rows.next()? {
+                let doc_id: String = row.get(0)?;
+                all_doc_ids.insert(doc_id);
+            }
+
+            // Get parent brane
+            current_brane = self
+                .conn()
+                .query_row(
+                    "SELECT parent_id FROM _branes WHERE collection = ?1 AND brane_id = ?2",
+                    params![collection, brane],
+                    |row| row.get(0),
+                )
+                .ok()
+                .flatten();
+        }
+
+        // For each doc_id, get its state at the target brane
+        let mut documents: Vec<Value> = Vec::new();
+        let mut sorted_ids: Vec<_> = all_doc_ids.into_iter().collect();
+        sorted_ids.sort();
+
+        for doc_id in sorted_ids.into_iter().skip(offset as usize).take(limit as usize) {
+            if let Some(doc) = self.get_document_at_brane(collection, &doc_id, brane_id)? {
+                // Add the id back to the document
+                if let Value::Object(mut obj) = doc {
+                    obj.insert("id".to_string(), Value::String(doc_id));
+                    documents.push(Value::Object(obj));
+                }
+            }
+        }
+
+        Ok(documents)
+    }
+
     // ==========================================
     // Timeline queries
     // ==========================================

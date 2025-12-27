@@ -632,6 +632,33 @@ const html = `<!DOCTYPE html>
     .legend-dot.type { background: #58a6ff; }
     .legend-dot.interface { background: #f0883e; }
 
+    .legend-line {
+      width: 20px;
+      height: 2px;
+      border-radius: 1px;
+      position: relative;
+    }
+
+    .legend-line::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: repeating-linear-gradient(
+        90deg,
+        currentColor 0px,
+        currentColor 6px,
+        transparent 6px,
+        transparent 10px
+      );
+    }
+
+    .legend-line.created { color: #238636; }
+    .legend-line.modified { color: #f0883e; }
+    .legend-line.deleted { color: #da3633; }
+
     /* String changes list */
     .string-info {
       background: #21262d;
@@ -654,7 +681,7 @@ const html = `<!DOCTYPE html>
     }
 
     .change-list {
-      max-height: 200px;
+      max-height: 400px;
       overflow-y: auto;
     }
 
@@ -662,21 +689,28 @@ const html = `<!DOCTYPE html>
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 4px 8px;
+      padding: 6px 8px;
       border-radius: 4px;
       font-size: 11px;
       cursor: pointer;
       transition: background 0.2s;
+      flex-wrap: wrap;
     }
 
     .change-item:hover {
       background: #30363d;
     }
 
+    .change-item.selected {
+      background: #388bfd33;
+      border: 1px solid #388bfd;
+    }
+
     .change-item .indicator {
       width: 6px;
       height: 6px;
       border-radius: 50%;
+      flex-shrink: 0;
     }
 
     .change-item .indicator.created { background: #238636; }
@@ -687,6 +721,320 @@ const html = `<!DOCTYPE html>
       font-family: 'SF Mono', Monaco, monospace;
       color: #58a6ff;
       font-size: 10px;
+      flex: 1;
+    }
+
+    .change-item .expand-icon {
+      font-size: 10px;
+      color: #8b949e;
+      transition: transform 0.2s;
+    }
+
+    .change-item.expanded .expand-icon {
+      transform: rotate(90deg);
+    }
+
+    /* Inline diff view */
+    .diff-view {
+      width: 100%;
+      margin-top: 8px;
+      background: #0d1117;
+      border-radius: 4px;
+      padding: 8px;
+      font-family: 'SF Mono', Monaco, monospace;
+      font-size: 10px;
+      display: none;
+    }
+
+    .change-item.expanded .diff-view {
+      display: block;
+    }
+
+    .diff-field {
+      margin-bottom: 6px;
+    }
+
+    .diff-field:last-child {
+      margin-bottom: 0;
+    }
+
+    .diff-field-name {
+      color: #8b949e;
+      margin-bottom: 2px;
+    }
+
+    .diff-line {
+      padding: 2px 4px;
+      border-radius: 2px;
+    }
+
+    .diff-line.removed {
+      background: rgba(218, 54, 51, 0.15);
+      color: #f85149;
+    }
+
+    .diff-line.added {
+      background: rgba(35, 134, 54, 0.15);
+      color: #3fb950;
+    }
+
+    /* Side by side diff */
+    .diff-side-by-side {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    .diff-side-by-side .diff-col {
+      background: #161b22;
+      padding: 4px;
+      border-radius: 2px;
+      overflow-x: auto;
+    }
+
+    .diff-side-by-side .diff-col.old {
+      border-left: 2px solid #da3633;
+    }
+
+    .diff-side-by-side .diff-col.new {
+      border-left: 2px solid #238636;
+    }
+
+    /* String panel header controls */
+    .string-panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .string-panel-header h3 {
+      margin-bottom: 0;
+    }
+
+    .string-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Toggle switch */
+    .toggle-switch {
+      position: relative;
+      width: 32px;
+      height: 18px;
+      background: #30363d;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .toggle-switch.active {
+      background: #238636;
+    }
+
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      background: #e6edf3;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+
+    .toggle-switch.active::after {
+      transform: translateX(14px);
+    }
+
+    /* Filter dropdown */
+    .string-filter {
+      padding: 4px 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      color: #e6edf3;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .string-filter:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    /* Diff format toggle */
+    .diff-format-toggle {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .diff-format-btn {
+      padding: 4px 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      color: #8b949e;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .diff-format-btn.active {
+      background: #388bfd33;
+      border-color: #388bfd;
+      color: #58a6ff;
+    }
+
+    /* Show All button */
+    .show-all-btn {
+      width: 100%;
+      padding: 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      color: #8b949e;
+      font-size: 11px;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: all 0.2s;
+    }
+
+    .show-all-btn:hover {
+      background: #30363d;
+      color: #e6edf3;
+    }
+
+    /* Warning modal */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+
+    .modal-overlay.hidden {
+      display: none;
+    }
+
+    .modal {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 24px;
+      max-width: 400px;
+      text-align: center;
+    }
+
+    .modal h4 {
+      color: #f0883e;
+      margin-bottom: 12px;
+      font-size: 16px;
+    }
+
+    .modal p {
+      color: #8b949e;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    .modal .btn-group {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+    }
+
+    .modal button {
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #e6edf3;
+    }
+
+    .modal button:hover {
+      background: #30363d;
+    }
+
+    .modal button.primary {
+      background: #f0883e;
+      border-color: #f0883e;
+      color: #0d1117;
+    }
+
+    .modal button.primary:hover {
+      background: #f09a50;
+    }
+
+    /* String tooltip */
+    .string-tooltip {
+      position: fixed;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 8px 12px;
+      max-width: 300px;
+      z-index: 500;
+      pointer-events: none;
+      font-size: 11px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .string-tooltip.hidden {
+      display: none;
+    }
+
+    .string-tooltip .tooltip-header {
+      font-weight: 600;
+      color: #e6edf3;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .string-tooltip .tooltip-operation {
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 9px;
+      font-weight: 500;
+    }
+
+    .string-tooltip .tooltip-operation.created { background: rgba(35, 134, 54, 0.2); color: #238636; }
+    .string-tooltip .tooltip-operation.modified { background: rgba(240, 136, 62, 0.2); color: #f0883e; }
+    .string-tooltip .tooltip-operation.deleted { background: rgba(218, 54, 51, 0.2); color: #da3633; }
+
+    .string-tooltip .tooltip-diff {
+      color: #8b949e;
+      font-family: 'SF Mono', Monaco, monospace;
+      font-size: 10px;
+    }
+
+    /* String line highlight */
+    .string-line.highlighted {
+      stroke-width: 4px;
+      opacity: 1;
+      filter: drop-shadow(0 0 4px currentColor);
+    }
+
+    /* Enable pointer events on string lines for hover */
+    #strings-overlay {
+      pointer-events: none;
+    }
+
+    .string-line {
+      pointer-events: stroke;
+      cursor: pointer;
     }
 
     /* Node inspector */
@@ -1017,13 +1365,48 @@ const html = `<!DOCTYPE html>
           <div class="legend-item"><span class="legend-dot type"></span> Type</div>
           <div class="legend-item"><span class="legend-dot interface"></span> Interface</div>
         </div>
+        <div class="legend" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #30363d;">
+          <div class="legend-item"><span class="legend-line created"></span> Created</div>
+          <div class="legend-item"><span class="legend-line modified"></span> Modified</div>
+          <div class="legend-item"><span class="legend-line deleted"></span> Deleted</div>
+        </div>
       </div>
 
       <div class="panel-section" id="strings-section">
-        <h3>String Changes</h3>
-        <div id="strings-content">
-          <div class="empty-state">Search for nodes to see changes</div>
+        <div class="string-panel-header">
+          <h3>String Changes</h3>
+          <div class="string-controls">
+            <select class="string-filter" id="string-filter" onchange="updateStringFilter()">
+              <option value="selected">Selected Node</option>
+              <option value="all">All Strings</option>
+            </select>
+            <div class="toggle-switch active" id="string-toggle" onclick="toggleStrings()" title="Toggle string visibility"></div>
+          </div>
         </div>
+        <div id="strings-content">
+          <div class="empty-state">Click a node to see its string changes</div>
+        </div>
+      </div>
+
+      <!-- Warning modal for Show All -->
+      <div class="modal-overlay hidden" id="show-all-modal">
+        <div class="modal">
+          <h4>Performance Warning</h4>
+          <p>Showing all <span id="modal-string-count">0</span> strings may slow down your browser. Continue?</p>
+          <div class="btn-group">
+            <button onclick="closeShowAllModal()">Cancel</button>
+            <button class="primary" onclick="confirmShowAll()">Show All</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- String tooltip -->
+      <div class="string-tooltip hidden" id="string-tooltip">
+        <div class="tooltip-header">
+          <span class="tooltip-doc-id"></span>
+          <span class="tooltip-operation"></span>
+        </div>
+        <div class="tooltip-diff"></div>
       </div>
 
       <div class="panel-section">
@@ -1053,12 +1436,16 @@ const html = `<!DOCTYPE html>
     let activeIndex = 0;
     let activeBraneId = null;
     let selectedNode = null;
-    let showStrings = true; // Enabled by default for search results
+    let showStrings = true; // String visibility toggle
+    let stringFilter = 'selected'; // 'selected' = only selected node's strings, 'all' = all strings
+    let diffFormat = 'unified'; // 'unified' or 'side-by-side'
+    let selectedStringDocId = null; // Currently selected string in panel
     let nodeSizeMode = 'static';
     let currentSearchQuery = '';
     const braneSimulations = {};
     const braneNodeElements = {}; // Track node DOM elements per brane
     const braneNodeData = {}; // Store node data for resizing
+    const SHOW_ALL_WARNING_THRESHOLD = 150; // Show warning when string count exceeds this
 
     // DOM elements
     const container = document.getElementById('branes-container');
@@ -1631,6 +2018,9 @@ const html = `<!DOCTYPE html>
 
       let gradientId = 0;
 
+      // Store change data for tooltip lookups
+      const changeDataMap = {};
+
       // Only draw strings for adjacent branes (active-1 to active, and active to active+1)
       const adjacentPairs = [];
       if (activeIndex > 0) {
@@ -1675,14 +2065,23 @@ const html = `<!DOCTYPE html>
         const activeTop = activeGraphRect ? activeGraphRect.top - containerRect.top : 0;
         const activeBottom = activeGraphRect ? activeGraphRect.bottom - containerRect.top : svgHeight;
 
+        // Filter changes based on selected node if in 'selected' mode
+        let changes = currBrane.string.changes;
+        if (stringFilter === 'selected' && selectedNode) {
+          changes = changes.filter(c => c.doc_id === selectedNode.id);
+        }
+
         // Draw string for each changed node
-        currBrane.string.changes.forEach(change => {
+        changes.forEach(change => {
           const docId = change.doc_id;
           const prevEl = prevElements[docId];
           const currEl = currElements[docId];
 
           // Need element in at least one brane
           if (!prevEl && !currEl) return;
+
+          // Store change data for tooltip
+          changeDataMap[docId] = change;
 
           let x1, y1, x2, y2;
 
@@ -1772,12 +2171,96 @@ const html = `<!DOCTYPE html>
           // Flow direction: left side flows left (into past), right side flows right (into future)
           const flowClass = side === 'left' ? 'flow-left' : '';
 
-          overlay.append('path')
-            .attr('class', 'string-line ' + change.operation + ' ' + flowClass)
+          // Check if this string is highlighted
+          const isHighlighted = selectedStringDocId === docId;
+
+          const path = overlay.append('path')
+            .attr('class', 'string-line ' + change.operation + ' ' + flowClass + (isHighlighted ? ' highlighted' : ''))
             .attr('d', pathD)
-            .attr('stroke', 'url(#' + gId + ')');
+            .attr('stroke', 'url(#' + gId + ')')
+            .attr('data-doc-id', docId)
+            .attr('data-brane-id', currBrane.id);
+
+          // Add hover handlers for tooltip
+          path.on('mouseenter', function(event) {
+            showStringTooltip(event, change);
+          })
+          .on('mousemove', function(event) {
+            moveStringTooltip(event);
+          })
+          .on('mouseleave', function() {
+            hideStringTooltip();
+          })
+          .on('click', function(event) {
+            event.stopPropagation();
+            handleStringLineClick(docId, currBrane.id);
+          });
         });
       });
+    }
+
+    // ========== STRING LINE TOOLTIP ==========
+    function showStringTooltip(event, change) {
+      const tooltip = document.getElementById('string-tooltip');
+      tooltip.classList.remove('hidden');
+
+      // Set content
+      tooltip.querySelector('.tooltip-doc-id').textContent = change.doc_id;
+      const opSpan = tooltip.querySelector('.tooltip-operation');
+      opSpan.textContent = change.operation;
+      opSpan.className = 'tooltip-operation ' + change.operation;
+
+      // Generate brief diff summary
+      let diffText = '';
+      if (change.operation === 'created') {
+        diffText = 'New document added';
+      } else if (change.operation === 'deleted') {
+        diffText = 'Document removed';
+      } else if (change.field_changes) {
+        const fields = Object.keys(change.field_changes);
+        if (fields.length > 0) {
+          diffText = fields.slice(0, 3).join(', ') + (fields.length > 3 ? '...' : '') + ' changed';
+        } else {
+          diffText = 'Document modified';
+        }
+      } else {
+        diffText = 'Document modified';
+      }
+      tooltip.querySelector('.tooltip-diff').textContent = diffText;
+
+      // Position tooltip
+      moveStringTooltip(event);
+    }
+
+    function moveStringTooltip(event) {
+      const tooltip = document.getElementById('string-tooltip');
+      const x = event.clientX + 12;
+      const y = event.clientY + 12;
+
+      // Keep tooltip on screen
+      const rect = tooltip.getBoundingClientRect();
+      const maxX = window.innerWidth - rect.width - 8;
+      const maxY = window.innerHeight - rect.height - 8;
+
+      tooltip.style.left = Math.min(x, maxX) + 'px';
+      tooltip.style.top = Math.min(y, maxY) + 'px';
+    }
+
+    function hideStringTooltip() {
+      document.getElementById('string-tooltip').classList.add('hidden');
+    }
+
+    function handleStringLineClick(docId, braneId) {
+      // Find the change item in the panel and toggle it
+      const changeItem = document.querySelector('.change-item[data-doc-id="' + docId + '"]');
+      if (changeItem) {
+        toggleStringItem(changeItem, docId, braneId);
+      } else {
+        // If not in panel (filtered out), just highlight the node and update selection
+        selectedStringDocId = docId;
+        highlightStringLine(docId);
+        highlightNode(docId, braneId);
+      }
     }
 
     // ========== SELECTION HANDLERS ==========
@@ -1790,6 +2273,7 @@ const html = `<!DOCTYPE html>
 
     function selectNode(d, braneId) {
       selectedNode = d;
+      selectedStringDocId = null; // Clear string selection when selecting a new node
 
       // Update node styling
       document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
@@ -1804,6 +2288,12 @@ const html = `<!DOCTYPE html>
 
       // Also select this brane (but don't navigate carousel - just update side panel)
       activeBraneId = braneId;
+
+      // Update strings panel to show only this node's changes (if in selected mode)
+      if (stringFilter === 'selected') {
+        updateStringsPanel(filteredBranes[activeIndex]);
+        drawStrings();
+      }
     }
 
     function updateStringsPanel(brane) {
@@ -1811,6 +2301,23 @@ const html = `<!DOCTYPE html>
 
       if (!brane || !brane.string || brane.string.changes.length === 0) {
         el.innerHTML = '<div class="empty-state">No changes in this brane</div>';
+        return;
+      }
+
+      // Filter changes based on selected node
+      let changes = brane.string.changes;
+      if (stringFilter === 'selected' && selectedNode) {
+        changes = changes.filter(c => c.doc_id === selectedNode.id);
+      }
+
+      if (changes.length === 0) {
+        if (stringFilter === 'selected' && selectedNode) {
+          el.innerHTML = '<div class="empty-state">Selected node has no changes in this brane</div>';
+        } else if (stringFilter === 'selected') {
+          el.innerHTML = '<div class="empty-state">Click a node to see its string changes</div>';
+        } else {
+          el.innerHTML = '<div class="empty-state">No changes in this brane</div>';
+        }
         return;
       }
 
@@ -1826,20 +2333,160 @@ const html = `<!DOCTYPE html>
             <span>\${currVersion}</span>
           </div>
         </div>
+        <div class="diff-format-toggle">
+          <button class="diff-format-btn \${diffFormat === 'unified' ? 'active' : ''}" onclick="setDiffFormat('unified')">Unified</button>
+          <button class="diff-format-btn \${diffFormat === 'side-by-side' ? 'active' : ''}" onclick="setDiffFormat('side-by-side')">Side by Side</button>
+        </div>
         <div class="change-list">
       \`;
 
-      brane.string.changes.forEach(c => {
+      changes.forEach(c => {
+        const isSelected = selectedStringDocId === c.doc_id;
+        const diffHtml = renderDiff(c);
+
         html += \`
-          <div class="change-item" onclick="highlightNode('\${c.doc_id}', '\${brane.id}')">
+          <div class="change-item \${isSelected ? 'expanded selected' : ''}" data-doc-id="\${c.doc_id}" onclick="toggleStringItem(this, '\${c.doc_id}', '\${brane.id}')">
             <span class="indicator \${c.operation}"></span>
             <span class="doc-id">\${c.doc_id}</span>
+            <span class="expand-icon">▶</span>
+            <div class="diff-view">
+              \${diffHtml}
+            </div>
           </div>
         \`;
       });
 
       html += '</div>';
+
+      // Add "Show All" button if in selected mode and there are more changes
+      if (stringFilter === 'selected' && brane.string.changes.length > changes.length) {
+        const totalCount = brane.string.changes.length;
+        html += \`<button class="show-all-btn" onclick="showAllStringsFromButton(\${totalCount})">Show All Strings (\${totalCount})</button>\`;
+      }
+
       el.innerHTML = html;
+    }
+
+    function renderDiff(change) {
+      // For created/deleted, show full data
+      if (change.operation === 'created') {
+        return renderNewData(change.new_data);
+      }
+      if (change.operation === 'deleted') {
+        return renderOldData(change.old_data);
+      }
+
+      // For modified, show field-level diff
+      if (!change.field_changes || Object.keys(change.field_changes).length === 0) {
+        // No field changes, show generic message
+        return '<div class="diff-field"><span style="color:#8b949e">Data modified (no field details)</span></div>';
+      }
+
+      let html = '';
+      Object.entries(change.field_changes).forEach(([field, values]) => {
+        html += '<div class="diff-field">';
+        html += '<div class="diff-field-name">' + escapeHtml(field) + ':</div>';
+
+        if (diffFormat === 'side-by-side') {
+          html += '<div class="diff-side-by-side">';
+          html += '<div class="diff-col old">' + formatValue(values.old) + '</div>';
+          html += '<div class="diff-col new">' + formatValue(values.new) + '</div>';
+          html += '</div>';
+        } else {
+          // Unified diff
+          if (values.old !== undefined) {
+            html += '<div class="diff-line removed">- ' + formatValue(values.old) + '</div>';
+          }
+          if (values.new !== undefined) {
+            html += '<div class="diff-line added">+ ' + formatValue(values.new) + '</div>';
+          }
+        }
+        html += '</div>';
+      });
+
+      return html;
+    }
+
+    function renderNewData(data) {
+      if (!data) return '<div class="diff-line added">+ (new document)</div>';
+      let html = '';
+      Object.entries(data).forEach(([key, value]) => {
+        html += '<div class="diff-line added">+ ' + escapeHtml(key) + ': ' + formatValue(value) + '</div>';
+      });
+      return html || '<div class="diff-line added">+ (new document)</div>';
+    }
+
+    function renderOldData(data) {
+      if (!data) return '<div class="diff-line removed">- (deleted document)</div>';
+      let html = '';
+      Object.entries(data).forEach(([key, value]) => {
+        html += '<div class="diff-line removed">- ' + escapeHtml(key) + ': ' + formatValue(value) + '</div>';
+      });
+      return html || '<div class="diff-line removed">- (deleted document)</div>';
+    }
+
+    function formatValue(val) {
+      if (val === undefined) return '<em>undefined</em>';
+      if (val === null) return '<em>null</em>';
+      if (Array.isArray(val)) return escapeHtml(JSON.stringify(val));
+      if (typeof val === 'object') return escapeHtml(JSON.stringify(val));
+      return escapeHtml(String(val));
+    }
+
+    function escapeHtml(str) {
+      if (typeof str !== 'string') str = String(str);
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function toggleStringItem(element, docId, braneId) {
+      const wasExpanded = element.classList.contains('expanded');
+
+      // Collapse all other items
+      document.querySelectorAll('.change-item').forEach(item => {
+        item.classList.remove('expanded', 'selected');
+      });
+
+      if (!wasExpanded) {
+        // Expand this item
+        element.classList.add('expanded', 'selected');
+        selectedStringDocId = docId;
+
+        // Highlight the corresponding string line on the graph
+        highlightStringLine(docId);
+
+        // Also highlight the node
+        highlightNode(docId, braneId);
+      } else {
+        // Collapse - clear selection
+        selectedStringDocId = null;
+        clearStringLineHighlight();
+      }
+    }
+
+    function highlightStringLine(docId) {
+      // Remove highlight from all string lines
+      d3.select('#strings-overlay').selectAll('.string-line').classed('highlighted', false);
+
+      // Add highlight to the matching string line
+      d3.select('#strings-overlay').selectAll('.string-line')
+        .filter(function() { return this.dataset.docId === docId; })
+        .classed('highlighted', true);
+    }
+
+    function clearStringLineHighlight() {
+      d3.select('#strings-overlay').selectAll('.string-line').classed('highlighted', false);
+    }
+
+    function showAllStringsFromButton(totalCount) {
+      if (totalCount > SHOW_ALL_WARNING_THRESHOLD) {
+        document.getElementById('modal-string-count').textContent = totalCount;
+        document.getElementById('show-all-modal').classList.remove('hidden');
+      } else {
+        stringFilter = 'all';
+        document.getElementById('string-filter').value = 'all';
+        updateStringsPanel(filteredBranes[activeIndex]);
+        drawStrings();
+      }
     }
 
     function highlightNode(docId, braneId) {
@@ -1866,7 +2513,60 @@ const html = `<!DOCTYPE html>
     // ========== CONTROLS ==========
     function toggleStrings() {
       showStrings = !showStrings;
+      const toggle = document.getElementById('string-toggle');
+      toggle.classList.toggle('active', showStrings);
       drawStrings();
+    }
+
+    function updateStringFilter() {
+      const filterSelect = document.getElementById('string-filter');
+      const newFilter = filterSelect.value;
+
+      // Check if switching to 'all' with many strings
+      if (newFilter === 'all' && stringFilter === 'selected') {
+        const totalStrings = getTotalStringCount();
+        if (totalStrings > SHOW_ALL_WARNING_THRESHOLD) {
+          // Show warning modal
+          document.getElementById('modal-string-count').textContent = totalStrings;
+          document.getElementById('show-all-modal').classList.remove('hidden');
+          // Reset select to previous value
+          filterSelect.value = 'selected';
+          return;
+        }
+      }
+
+      stringFilter = newFilter;
+      updateStringsPanel(filteredBranes[activeIndex]);
+      drawStrings();
+    }
+
+    function getTotalStringCount() {
+      let count = 0;
+      filteredBranes.forEach(brane => {
+        if (brane.string && brane.string.changes) {
+          count += brane.string.changes.length;
+        }
+      });
+      return count;
+    }
+
+    function closeShowAllModal() {
+      document.getElementById('show-all-modal').classList.add('hidden');
+    }
+
+    function confirmShowAll() {
+      document.getElementById('show-all-modal').classList.add('hidden');
+      stringFilter = 'all';
+      document.getElementById('string-filter').value = 'all';
+      selectedNode = null; // Clear selection when showing all
+      updateStringsPanel(filteredBranes[activeIndex]);
+      drawStrings();
+    }
+
+    function setDiffFormat(format) {
+      diffFormat = format;
+      // Re-render the strings panel to update diff format
+      updateStringsPanel(filteredBranes[activeIndex]);
     }
 
     function resetView() {

@@ -25,8 +25,8 @@ pub use path::{PathNode, PathPattern, PathResult};
 pub use search::{SearchHit, SearchOptions, SearchResult};
 pub use temporal::{
     CommitSnapshotOptions, Delta, DeltaChange, DeltaOperation, DeltaSummary, DeltaSummaryEntry,
-    ExpandWithHistoryOptions, GhostNode, Report, Snapshot, SnapshotNodeState, TemporalSubgraph,
-    TimelineEntry,
+    ExpandWithHistoryOptions, GhostNode, Report, Snapshot, SnapshotNodeState, TemporalConfig,
+    TemporalSubgraph, TimelineEntry,
 };
 
 /// BraneDB database instance
@@ -246,6 +246,37 @@ impl Brane {
     /// After enabling, changes can be tracked via `commit_snapshot()`.
     pub fn enable_temporal(&self, collection: &str) -> Result<()> {
         self.storage.enable_temporal(collection)
+    }
+
+    /// Enable temporal features for a collection with custom configuration
+    ///
+    /// This creates an initial snapshot of the current state.
+    /// After enabling, changes can be tracked via `commit_snapshot()`.
+    ///
+    /// The `materialization_interval` controls how often full snapshots are stored:
+    /// - Every N snapshots, a full "materialization point" is created
+    /// - This speeds up historical queries by limiting the snapshot chain walk
+    /// - Default is 10; set to 0 to disable (only initial snapshot is materialized)
+    pub fn enable_temporal_with_config(
+        &self,
+        collection: &str,
+        config: &TemporalConfig,
+    ) -> Result<()> {
+        self.storage.enable_temporal_with_config(collection, config)
+    }
+
+    /// Get the temporal configuration for a collection
+    ///
+    /// Returns the current materialization interval and other temporal settings.
+    pub fn get_temporal_config(&self, collection: &str) -> Result<TemporalConfig> {
+        self.storage.get_temporal_config(collection)
+    }
+
+    /// Update the temporal configuration for a collection
+    ///
+    /// Changes the materialization interval for future snapshots.
+    pub fn set_temporal_config(&self, collection: &str, config: &TemporalConfig) -> Result<()> {
+        self.storage.set_temporal_config(collection, config)
     }
 
     /// Disable temporal features for a collection
@@ -1751,5 +1782,261 @@ mod tests {
             .get_document_at("entities", "doc:1", &snapshot2_id)
             .unwrap();
         assert!(at_snapshot2.is_none());
+    }
+
+    // ==========================================
+    // Storage optimization tests (Materialization Points)
+    // ==========================================
+
+    #[test]
+    fn test_initial_snapshot_is_materialized() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "entities".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        db.insert_document(
+            "entities",
+            Document {
+                id: "doc:1".to_string(),
+                data: json!({"name": "Test"}),
+            },
+        )
+        .unwrap();
+
+        db.enable_temporal("entities").unwrap();
+
+        // Initial snapshot should be materialized
+        let head = db.get_head_snapshot("entities").unwrap();
+        assert!(
+            head.is_materialized,
+            "Initial snapshot should be a materialization point"
+        );
+    }
+
+    #[test]
+    fn test_temporal_config() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "entities".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Enable temporal with custom config
+        let config = TemporalConfig {
+            materialization_interval: 5,
+        };
+        db.enable_temporal_with_config("entities", &config).unwrap();
+
+        // Verify config was set
+        let retrieved = db.get_temporal_config("entities").unwrap();
+        assert_eq!(retrieved.materialization_interval, 5);
+
+        // Update config
+        let new_config = TemporalConfig {
+            materialization_interval: 3,
+        };
+        db.set_temporal_config("entities", &new_config).unwrap();
+
+        let updated = db.get_temporal_config("entities").unwrap();
+        assert_eq!(updated.materialization_interval, 3);
+    }
+
+    #[test]
+    fn test_materialization_every_n_snapshots() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "entities".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        db.insert_document(
+            "entities",
+            Document {
+                id: "doc:1".to_string(),
+                data: json!({"version": 0}),
+            },
+        )
+        .unwrap();
+
+        // Enable temporal with materialization every 3 snapshots
+        let config = TemporalConfig {
+            materialization_interval: 3,
+        };
+        db.enable_temporal_with_config("entities", &config).unwrap();
+
+        let initial = db.get_head_snapshot("entities").unwrap();
+        assert!(initial.is_materialized, "Initial should be materialized");
+
+        // Create 5 more snapshots
+        for i in 1..=5 {
+            db.upsert_document(
+                "entities",
+                Document {
+                    id: "doc:1".to_string(),
+                    data: json!({"version": i}),
+                },
+            )
+            .unwrap();
+            db.commit_snapshot("entities", &CommitSnapshotOptions::default())
+                .unwrap();
+        }
+
+        // List all snapshots (newest first)
+        let snapshots = db.list_snapshots("entities", None, 100, 0).unwrap();
+        assert_eq!(snapshots.len(), 6); // 1 initial + 5 commits
+
+        // Count materialized snapshots
+        // Initial (1st) should be materialized
+        // After 3 delta snapshots (2nd, 3rd, 4th), the 4th should trigger materialization
+        // So we expect at least 2 materialized: initial and one more
+        let materialized_count = snapshots.iter().filter(|s| s.is_materialized).count();
+        assert!(
+            materialized_count >= 2,
+            "Should have at least 2 materialized snapshots, got {}",
+            materialized_count
+        );
+    }
+
+    #[test]
+    fn test_materialization_disabled() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "entities".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        db.insert_document(
+            "entities",
+            Document {
+                id: "doc:1".to_string(),
+                data: json!({"version": 0}),
+            },
+        )
+        .unwrap();
+
+        // Enable temporal with materialization disabled (interval = 0)
+        let config = TemporalConfig {
+            materialization_interval: 0,
+        };
+        db.enable_temporal_with_config("entities", &config).unwrap();
+
+        // Create 10 snapshots
+        for i in 1..=10 {
+            db.upsert_document(
+                "entities",
+                Document {
+                    id: "doc:1".to_string(),
+                    data: json!({"version": i}),
+                },
+            )
+            .unwrap();
+            db.commit_snapshot("entities", &CommitSnapshotOptions::default())
+                .unwrap();
+        }
+
+        // Only initial snapshot should be materialized
+        let snapshots = db.list_snapshots("entities", None, 100, 0).unwrap();
+        let materialized_count = snapshots.iter().filter(|s| s.is_materialized).count();
+        assert_eq!(
+            materialized_count, 1,
+            "Only initial snapshot should be materialized when disabled"
+        );
+    }
+
+    #[test]
+    fn test_query_optimization_with_materialization() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "entities".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Insert initial documents
+        for i in 1..=3 {
+            db.insert_document(
+                "entities",
+                Document {
+                    id: format!("doc:{}", i),
+                    data: json!({"name": format!("Doc {}", i), "version": 0}),
+                },
+            )
+            .unwrap();
+        }
+
+        // Enable temporal with small interval for testing
+        let config = TemporalConfig {
+            materialization_interval: 2,
+        };
+        db.enable_temporal_with_config("entities", &config).unwrap();
+
+        // Create some snapshots
+        for v in 1..=3 {
+            for i in 1..=3 {
+                db.upsert_document(
+                    "entities",
+                    Document {
+                        id: format!("doc:{}", i),
+                        data: json!({"name": format!("Doc {}", i), "version": v}),
+                    },
+                )
+                .unwrap();
+            }
+            db.commit_snapshot("entities", &CommitSnapshotOptions::default())
+                .unwrap();
+        }
+
+        // Query documents at various snapshots
+        let snapshots = db.list_snapshots("entities", None, 100, 0).unwrap();
+
+        for snapshot in &snapshots {
+            // These queries should work correctly with materialization optimization
+            let doc = db
+                .get_document_at("entities", "doc:1", &snapshot.id)
+                .unwrap();
+            assert!(doc.is_some(), "Document should exist at snapshot");
+
+            let docs = db
+                .list_documents_at("entities", &snapshot.id, 10, 0)
+                .unwrap();
+            assert_eq!(docs.len(), 3, "Should have 3 documents at each snapshot");
+        }
+    }
+
+    #[test]
+    fn test_default_materialization_interval() {
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "entities".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Enable temporal without explicit config (should use default)
+        db.enable_temporal("entities").unwrap();
+
+        let config = db.get_temporal_config("entities").unwrap();
+        assert_eq!(
+            config.materialization_interval, 10,
+            "Default materialization interval should be 10"
+        );
     }
 }

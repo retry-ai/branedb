@@ -26,6 +26,30 @@ pub struct Snapshot {
     pub branch: String,
     pub created_at: i64,
     pub metadata: Option<Value>,
+    /// Whether this snapshot is a materialization point (full snapshot, not just delta)
+    #[serde(default)]
+    pub is_materialized: bool,
+}
+
+/// Configuration for temporal features
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TemporalConfig {
+    /// Number of snapshots between materialization points (default: 10)
+    /// Set to 0 to disable automatic materialization (only initial snapshot is materialized)
+    #[serde(default = "default_materialization_interval")]
+    pub materialization_interval: usize,
+}
+
+fn default_materialization_interval() -> usize {
+    10
+}
+
+impl Default for TemporalConfig {
+    fn default() -> Self {
+        Self {
+            materialization_interval: default_materialization_interval(),
+        }
+    }
 }
 
 /// Options for creating a new snapshot
@@ -191,6 +215,18 @@ impl Storage {
     /// This creates an initial snapshot of the current state.
     /// After enabling, changes can be tracked via `commit_snapshot()`.
     pub fn enable_temporal(&self, collection: &str) -> Result<()> {
+        self.enable_temporal_with_config(collection, &TemporalConfig::default())
+    }
+
+    /// Enable temporal features for a collection with custom configuration
+    ///
+    /// This creates an initial snapshot of the current state.
+    /// After enabling, changes can be tracked via `commit_snapshot()`.
+    pub fn enable_temporal_with_config(
+        &self,
+        collection: &str,
+        config: &TemporalConfig,
+    ) -> Result<()> {
         // Check if collection exists
         let mut stmt = self
             .conn()
@@ -202,9 +238,13 @@ impl Storage {
 
         let mut schema: Value = serde_json::from_str(&schema_str)?;
 
-        // Update schema with temporal_enabled flag
+        // Update schema with temporal_enabled flag and configuration
         if let Value::Object(ref mut map) = schema {
             map.insert("temporal_enabled".to_string(), Value::Bool(true));
+            map.insert(
+                "materialization_interval".to_string(),
+                Value::Number(serde_json::Number::from(config.materialization_interval)),
+            );
         }
 
         let now = chrono::Utc::now().timestamp();
@@ -215,6 +255,63 @@ impl Storage {
 
         // Create initial snapshot from current state
         self.create_initial_snapshot(collection)?;
+
+        Ok(())
+    }
+
+    /// Get the temporal configuration for a collection
+    pub fn get_temporal_config(&self, collection: &str) -> Result<TemporalConfig> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT schema FROM _collections WHERE name = ?1")?;
+
+        let schema_str: String = stmt
+            .query_row(params![collection], |row| row.get(0))
+            .map_err(|_| Error::NotFound(format!("Collection '{}' not found", collection)))?;
+
+        let schema: Value = serde_json::from_str(&schema_str)?;
+
+        let interval = schema
+            .get("materialization_interval")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(10) as usize;
+
+        Ok(TemporalConfig {
+            materialization_interval: interval,
+        })
+    }
+
+    /// Update the temporal configuration for a collection
+    pub fn set_temporal_config(&self, collection: &str, config: &TemporalConfig) -> Result<()> {
+        if !self.has_temporal(collection)? {
+            return Err(Error::InvalidSchema(format!(
+                "Temporal features not enabled for collection '{}'. Call enable_temporal() first.",
+                collection
+            )));
+        }
+
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT schema FROM _collections WHERE name = ?1")?;
+
+        let schema_str: String = stmt
+            .query_row(params![collection], |row| row.get(0))
+            .map_err(|_| Error::NotFound(format!("Collection '{}' not found", collection)))?;
+
+        let mut schema: Value = serde_json::from_str(&schema_str)?;
+
+        if let Value::Object(ref mut map) = schema {
+            map.insert(
+                "materialization_interval".to_string(),
+                Value::Number(serde_json::Number::from(config.materialization_interval)),
+            );
+        }
+
+        let now = chrono::Utc::now().timestamp();
+        self.conn().execute(
+            "UPDATE _collections SET schema = ?1, updated_at = ?2 WHERE name = ?3",
+            params![schema.to_string(), now, collection],
+        )?;
 
         Ok(())
     }
@@ -256,10 +353,10 @@ impl Storage {
         );
         let now = chrono::Utc::now().timestamp();
 
-        // Create the snapshot record
+        // Create the snapshot record (initial snapshot is always materialized)
         self.conn().execute(
-            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, metadata)
-             VALUES (?1, ?2, NULL, 'main', ?3, ?4)",
+            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, metadata, is_materialized)
+             VALUES (?1, ?2, NULL, 'main', ?3, ?4, 1)",
             params![
                 collection,
                 snapshot_id,
@@ -304,9 +401,21 @@ impl Storage {
             )));
         }
 
+        // Get temporal config to check materialization interval
+        let config = self.get_temporal_config(collection)?;
+
         // Get the current HEAD snapshot
         let parent_snapshot = self.get_head_snapshot(collection)?;
         let parent_id = parent_snapshot.id.clone();
+
+        // Determine if this should be a materialization point
+        let should_materialize = if config.materialization_interval == 0 {
+            false // Materialization disabled
+        } else {
+            // Count snapshots since last materialization point
+            let count = self.count_snapshots_since_last_materialization(collection)?;
+            count >= config.materialization_interval
+        };
 
         // Generate new snapshot ID
         let snapshot_id = format!(
@@ -322,21 +431,96 @@ impl Storage {
             "custom": options.metadata,
         });
 
-        // Create the snapshot record
+        // Create the snapshot record with materialization flag
         self.conn().execute(
-            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, metadata)
-             VALUES (?1, ?2, ?3, 'main', ?4, ?5)",
-            params![collection, snapshot_id, parent_id, now, metadata.to_string()],
+            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, metadata, is_materialized)
+             VALUES (?1, ?2, ?3, 'main', ?4, ?5, ?6)",
+            params![
+                collection,
+                snapshot_id,
+                parent_id,
+                now,
+                metadata.to_string(),
+                if should_materialize { 1 } else { 0 }
+            ],
         )?;
 
         // Compute and store the delta between parent and current state
         self.compute_delta(collection, &parent_id, &snapshot_id)?;
 
-        // Snapshot changed documents (copy-on-write)
-        // We store the current state of all documents that have changed since the parent snapshot
-        self.snapshot_changed_documents(collection, &parent_id, &snapshot_id)?;
+        // Snapshot documents based on whether this is a materialization point
+        if should_materialize {
+            // Full materialization: store ALL documents
+            self.materialize_full_snapshot(collection, &snapshot_id)?;
+        } else {
+            // Delta only: store only changed documents (copy-on-write)
+            self.snapshot_changed_documents(collection, &parent_id, &snapshot_id)?;
+        }
 
         Ok(snapshot_id)
+    }
+
+    /// Count the number of snapshots since the last materialization point
+    ///
+    /// Walks up the snapshot chain from HEAD to find the last materialization point,
+    /// counting how many non-materialized snapshots exist in between.
+    fn count_snapshots_since_last_materialization(&self, collection: &str) -> Result<usize> {
+        let head = self.get_head_snapshot(collection)?;
+
+        // If HEAD is already materialized, return 0
+        if head.is_materialized {
+            return Ok(0);
+        }
+
+        let mut count = 1; // Count HEAD itself
+        let mut current_parent = head.parent_id;
+
+        while let Some(ref parent_id) = current_parent {
+            // Get parent snapshot info
+            let result: Option<(i64, Option<String>)> = self
+                .conn()
+                .query_row(
+                    "SELECT is_materialized, parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                    params![collection, parent_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .ok();
+
+            match result {
+                Some((is_materialized, parent)) => {
+                    if is_materialized == 1 {
+                        // Found a materialization point, stop counting
+                        break;
+                    }
+                    count += 1;
+                    current_parent = parent;
+                }
+                None => break,
+            }
+        }
+
+        Ok(count)
+    }
+
+    /// Create a full materialization snapshot (store all current documents)
+    fn materialize_full_snapshot(&self, collection: &str, snapshot_id: &str) -> Result<()> {
+        // Store ALL current documents
+        self.conn().execute(
+            "INSERT INTO _document_states (collection, snapshot_id, doc_id, state, data)
+             SELECT collection, ?1, id, 'active', data
+             FROM _documents WHERE collection = ?2",
+            params![snapshot_id, collection],
+        )?;
+
+        // Store ALL current edges
+        self.conn().execute(
+            "INSERT INTO _edge_states (collection, snapshot_id, source, target, edge_type, state)
+             SELECT collection, ?1, source, target, edge_type, 'active'
+             FROM _edges WHERE collection = ?2",
+            params![snapshot_id, collection],
+        )?;
+
+        Ok(())
     }
 
     /// Snapshot documents that changed since parent snapshot
@@ -632,7 +816,7 @@ impl Storage {
     /// Get the HEAD (most recent) snapshot for a collection
     pub fn get_head_snapshot(&self, collection: &str) -> Result<Snapshot> {
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata
+            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
              FROM _snapshots
              WHERE collection = ?1 AND branch = 'main'
              ORDER BY created_at DESC
@@ -641,12 +825,14 @@ impl Storage {
 
         let result = stmt.query_row(params![collection], |row| {
             let metadata_str: Option<String> = row.get(4)?;
+            let is_materialized: i64 = row.get(5)?;
             Ok(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
+                is_materialized: is_materialized == 1,
             })
         });
 
@@ -661,19 +847,21 @@ impl Storage {
     /// Get a specific snapshot by ID
     pub fn get_snapshot(&self, collection: &str, snapshot_id: &str) -> Result<Snapshot> {
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata
+            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
              FROM _snapshots
              WHERE collection = ?1 AND snapshot_id = ?2",
         )?;
 
         let result = stmt.query_row(params![collection, snapshot_id], |row| {
             let metadata_str: Option<String> = row.get(4)?;
+            let is_materialized: i64 = row.get(5)?;
             Ok(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
+                is_materialized: is_materialized == 1,
             })
         });
 
@@ -696,7 +884,7 @@ impl Storage {
         let branch_filter = branch.unwrap_or("main");
 
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata
+            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
              FROM _snapshots
              WHERE collection = ?1 AND branch = ?2
              ORDER BY created_at DESC
@@ -713,12 +901,14 @@ impl Storage {
 
         while let Some(row) = rows.next()? {
             let metadata_str: Option<String> = row.get(4)?;
+            let is_materialized: i64 = row.get(5)?;
             snapshots.push(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
+                is_materialized: is_materialized == 1,
             });
         }
 
@@ -741,6 +931,7 @@ impl Storage {
         snapshot_id: &str,
     ) -> Result<Option<Value>> {
         // Walk up the snapshot chain until we find the document state
+        // OPTIMIZATION: Stop at materialization points since they have complete state
         let mut current_snapshot = snapshot_id.to_string();
 
         loop {
@@ -765,19 +956,29 @@ impl Storage {
                 }
             }
 
-            // Get parent snapshot
-            let parent: Option<String> = self
+            // Check if this is a materialization point - if so, and we didn't find the document,
+            // then it doesn't exist at this snapshot (materialization points have complete state)
+            let snapshot_info: Option<(Option<String>, i64)> = self
                 .conn()
                 .query_row(
-                    "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                    "SELECT parent_id, is_materialized FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
                     params![collection, current_snapshot],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
-                .ok()
-                .flatten();
+                .ok();
 
-            match parent {
-                Some(p) => current_snapshot = p,
+            match snapshot_info {
+                Some((parent, is_materialized)) => {
+                    // If this is a materialization point and we didn't find the doc, it doesn't exist
+                    if is_materialized == 1 {
+                        return Ok(None);
+                    }
+                    // Otherwise, continue to parent
+                    match parent {
+                        Some(p) => current_snapshot = p,
+                        None => break,
+                    }
+                }
                 None => break,
             }
         }
@@ -1194,7 +1395,7 @@ impl Storage {
     /// Returns the most recent snapshot created before or at the given timestamp.
     pub fn get_snapshot_at_time(&self, collection: &str, timestamp: i64) -> Result<Snapshot> {
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata
+            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
              FROM _snapshots
              WHERE collection = ?1 AND created_at <= ?2
              ORDER BY created_at DESC
@@ -1203,12 +1404,14 @@ impl Storage {
 
         let result = stmt.query_row(params![collection, timestamp], |row| {
             let metadata_str: Option<String> = row.get(4)?;
+            let is_materialized: i64 = row.get(5)?;
             Ok(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
+                is_materialized: is_materialized == 1,
             })
         });
 
@@ -1278,6 +1481,7 @@ impl Storage {
         let mut deleted_ids = HashSet::new();
 
         // Walk up the snapshot chain
+        // OPTIMIZATION: Stop at materialization points since they have complete state
         let mut current_snapshot = Some(snapshot_id.to_string());
 
         while let Some(ref snapshot) = current_snapshot {
@@ -1302,16 +1506,26 @@ impl Storage {
                 }
             }
 
-            // Get parent snapshot
-            current_snapshot = self
+            // Check if this is a materialization point - if so, we're done
+            let snapshot_info: Option<(Option<String>, i64)> = self
                 .conn()
                 .query_row(
-                    "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                    "SELECT parent_id, is_materialized FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
                     params![collection, snapshot],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
-                .ok()
-                .flatten();
+                .ok();
+
+            match snapshot_info {
+                Some((parent, is_materialized)) => {
+                    // If this is a materialization point, we have all the docs
+                    if is_materialized == 1 {
+                        break;
+                    }
+                    current_snapshot = parent;
+                }
+                None => break,
+            }
         }
 
         Ok(doc_ids)
@@ -1322,6 +1536,7 @@ impl Storage {
         let mut edges_map: HashMap<(String, String, String), bool> = HashMap::new(); // true = active
 
         // Walk up the snapshot chain
+        // OPTIMIZATION: Stop at materialization points since they have complete state
         let mut current_snapshot = Some(snapshot_id.to_string());
 
         while let Some(ref snapshot) = current_snapshot {
@@ -1346,16 +1561,26 @@ impl Storage {
                 }
             }
 
-            // Get parent snapshot
-            current_snapshot = self
+            // Check if this is a materialization point - if so, we're done
+            let snapshot_info: Option<(Option<String>, i64)> = self
                 .conn()
                 .query_row(
-                    "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                    "SELECT parent_id, is_materialized FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
                     params![collection, snapshot],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
-                .ok()
-                .flatten();
+                .ok();
+
+            match snapshot_info {
+                Some((parent, is_materialized)) => {
+                    // If this is a materialization point, we have all the edges
+                    if is_materialized == 1 {
+                        break;
+                    }
+                    current_snapshot = parent;
+                }
+                None => break,
+            }
         }
 
         // Convert to Edge objects
@@ -1726,7 +1951,7 @@ impl Storage {
             let to_snapshot = self.get_snapshot(collection, to)?;
 
             let mut stmt = self.conn().prepare(
-                "SELECT snapshot_id, parent_id, branch, created_at, metadata
+                "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
                  FROM _snapshots
                  WHERE collection = ?1 AND created_at >= ?2 AND created_at <= ?3
                  ORDER BY created_at ASC",
@@ -1741,12 +1966,14 @@ impl Storage {
 
             while let Some(row) = rows.next()? {
                 let metadata_str: Option<String> = row.get(4)?;
+                let is_materialized: i64 = row.get(5)?;
                 snapshots.push(Snapshot {
                     id: row.get(0)?,
                     parent_id: row.get(1)?,
                     branch: row.get(2)?,
                     created_at: row.get(3)?,
                     metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
+                    is_materialized: is_materialized == 1,
                 });
             }
 

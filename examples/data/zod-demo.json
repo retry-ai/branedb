@@ -1,0 +1,308 @@
+{
+  "repository": {
+    "id": "repo:zod",
+    "name": "zod",
+    "full_name": "colinhacks/zod",
+    "description": "TypeScript-first schema validation with static type inference",
+    "language": "TypeScript",
+    "stars": 34500,
+    "forks": 1200,
+    "watchers": 34500,
+    "open_issues": 450,
+    "created_at": 1585699200000,
+    "updated_at": 1703721600000,
+    "default_branch": "main",
+    "topics": ["typescript", "validation", "schema", "parser", "type-safe"],
+    "license": "MIT",
+    "homepage": "https://zod.dev"
+  },
+  "contributors": [
+    { "login": "colinhacks", "contributions": 1250, "avatar_url": "https://github.com/colinhacks.png" },
+    { "login": "samchungy", "contributions": 180, "avatar_url": "https://github.com/samchungy.png" },
+    { "login": "scotttrinh", "contributions": 95, "avatar_url": "https://github.com/scotttrinh.png" },
+    { "login": "JacobWeisenburger", "contributions": 72, "avatar_url": "https://github.com/JacobWeisenburger.png" },
+    { "login": "santoshyadavdev", "contributions": 45, "avatar_url": "https://github.com/santoshyadavdev.png" },
+    { "login": "carlcalderon", "contributions": 38, "avatar_url": "https://github.com/carlcalderon.png" },
+    { "login": "ecyrbe", "contributions": 35, "avatar_url": "https://github.com/ecyrbe.png" },
+    { "login": "Mitsunee", "contributions": 28, "avatar_url": "https://github.com/Mitsunee.png" },
+    { "login": "trpc", "contributions": 22, "avatar_url": "https://github.com/trpc.png" },
+    { "login": "gcanti", "contributions": 18, "avatar_url": "https://github.com/gcanti.png" }
+  ],
+  "releases": [
+    { "tag_name": "v3.24.2", "name": "v3.24.2", "created_at": 1735171200000, "body": "Bug fixes and performance improvements", "author": "colinhacks" },
+    { "tag_name": "v3.24.1", "name": "v3.24.1", "created_at": 1734566400000, "body": "Fix type inference for optional schemas", "author": "colinhacks" },
+    { "tag_name": "v3.24.0", "name": "v3.24.0", "created_at": 1733961600000, "body": "Add new coerce utilities and improve error messages", "author": "colinhacks" },
+    { "tag_name": "v3.23.8", "name": "v3.23.8", "created_at": 1732147200000, "body": "Performance optimizations for large schemas", "author": "colinhacks" },
+    { "tag_name": "v3.23.7", "name": "v3.23.7", "created_at": 1730937600000, "body": "Fix discriminated union edge cases", "author": "colinhacks" },
+    { "tag_name": "v3.23.6", "name": "v3.23.6", "created_at": 1729728000000, "body": "Improve error path reporting", "author": "samchungy" },
+    { "tag_name": "v3.23.5", "name": "v3.23.5", "created_at": 1728518400000, "body": "Add new refinement helpers", "author": "colinhacks" },
+    { "tag_name": "v3.23.4", "name": "v3.23.4", "created_at": 1727308800000, "body": "Fix catch default value handling", "author": "scotttrinh" },
+    { "tag_name": "v3.23.3", "name": "v3.23.3", "created_at": 1726099200000, "body": "TypeScript 5.6 compatibility", "author": "colinhacks" },
+    { "tag_name": "v3.23.2", "name": "v3.23.2", "created_at": 1724889600000, "body": "Documentation improvements", "author": "colinhacks" }
+  ],
+  "files": [
+    {
+      "path": "src/index.ts",
+      "size": 2500,
+      "lines": 85,
+      "code_lines": 72,
+      "functions": 3,
+      "classes": 0,
+      "types": 5,
+      "exports": ["z", "ZodError", "ZodType", "ZodSchema", "NEVER"],
+      "imports": ["./types", "./ZodError", "./helpers/parseUtil"]
+    },
+    {
+      "path": "src/types.ts",
+      "size": 89500,
+      "lines": 3200,
+      "code_lines": 2800,
+      "functions": 180,
+      "classes": 45,
+      "types": 120,
+      "exports": ["ZodString", "ZodNumber", "ZodBoolean", "ZodDate", "ZodBigInt", "ZodSymbol", "ZodUndefined", "ZodNull", "ZodAny", "ZodUnknown", "ZodNever", "ZodVoid", "ZodArray", "ZodObject", "ZodUnion", "ZodDiscriminatedUnion", "ZodIntersection", "ZodTuple", "ZodRecord", "ZodMap", "ZodSet", "ZodFunction", "ZodLazy", "ZodLiteral", "ZodEnum", "ZodNativeEnum", "ZodPromise", "ZodEffects", "ZodOptional", "ZodNullable", "ZodDefault", "ZodCatch", "ZodNaN", "ZodBranded", "ZodPipeline", "ZodReadonly"],
+      "imports": ["./ZodError", "./helpers/parseUtil", "./helpers/util", "./helpers/errorUtil"]
+    },
+    {
+      "path": "src/ZodError.ts",
+      "size": 12500,
+      "lines": 420,
+      "code_lines": 350,
+      "functions": 25,
+      "classes": 1,
+      "types": 18,
+      "exports": ["ZodError", "ZodIssue", "ZodIssueCode", "ZodCustomIssue", "ZodInvalidTypeIssue", "ZodInvalidLiteralIssue", "ZodUnrecognizedKeysIssue", "ZodInvalidUnionIssue", "ZodInvalidEnumValueIssue", "ZodInvalidArgumentsIssue", "ZodInvalidReturnTypeIssue", "ZodInvalidDateIssue", "ZodInvalidStringIssue", "ZodTooSmallIssue", "ZodTooBigIssue", "ZodNotMultipleOfIssue"],
+      "imports": ["./helpers/util"]
+    },
+    {
+      "path": "src/helpers/parseUtil.ts",
+      "size": 8500,
+      "lines": 280,
+      "code_lines": 245,
+      "functions": 18,
+      "classes": 0,
+      "types": 12,
+      "exports": ["ParseInput", "ParsePath", "ParseContext", "ParseResult", "INVALID", "DIRTY", "OK", "isAborted", "isDirty", "isValid", "addIssueToContext", "makeIssue"],
+      "imports": ["./util", "../ZodError"]
+    },
+    {
+      "path": "src/helpers/util.ts",
+      "size": 4200,
+      "lines": 145,
+      "code_lines": 125,
+      "functions": 12,
+      "classes": 0,
+      "types": 8,
+      "exports": ["Primitive", "Scalars", "objectUtil", "util", "ZodParsedType", "getParsedType"],
+      "imports": []
+    },
+    {
+      "path": "src/helpers/errorUtil.ts",
+      "size": 2800,
+      "lines": 95,
+      "code_lines": 82,
+      "functions": 6,
+      "classes": 0,
+      "types": 4,
+      "exports": ["errorUtil", "errToObj", "joinValues"],
+      "imports": []
+    },
+    {
+      "path": "src/helpers/partialUtil.ts",
+      "size": 3200,
+      "lines": 110,
+      "code_lines": 95,
+      "functions": 5,
+      "classes": 0,
+      "types": 6,
+      "exports": ["DeepPartial", "Partial", "partialUtil"],
+      "imports": ["./util", "../types"]
+    },
+    {
+      "path": "src/helpers/typeAliases.ts",
+      "size": 1800,
+      "lines": 62,
+      "code_lines": 55,
+      "functions": 0,
+      "classes": 0,
+      "types": 15,
+      "exports": ["TypeOf", "input", "output", "infer", "SafeParseReturnType"],
+      "imports": ["../types"]
+    },
+    {
+      "path": "src/locales/en.ts",
+      "size": 5200,
+      "lines": 175,
+      "code_lines": 160,
+      "functions": 2,
+      "classes": 0,
+      "types": 3,
+      "exports": ["en", "defaultErrorMap"],
+      "imports": ["../ZodError"]
+    },
+    {
+      "path": "src/__tests__/string.test.ts",
+      "size": 15800,
+      "lines": 520,
+      "code_lines": 480,
+      "functions": 45,
+      "classes": 0,
+      "types": 0,
+      "exports": [],
+      "imports": ["../index", "../types"]
+    },
+    {
+      "path": "src/__tests__/object.test.ts",
+      "size": 22400,
+      "lines": 750,
+      "code_lines": 700,
+      "functions": 62,
+      "classes": 0,
+      "types": 0,
+      "exports": [],
+      "imports": ["../index", "../types", "../ZodError"]
+    },
+    {
+      "path": "src/__tests__/array.test.ts",
+      "size": 12500,
+      "lines": 410,
+      "code_lines": 380,
+      "functions": 35,
+      "classes": 0,
+      "types": 0,
+      "exports": [],
+      "imports": ["../index"]
+    },
+    {
+      "path": "src/__tests__/primitive.test.ts",
+      "size": 18200,
+      "lines": 610,
+      "code_lines": 560,
+      "functions": 52,
+      "classes": 0,
+      "types": 0,
+      "exports": [],
+      "imports": ["../index", "../types"]
+    },
+    {
+      "path": "src/__tests__/error.test.ts",
+      "size": 14800,
+      "lines": 495,
+      "code_lines": 455,
+      "functions": 42,
+      "classes": 0,
+      "types": 0,
+      "exports": [],
+      "imports": ["../index", "../ZodError"]
+    },
+    {
+      "path": "src/__tests__/transform.test.ts",
+      "size": 11200,
+      "lines": 375,
+      "code_lines": 345,
+      "functions": 28,
+      "classes": 0,
+      "types": 0,
+      "exports": [],
+      "imports": ["../index", "../types"]
+    },
+    {
+      "path": "src/coerce.ts",
+      "size": 3500,
+      "lines": 120,
+      "code_lines": 105,
+      "functions": 8,
+      "classes": 0,
+      "types": 4,
+      "exports": ["coerce", "coerceString", "coerceNumber", "coerceBoolean", "coerceDate", "coerceBigInt"],
+      "imports": ["./types"]
+    },
+    {
+      "path": "src/external.ts",
+      "size": 1200,
+      "lines": 42,
+      "code_lines": 38,
+      "functions": 0,
+      "classes": 0,
+      "types": 2,
+      "exports": [],
+      "imports": ["./index"]
+    },
+    {
+      "path": "deno/lib/index.ts",
+      "size": 2500,
+      "lines": 85,
+      "code_lines": 72,
+      "functions": 3,
+      "classes": 0,
+      "types": 5,
+      "exports": ["z", "ZodError", "ZodType"],
+      "imports": ["./types.ts", "./ZodError.ts"]
+    },
+    {
+      "path": "deno/lib/types.ts",
+      "size": 85000,
+      "lines": 3050,
+      "code_lines": 2650,
+      "functions": 175,
+      "classes": 44,
+      "types": 115,
+      "exports": ["ZodString", "ZodNumber", "ZodBoolean", "ZodObject", "ZodArray"],
+      "imports": ["./ZodError.ts", "./helpers/parseUtil.ts"]
+    },
+    {
+      "path": "playground/index.ts",
+      "size": 4200,
+      "lines": 140,
+      "code_lines": 120,
+      "functions": 8,
+      "classes": 0,
+      "types": 0,
+      "exports": [],
+      "imports": ["../src/index"]
+    }
+  ],
+  "commits": [
+    { "sha": "abc1234", "message": "fix: improve error message formatting for nested objects", "author": "colinhacks", "date": 1735171200000 },
+    { "sha": "bcd2345", "message": "feat: add new coercion utilities for common types", "author": "samchungy", "date": 1735084800000 },
+    { "sha": "cde3456", "message": "docs: update README with new API examples", "author": "colinhacks", "date": 1734998400000 },
+    { "sha": "def4567", "message": "test: add comprehensive tests for discriminated unions", "author": "scotttrinh", "date": 1734912000000 },
+    { "sha": "efg5678", "message": "perf: optimize schema parsing for large objects", "author": "colinhacks", "date": 1734825600000 },
+    { "sha": "fgh6789", "message": "fix: handle edge case in optional chaining", "author": "JacobWeisenburger", "date": 1734739200000 },
+    { "sha": "ghi7890", "message": "refactor: simplify internal type inference", "author": "colinhacks", "date": 1734652800000 },
+    { "sha": "hij8901", "message": "feat: add branded types support", "author": "ecyrbe", "date": 1734566400000 },
+    { "sha": "ijk9012", "message": "fix: correct TypeScript 5.6 compatibility issues", "author": "colinhacks", "date": 1734480000000 },
+    { "sha": "jkl0123", "message": "chore: update dependencies to latest versions", "author": "santoshyadavdev", "date": 1734393600000 },
+    { "sha": "klm1234", "message": "feat: implement readonly schema wrapper", "author": "colinhacks", "date": 1734307200000 },
+    { "sha": "lmn2345", "message": "fix: resolve issue with catch default values", "author": "scotttrinh", "date": 1734220800000 },
+    { "sha": "mno3456", "message": "docs: add migration guide for v3.x", "author": "Mitsunee", "date": 1734134400000 },
+    { "sha": "nop4567", "message": "test: improve coverage for error handling", "author": "colinhacks", "date": 1734048000000 },
+    { "sha": "opq5678", "message": "feat: add pipeline schema for transformations", "author": "colinhacks", "date": 1733961600000 }
+  ],
+  "issues": [
+    { "number": 2850, "title": "Feature request: Add support for readonly arrays in schema definition", "state": "open", "labels": ["enhancement", "type:feature"], "author": "user123", "comments": 12 },
+    { "number": 2842, "title": "Bug: Discriminated union fails with optional discriminator", "state": "closed", "labels": ["bug", "fixed"], "author": "user456", "comments": 8 },
+    { "number": 2835, "title": "Question: How to properly type recursive schemas?", "state": "closed", "labels": ["question", "documentation"], "author": "newbie99", "comments": 5 },
+    { "number": 2828, "title": "Performance issue with deeply nested object validation", "state": "open", "labels": ["performance", "investigating"], "author": "perf_user", "comments": 15 },
+    { "number": 2820, "title": "TypeScript error with inference on complex union types", "state": "open", "labels": ["bug", "typescript"], "author": "ts_expert", "comments": 22 },
+    { "number": 2815, "title": "Add ability to customize error messages per field", "state": "closed", "labels": ["enhancement", "done"], "author": "dev_user", "comments": 7 },
+    { "number": 2808, "title": "Coerce utilities don't work with null values", "state": "closed", "labels": ["bug", "fixed"], "author": "null_handler", "comments": 4 },
+    { "number": 2800, "title": "RFC: Simplified API for common validation patterns", "state": "open", "labels": ["rfc", "discussion"], "author": "colinhacks", "comments": 45 },
+    { "number": 2792, "title": "Integration guide with React Hook Form", "state": "closed", "labels": ["documentation", "ecosystem"], "author": "react_dev", "comments": 9 },
+    { "number": 2785, "title": "Support for async refinements in pipeline", "state": "open", "labels": ["enhancement"], "author": "async_lover", "comments": 11 }
+  ],
+  "dependencies": {
+    "runtime": {},
+    "development": {
+      "@rollup/plugin-typescript": "^11.1.0",
+      "@types/node": "^20.0.0",
+      "prettier": "^3.0.0",
+      "rollup": "^4.0.0",
+      "typescript": "^5.6.0",
+      "vitest": "^1.0.0"
+    },
+    "peer": {
+      "typescript": ">=4.5.0"
+    }
+  }
+}

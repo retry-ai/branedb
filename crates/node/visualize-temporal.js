@@ -330,7 +330,7 @@ const html = `<!DOCTYPE html>
     /* Individual brane panel - positioned via JS */
     .brane-panel {
       position: absolute;
-      width: 500px;
+      width: 700px;
       height: 85vh;
       border: 1px solid #30363d;
       border-radius: 12px;
@@ -346,7 +346,7 @@ const html = `<!DOCTYPE html>
 
     /* Active brane - center, no tilt, prominent */
     .brane-panel.active {
-      width: 550px;
+      width: 750px;
       border-color: #f0883e;
       box-shadow:
         0 15px 50px rgba(0, 0, 0, 0.5),
@@ -891,20 +891,36 @@ const html = `<!DOCTYPE html>
       panels.forEach((panel, idx) => {
         const offset = idx - activeIndex;
         const absOffset = Math.abs(offset);
+        const isActive = idx === activeIndex;
 
         // Calculate transform values
-        const translateX = offset * 320; // Horizontal spacing
-        const translateZ = -absOffset * 150; // Depth
-        const rotateY = offset * 35; // Tilt angle (positive = rotated right, negative = rotated left)
-        const scale = 1 - absOffset * 0.08; // Scale down distant branes
-        const opacity = Math.max(0.3, 1 - absOffset * 0.25);
+        // Active: centered, no tilt
+        // Background: all at same angle facing left, spread out horizontally
+        const baseAngle = -45; // All background branes tilt left at this angle
+        const spacing = 400; // Horizontal spacing between branes
+
+        let translateX, translateZ, rotateY, scale, opacity;
+
+        if (isActive) {
+          translateX = 0;
+          translateZ = 0;
+          rotateY = 0;
+          scale = 1;
+          opacity = 1;
+        } else {
+          translateX = offset * spacing;
+          translateZ = -200 - absOffset * 50; // Push back into distance
+          rotateY = baseAngle; // Same angle for all background branes
+          scale = 0.75 - absOffset * 0.05; // Slightly smaller in background
+          opacity = Math.max(0.4, 0.8 - absOffset * 0.15);
+        }
 
         panel.style.transform = \`translateX(\${translateX}px) translateZ(\${translateZ}px) rotateY(\${rotateY}deg) scale(\${scale})\`;
         panel.style.opacity = opacity;
-        panel.style.zIndex = 100 - absOffset;
+        panel.style.zIndex = isActive ? 100 : 50 - absOffset;
 
         // Update active class
-        panel.classList.toggle('active', idx === activeIndex);
+        panel.classList.toggle('active', isActive);
       });
 
       // Update timeline dots

@@ -1556,9 +1556,7 @@ impl Storage {
                 let key = (source, target, edge_type);
 
                 // Only process if we haven't seen this edge yet
-                if !edges_map.contains_key(&key) {
-                    edges_map.insert(key, state == "active");
-                }
+                edges_map.entry(key).or_insert(state == "active");
             }
 
             // Check if this is a materialization point - if so, we're done

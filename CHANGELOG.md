@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1](https://github.com/branedb/branedb/compare/branedb-v0.4.0...branedb-v0.4.1) (2025-12-27)
+
+
+### Bug Fixes
+
+* remove redundant rename step in release workflow ([b57d8b9](https://github.com/branedb/branedb/commit/b57d8b9528348cdd6ce38e037aadf6f26c44fcfc))
+* remove redundant rename step in release workflow ([542d71d](https://github.com/branedb/branedb/commit/542d71d08b855fc9793161bc1415b403284f20dd))
+
 ## [0.4.0](https://github.com/branedb/branedb/compare/branedb-v0.3.0...branedb-v0.4.0) (2025-12-27)
 
 

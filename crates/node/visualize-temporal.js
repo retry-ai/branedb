@@ -323,6 +323,10 @@ const braneData = branes.map((brane, idx) => {
 }).reverse();
 
 // Build per-brane edges - include edges to related collections (like TOL)
+// Also include full TOL hierarchy (parents via child_of)
+const relatedDocsMap = {};
+relatedDocs.forEach(d => { relatedDocsMap[d.id] = d; });
+
 braneData.forEach(brane => {
   // Include both brane docs and related docs for edge resolution
   const allBraneDocIds = new Set(brane.docs.map(d => d.id));
@@ -349,6 +353,30 @@ braneData.forEach(brane => {
       }
     });
   });
+
+  // Traverse up the TOL hierarchy (child_of) to add parent TOLs
+  const processedTols = new Set();
+  const tolsToProcess = [...addedRelatedDocs].filter(id => id.startsWith('tol:'));
+
+  while (tolsToProcess.length > 0) {
+    const tolId = tolsToProcess.pop();
+    if (processedTols.has(tolId)) continue;
+    processedTols.add(tolId);
+
+    const tolDoc = relatedDocsMap[tolId];
+    if (tolDoc && tolDoc.child_of && Array.isArray(tolDoc.child_of)) {
+      tolDoc.child_of.forEach(parentId => {
+        if (relatedDocIds.has(parentId)) {
+          // Add edge from child to parent
+          brane.edges.push({ source: tolId, target: parentId, type: 'child_of' });
+          addedRelatedDocs.add(parentId);
+          if (!processedTols.has(parentId)) {
+            tolsToProcess.push(parentId);
+          }
+        }
+      });
+    }
+  }
 
   // Add the related docs that are referenced by this brane's docs
   addedRelatedDocs.forEach(relatedId => {

@@ -1208,53 +1208,60 @@ const html = `<!DOCTYPE html>
 
       // Create brane panels
       filteredBranes.forEach((brane, idx) => {
-      const panel = document.createElement('div');
-      panel.className = 'brane-panel' + (idx === activeIndex ? ' active' : '');
-      panel.id = 'brane-' + brane.id;
-      panel.dataset.index = idx;
+        const panel = document.createElement('div');
+        panel.className = 'brane-panel' + (idx === activeIndex ? ' active' : '');
+        panel.id = 'brane-' + brane.id;
+        panel.dataset.index = idx;
 
-      const r = brane.report || {};
-      const hasChanges = brane.string && brane.string.changes.length > 0;
+        const r = brane.report || {};
+        const hasChanges = brane.string && brane.string.changes.length > 0;
 
-      let badgesHtml = '';
-      if (hasChanges) {
-        const s = brane.string.summary;
-        if (s.created > 0) badgesHtml += '<span class="change-badge created">+' + s.created + '</span>';
-        if (s.modified > 0) badgesHtml += '<span class="change-badge modified">~' + s.modified + '</span>';
-        if (s.deleted > 0) badgesHtml += '<span class="change-badge deleted">-' + s.deleted + '</span>';
-      }
+        let badgesHtml = '';
+        if (hasChanges) {
+          const s = brane.string.summary;
+          if (s.created > 0) badgesHtml += '<span class="change-badge created">+' + s.created + '</span>';
+          if (s.modified > 0) badgesHtml += '<span class="change-badge modified">~' + s.modified + '</span>';
+          if (s.deleted > 0) badgesHtml += '<span class="change-badge deleted">-' + s.deleted + '</span>';
+        }
 
-      panel.innerHTML = \`
-        <div class="brane-header">
-          <div class="version">\${r.version || 'Brane ' + (idx + 1)}</div>
-          <div class="description">\${r.description || brane.name || ''}</div>
-          <div class="meta">
-            <span class="commit">\${r.commit || brane.id.slice(0, 8)}</span>
-            <span>\${r.author || ''}</span>
-            <span>\${r.date || ''}</span>
+        panel.innerHTML = \`
+          <div class="brane-header">
+            <div class="version">\${r.version || 'Brane ' + (idx + 1)}</div>
+            <div class="description">\${r.description || brane.name || ''}</div>
+            <div class="meta">
+              <span class="commit">\${r.commit || brane.id.slice(0, 8)}</span>
+              <span>\${r.author || ''}</span>
+              <span>\${r.date || ''}</span>
+            </div>
+            \${badgesHtml ? '<div class="change-badges">' + badgesHtml + '</div>' : ''}
           </div>
-          \${badgesHtml ? '<div class="change-badges">' + badgesHtml + '</div>' : ''}
-        </div>
-        <div class="brane-graph" id="graph-\${brane.id}">
-          <svg></svg>
-        </div>
-      \`;
+          <div class="brane-graph" id="graph-\${brane.id}">
+            <svg></svg>
+          </div>
+        \`;
 
-      // Click to select this brane
-      panel.addEventListener('click', () => selectBraneByIndex(idx));
+        // Click to select this brane
+        panel.addEventListener('click', () => selectBraneByIndex(idx));
 
-      carouselTrack.appendChild(panel);
+        carouselTrack.appendChild(panel);
 
-      // Create timeline dot
-      const dot = document.createElement('div');
-      dot.className = 'timeline-dot' + (idx === activeIndex ? ' active' : '');
-      dot.title = r.version || 'Brane ' + (idx + 1);
-      dot.addEventListener('click', () => selectBraneByIndex(idx));
-      timelineIndicator.appendChild(dot);
+        // Create timeline dot
+        const dot = document.createElement('div');
+        dot.className = 'timeline-dot' + (idx === activeIndex ? ' active' : '');
+        dot.title = r.version || 'Brane ' + (idx + 1);
+        dot.addEventListener('click', () => selectBraneByIndex(idx));
+        timelineIndicator.appendChild(dot);
 
-      // Initialize the graph for this brane
-      initBraneGraph(brane, idx);
-    });
+        // Initialize the graph for this brane
+        initBraneGraph(brane, idx);
+      });
+
+      // Initial carousel positioning
+      updateCarouselPositions();
+
+      // Draw strings after a delay to let layouts settle
+      setTimeout(drawStrings, 800);
+    }
 
     // ========== CAROUSEL POSITIONING ==========
     function updateCarouselPositions() {

@@ -83,6 +83,7 @@ impl Storage {
                 branch TEXT NOT NULL DEFAULT 'main',
                 created_at INTEGER NOT NULL,
                 metadata JSON,
+                is_materialized INTEGER NOT NULL DEFAULT 0,  -- 1 = full snapshot, 0 = delta only
                 PRIMARY KEY (collection, snapshot_id)
             );
 
@@ -91,6 +92,9 @@ impl Storage {
 
             CREATE INDEX IF NOT EXISTS _snapshots_branch
                 ON _snapshots(collection, branch, created_at);
+
+            CREATE INDEX IF NOT EXISTS _snapshots_materialized
+                ON _snapshots(collection, is_materialized, created_at);
 
             -- Document state per snapshot (copy-on-write)
             -- Only stores documents that changed from parent snapshot

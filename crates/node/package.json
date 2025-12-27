@@ -20,7 +20,8 @@
     "build": "napi build --platform --release",
     "build:debug": "napi build --platform",
     "test": "node test/run-all.js",
-    "visualize": "node visualize.js"
+    "visualize": "node visualize.js",
+    "visualize:temporal": "node visualize-temporal.js"
   },
   "devDependencies": {
     "@napi-rs/cli": "^2.18.0"

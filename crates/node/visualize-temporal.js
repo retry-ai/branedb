@@ -541,6 +541,12 @@ const html = `<!DOCTYPE html>
       height: 100%;
       pointer-events: none;
       z-index: 10;
+      opacity: 1;
+      transition: opacity 0.25s ease-out;
+    }
+
+    #strings-overlay.fading {
+      opacity: 0;
     }
 
     .string-line {
@@ -978,15 +984,31 @@ const html = `<!DOCTYPE html>
       // Update side panel
       updateStringsPanel(branes[activeIndex]);
 
-      // Redraw strings after transition completes (strings now only show for adjacent branes)
-      setTimeout(drawStrings, 550);
     }
 
     function selectBraneByIndex(idx) {
       if (idx < 0 || idx >= branes.length) return;
-      activeIndex = idx;
-      activeBraneId = branes[idx].id;
-      updateCarouselPositions();
+
+      // Fade out strings before transition
+      const overlay = document.getElementById('strings-overlay');
+      if (overlay && showStrings) {
+        overlay.classList.add('fading');
+      }
+
+      // Wait for fade out, then update carousel
+      setTimeout(() => {
+        activeIndex = idx;
+        activeBraneId = branes[idx].id;
+        updateCarouselPositions();
+
+        // Wait for carousel transition, then redraw and fade in strings
+        setTimeout(() => {
+          drawStrings();
+          if (overlay) {
+            overlay.classList.remove('fading');
+          }
+        }, 500);
+      }, showStrings ? 250 : 0);
     }
 
     function navigateBrane(direction) {
@@ -1276,6 +1298,14 @@ const html = `<!DOCTYPE html>
         const currPanel = document.getElementById('brane-' + currBrane.id);
         if (!prevPanel || !currPanel) return;
 
+        // Get panel boundaries for clipping
+        const prevPanelRect = prevPanel.getBoundingClientRect();
+        const currPanelRect = currPanel.getBoundingClientRect();
+        const prevLeft = prevPanelRect.left - containerRect.left + container.scrollLeft;
+        const prevRight = prevPanelRect.right - containerRect.left + container.scrollLeft;
+        const currLeft = currPanelRect.left - containerRect.left + container.scrollLeft;
+        const currRight = currPanelRect.right - containerRect.left + container.scrollLeft;
+
         // Draw string for each changed node
         currBrane.string.changes.forEach(change => {
           const docId = change.doc_id;
@@ -1303,17 +1333,24 @@ const html = `<!DOCTYPE html>
           // Handle created/deleted nodes (only exist in one brane)
           if (change.operation === 'created' && !prevEl && currEl) {
             // Only in current brane - draw from left edge
-            const currPanelRect = currPanel.getBoundingClientRect();
-            x1 = currPanelRect.left - containerRect.left + container.scrollLeft;
+            x1 = currLeft;
             y1 = y2;
           } else if (change.operation === 'deleted' && prevEl && !currEl) {
             // Only in previous brane - draw to right edge
-            const prevPanelRect = prevPanel.getBoundingClientRect();
-            x2 = prevPanelRect.right - containerRect.left + container.scrollLeft;
+            x2 = prevRight;
             y2 = y1;
           }
 
           if (x1 === undefined || x2 === undefined) return;
+
+          // Clip strings to brane panel boundaries
+          // For left side: clip x1 to prev panel bounds
+          // For right side: clip x2 to curr panel bounds
+          if (side === 'left') {
+            x1 = Math.max(prevLeft, Math.min(prevRight, x1));
+          } else {
+            x2 = Math.max(currLeft, Math.min(currRight, x2));
+          }
 
           // Draw curved arc (bowing downward like a hanging cable)
           const midX = (x1 + x2) / 2;

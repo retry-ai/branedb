@@ -1,6 +1,6 @@
 use branedb_core::{
     Brane as BraneCore, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
-    ExpandOptions, SearchOptions,
+    ExpandOptions, ExpandWithHistoryOptions, SearchOptions,
 };
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -688,5 +688,220 @@ impl Brane {
             )),
             None => Ok(None),
         }
+    }
+
+    /// List all reports for a snapshot
+    #[napi]
+    pub fn list_snapshot_reports(
+        &self,
+        collection: String,
+        snapshot_id: String,
+    ) -> Result<serde_json::Value> {
+        let reports = self
+            .inner
+            .list_snapshot_reports(&collection, &snapshot_id)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&reports).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// List all reports for a delta
+    #[napi]
+    pub fn list_delta_reports(
+        &self,
+        collection: String,
+        from_snapshot: String,
+        to_snapshot: String,
+    ) -> Result<serde_json::Value> {
+        let reports = self
+            .inner
+            .list_delta_reports(&collection, &from_snapshot, &to_snapshot)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&reports).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get the snapshot that was active at a specific timestamp.
+    /// Returns the most recent snapshot created before or at the given timestamp.
+    #[napi]
+    pub fn get_snapshot_at_time(
+        &self,
+        collection: String,
+        timestamp: i64,
+    ) -> Result<serde_json::Value> {
+        let snapshot = self
+            .inner
+            .get_snapshot_at_time(&collection, timestamp)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&snapshot).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Search documents at a specific snapshot point in time.
+    /// This searches the current FTS index but filters results to only include
+    /// documents that existed at the specified snapshot.
+    #[napi]
+    pub fn search_at(
+        &self,
+        collection: String,
+        query: String,
+        snapshot_id: String,
+        options: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let opts = if let Some(v) = options {
+            SearchOptions {
+                query_by: v
+                    .get("query_by")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                filter_by: v
+                    .get("filter_by")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
+                sort_by: v.get("sort_by").and_then(|v| v.as_str()).map(String::from),
+                limit: v.get("limit").and_then(|v| v.as_u64()).map(|n| n as usize),
+                offset: v.get("offset").and_then(|v| v.as_u64()).map(|n| n as usize),
+            }
+        } else {
+            SearchOptions::default()
+        };
+
+        let results = self
+            .inner
+            .search_at(&collection, &query, &snapshot_id, opts)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&results).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Expand graph from seed nodes at a specific snapshot point in time.
+    /// This performs BFS traversal using the graph state as it was at the snapshot.
+    #[napi]
+    pub fn expand_at(
+        &self,
+        collection: String,
+        seed_ids: Vec<String>,
+        snapshot_id: String,
+        options: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let opts = if let Some(v) = options {
+            ExpandOptions {
+                depth: v.get("depth").and_then(|v| v.as_u64()).unwrap_or(1) as usize,
+                edge_types: v.get("edge_types").and_then(|v| v.as_array()).map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                }),
+                max_nodes: v
+                    .get("max_nodes")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize),
+            }
+        } else {
+            ExpandOptions {
+                depth: 1,
+                ..Default::default()
+            }
+        };
+
+        let subgraph = self
+            .inner
+            .expand_at(&collection, &seed_ids, &snapshot_id, opts)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&subgraph).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get all ghost (deleted) nodes in a collection.
+    /// Ghost nodes are entities that were deleted but remain queryable for context.
+    #[napi]
+    pub fn get_ghost_nodes(&self, collection: String) -> Result<serde_json::Value> {
+        let ghosts = self
+            .inner
+            .get_ghost_nodes(&collection)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&ghosts).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get ghost nodes that are related to the given seed nodes.
+    /// Returns deleted entities that had edges to/from the seed nodes.
+    #[napi]
+    pub fn get_related_ghosts(
+        &self,
+        collection: String,
+        seed_ids: Vec<String>,
+    ) -> Result<serde_json::Value> {
+        let ghosts = self
+            .inner
+            .get_related_ghosts(&collection, &seed_ids)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&ghosts).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Expand graph from seed nodes with full temporal history.
+    ///
+    /// This returns not just the current graph state, but also:
+    /// - The evolution of nodes across snapshots
+    /// - Deltas showing what changed between snapshots
+    /// - Ghost nodes that were deleted but are relevant to the query
+    ///
+    /// Options:
+    /// - depth: Traversal depth (default: 1)
+    /// - edge_types: Filter by edge types
+    /// - max_nodes: Maximum number of nodes to return
+    /// - snapshot_range: [from_snapshot_id, to_snapshot_id] or null for all
+    /// - include_ghosts: Whether to include deleted nodes (default: false)
+    /// - include_deltas: Whether to include delta details (default: false)
+    #[napi]
+    pub fn expand_with_history(
+        &self,
+        collection: String,
+        seed_ids: Vec<String>,
+        options: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let opts = if let Some(v) = options {
+            ExpandWithHistoryOptions {
+                depth: v.get("depth").and_then(|v| v.as_u64()).unwrap_or(1) as usize,
+                edge_types: v.get("edge_types").and_then(|v| v.as_array()).map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                }),
+                max_nodes: v
+                    .get("max_nodes")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize),
+                snapshot_range: v.get("snapshot_range").and_then(|v| {
+                    v.as_array().and_then(|arr| {
+                        if arr.len() == 2 {
+                            let from = arr[0].as_str()?.to_string();
+                            let to = arr[1].as_str()?.to_string();
+                            Some((from, to))
+                        } else {
+                            None
+                        }
+                    })
+                }),
+                include_ghosts: v
+                    .get("include_ghosts")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                include_deltas: v
+                    .get("include_deltas")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            }
+        } else {
+            ExpandWithHistoryOptions {
+                depth: 1,
+                ..Default::default()
+            }
+        };
+
+        let result = self
+            .inner
+            .expand_with_history(&collection, &seed_ids, &opts)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&result).map_err(|e| Error::from_reason(e.to_string()))
     }
 }

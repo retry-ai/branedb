@@ -2,13 +2,21 @@
 //!
 //! Snapshots represent the knowledge graph at points in time.
 //! Deltas capture the semantic diffs between snapshots.
+//!
+//! Key concepts:
+//! - **Snapshot (Brane)**: A point-in-time state of the knowledge graph
+//! - **Delta (String)**: The diff between two snapshots
+//! - **Ghost nodes**: Soft-deleted entities that remain queryable for context
+//! - **Timeline**: The evolution history of a single entity
 
+use crate::graph::{Edge, GraphNode, Subgraph};
+use crate::search::{SearchHit, SearchOptions, SearchResult};
 use crate::storage::Storage;
 use crate::{Error, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// A Snapshot represents the knowledge graph at a point in time
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +100,63 @@ pub struct Report {
     pub report_type: String,
     pub content: Value,
     pub created_at: i64,
+}
+
+/// A ghost node represents a deleted entity that remains queryable for context
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GhostNode {
+    pub doc_id: String,
+    pub deleted_at_snapshot: String,
+    pub deleted_at_timestamp: i64,
+    pub last_data: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node_type: Option<String>,
+}
+
+/// State of a node at a specific snapshot
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnapshotNodeState {
+    pub snapshot_id: String,
+    pub timestamp: i64,
+    pub node_states: HashMap<String, String>, // doc_id -> "created" | "active" | "modified" | "deleted"
+}
+
+/// A temporal subgraph includes history and ghost nodes
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TemporalSubgraph {
+    /// Current state nodes
+    pub nodes: Vec<GraphNode>,
+    /// Current state edges
+    pub edges: Vec<Edge>,
+    /// Snapshot timeline with node states
+    pub snapshots: Vec<SnapshotNodeState>,
+    /// Changes between snapshots
+    pub deltas: Vec<DeltaSummaryEntry>,
+    /// Deleted entities still relevant to query
+    pub ghosts: Vec<GhostNode>,
+}
+
+/// Summary entry for a delta in temporal subgraph
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeltaSummaryEntry {
+    pub from_snapshot: String,
+    pub to_snapshot: String,
+    pub timestamp: i64,
+    pub changes: Vec<DeltaChange>,
+}
+
+/// Options for temporal graph expansion
+#[derive(Debug, Clone, Default)]
+pub struct ExpandWithHistoryOptions {
+    pub depth: usize,
+    pub edge_types: Option<Vec<String>>,
+    pub max_nodes: Option<usize>,
+    /// Snapshot range: None = all, Some((from, to)) = specific range
+    pub snapshot_range: Option<(String, String)>,
+    /// Include ghost (deleted) nodes
+    pub include_ghosts: bool,
+    /// Include delta details
+    pub include_deltas: bool,
 }
 
 impl Storage {
@@ -1057,5 +1122,772 @@ impl Storage {
             })),
             None => Ok(None),
         }
+    }
+
+    /// List all reports for a snapshot
+    pub fn list_snapshot_reports(
+        &self,
+        collection: &str,
+        snapshot_id: &str,
+    ) -> Result<Vec<Report>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT report_type, content, created_at FROM _snapshot_reports
+             WHERE collection = ?1 AND snapshot_id = ?2
+             ORDER BY created_at DESC",
+        )?;
+
+        let mut reports = Vec::new();
+        let mut rows = stmt.query(params![collection, snapshot_id])?;
+
+        while let Some(row) = rows.next()? {
+            let report_type: String = row.get(0)?;
+            let content_str: String = row.get(1)?;
+            let created_at: i64 = row.get(2)?;
+
+            reports.push(Report {
+                report_type,
+                content: serde_json::from_str(&content_str)?,
+                created_at,
+            });
+        }
+
+        Ok(reports)
+    }
+
+    /// List all reports for a delta
+    pub fn list_delta_reports(
+        &self,
+        collection: &str,
+        from_snapshot: &str,
+        to_snapshot: &str,
+    ) -> Result<Vec<Report>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT report_type, content, created_at FROM _delta_reports
+             WHERE collection = ?1 AND from_snapshot = ?2 AND to_snapshot = ?3
+             ORDER BY created_at DESC",
+        )?;
+
+        let mut reports = Vec::new();
+        let mut rows = stmt.query(params![collection, from_snapshot, to_snapshot])?;
+
+        while let Some(row) = rows.next()? {
+            let report_type: String = row.get(0)?;
+            let content_str: String = row.get(1)?;
+            let created_at: i64 = row.get(2)?;
+
+            reports.push(Report {
+                report_type,
+                content: serde_json::from_str(&content_str)?,
+                created_at,
+            });
+        }
+
+        Ok(reports)
+    }
+
+    // ==========================================
+    // Advanced temporal queries
+    // ==========================================
+
+    /// Get the snapshot that was active at a specific timestamp
+    ///
+    /// Returns the most recent snapshot created before or at the given timestamp.
+    pub fn get_snapshot_at_time(&self, collection: &str, timestamp: i64) -> Result<Snapshot> {
+        let mut stmt = self.conn().prepare(
+            "SELECT snapshot_id, parent_id, branch, created_at, metadata
+             FROM _snapshots
+             WHERE collection = ?1 AND created_at <= ?2
+             ORDER BY created_at DESC
+             LIMIT 1",
+        )?;
+
+        let result = stmt.query_row(params![collection, timestamp], |row| {
+            let metadata_str: Option<String> = row.get(4)?;
+            Ok(Snapshot {
+                id: row.get(0)?,
+                parent_id: row.get(1)?,
+                branch: row.get(2)?,
+                created_at: row.get(3)?,
+                metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
+            })
+        });
+
+        result.map_err(|_| {
+            Error::NotFound(format!(
+                "No snapshot found for collection '{}' at or before timestamp {}",
+                collection, timestamp
+            ))
+        })
+    }
+
+    /// Search documents at a specific snapshot point in time
+    ///
+    /// This searches the current FTS index but filters results to only include
+    /// documents that existed at the specified snapshot.
+    pub fn search_at_snapshot(
+        &self,
+        collection: &str,
+        query: &str,
+        snapshot_id: &str,
+        options: &SearchOptions,
+    ) -> Result<SearchResult> {
+        let start = std::time::Instant::now();
+
+        // First, do a regular search
+        let current_results = self.search(collection, query, options)?;
+
+        // Get the set of documents that existed at the target snapshot
+        let snapshot_docs = self.get_document_ids_at_snapshot(collection, snapshot_id)?;
+
+        // Filter results to only include documents that existed at the snapshot
+        let mut filtered_hits: Vec<SearchHit> = Vec::new();
+
+        for hit in current_results.hits {
+            if snapshot_docs.contains(&hit.id) {
+                // Get the document data as it was at the snapshot
+                if let Some(snapshot_data) =
+                    self.get_document_at_snapshot(collection, &hit.id, snapshot_id)?
+                {
+                    filtered_hits.push(SearchHit {
+                        id: hit.id,
+                        score: hit.score,
+                        document: snapshot_data,
+                        pagerank: hit.pagerank,
+                    });
+                }
+            }
+        }
+
+        let found = filtered_hits.len();
+        let search_time_ms = start.elapsed().as_millis() as u64;
+
+        Ok(SearchResult {
+            found,
+            hits: filtered_hits,
+            search_time_ms,
+        })
+    }
+
+    /// Get all document IDs that existed at a specific snapshot
+    fn get_document_ids_at_snapshot(
+        &self,
+        collection: &str,
+        snapshot_id: &str,
+    ) -> Result<HashSet<String>> {
+        let mut doc_ids = HashSet::new();
+        let mut deleted_ids = HashSet::new();
+
+        // Walk up the snapshot chain
+        let mut current_snapshot = Some(snapshot_id.to_string());
+
+        while let Some(ref snapshot) = current_snapshot {
+            let mut stmt = self.conn().prepare(
+                "SELECT doc_id, state FROM _document_states
+                 WHERE collection = ?1 AND snapshot_id = ?2",
+            )?;
+
+            let mut rows = stmt.query(params![collection, snapshot])?;
+
+            while let Some(row) = rows.next()? {
+                let doc_id: String = row.get(0)?;
+                let state: String = row.get(1)?;
+
+                // Only process if we haven't seen this doc yet
+                if !doc_ids.contains(&doc_id) && !deleted_ids.contains(&doc_id) {
+                    if state == "deleted" {
+                        deleted_ids.insert(doc_id);
+                    } else {
+                        doc_ids.insert(doc_id);
+                    }
+                }
+            }
+
+            // Get parent snapshot
+            current_snapshot = self
+                .conn()
+                .query_row(
+                    "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                    params![collection, snapshot],
+                    |row| row.get(0),
+                )
+                .ok()
+                .flatten();
+        }
+
+        Ok(doc_ids)
+    }
+
+    /// Get edges that existed at a specific snapshot
+    fn get_edges_at_snapshot(&self, collection: &str, snapshot_id: &str) -> Result<Vec<Edge>> {
+        let mut edges_map: HashMap<(String, String, String), bool> = HashMap::new(); // true = active
+
+        // Walk up the snapshot chain
+        let mut current_snapshot = Some(snapshot_id.to_string());
+
+        while let Some(ref snapshot) = current_snapshot {
+            let mut stmt = self.conn().prepare(
+                "SELECT source, target, edge_type, state FROM _edge_states
+                 WHERE collection = ?1 AND snapshot_id = ?2",
+            )?;
+
+            let mut rows = stmt.query(params![collection, snapshot])?;
+
+            while let Some(row) = rows.next()? {
+                let source: String = row.get(0)?;
+                let target: String = row.get(1)?;
+                let edge_type: String = row.get(2)?;
+                let state: String = row.get(3)?;
+
+                let key = (source, target, edge_type);
+
+                // Only process if we haven't seen this edge yet
+                if !edges_map.contains_key(&key) {
+                    edges_map.insert(key, state == "active");
+                }
+            }
+
+            // Get parent snapshot
+            current_snapshot = self
+                .conn()
+                .query_row(
+                    "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                    params![collection, snapshot],
+                    |row| row.get(0),
+                )
+                .ok()
+                .flatten();
+        }
+
+        // Convert to Edge objects
+        let edges: Vec<Edge> = edges_map
+            .into_iter()
+            .filter(|(_, active)| *active)
+            .map(|((source, target, edge_type), _)| Edge {
+                source,
+                target,
+                edge_type,
+            })
+            .collect();
+
+        Ok(edges)
+    }
+
+    /// Expand graph from seed nodes at a specific snapshot point in time
+    ///
+    /// This performs BFS traversal using the graph state as it was at the snapshot.
+    pub fn expand_at_snapshot(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+        snapshot_id: &str,
+        depth: usize,
+        edge_types: Option<&[String]>,
+        max_nodes: Option<usize>,
+    ) -> Result<Subgraph> {
+        let max_nodes = max_nodes.unwrap_or(500);
+
+        // Get all documents and edges at the snapshot
+        let doc_ids = self.get_document_ids_at_snapshot(collection, snapshot_id)?;
+        let all_edges = self.get_edges_at_snapshot(collection, snapshot_id)?;
+
+        // Build adjacency lists
+        let mut outbound: HashMap<String, Vec<Edge>> = HashMap::new();
+        let mut inbound: HashMap<String, Vec<Edge>> = HashMap::new();
+
+        for edge in &all_edges {
+            // Filter by edge types if specified
+            if let Some(types) = edge_types {
+                if !types.contains(&edge.edge_type) {
+                    continue;
+                }
+            }
+
+            outbound
+                .entry(edge.source.clone())
+                .or_default()
+                .push(edge.clone());
+            inbound
+                .entry(edge.target.clone())
+                .or_default()
+                .push(edge.clone());
+        }
+
+        // BFS traversal
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut node_depths: HashMap<String, usize> = HashMap::new();
+        let mut result_edges: Vec<Edge> = Vec::new();
+        let mut queue: VecDeque<(String, usize)> = VecDeque::new();
+
+        // Initialize with seeds that exist at the snapshot
+        for id in seed_ids {
+            if doc_ids.contains(id) && visited.insert(id.clone()) {
+                node_depths.insert(id.clone(), 0);
+                queue.push_back((id.clone(), 0));
+            }
+        }
+
+        while let Some((node_id, current_depth)) = queue.pop_front() {
+            if current_depth >= depth {
+                continue;
+            }
+
+            // Process outbound edges
+            if let Some(edges) = outbound.get(&node_id) {
+                for edge in edges {
+                    if doc_ids.contains(&edge.target) {
+                        let target_visited = visited.contains(&edge.target);
+                        if target_visited {
+                            result_edges.push(edge.clone());
+                        } else if visited.len() < max_nodes {
+                            result_edges.push(edge.clone());
+                            visited.insert(edge.target.clone());
+                            node_depths.insert(edge.target.clone(), current_depth + 1);
+                            queue.push_back((edge.target.clone(), current_depth + 1));
+                        }
+                    }
+                }
+            }
+
+            // Process inbound edges
+            if let Some(edges) = inbound.get(&node_id) {
+                for edge in edges {
+                    if doc_ids.contains(&edge.source) {
+                        let source_visited = visited.contains(&edge.source);
+                        if source_visited {
+                            result_edges.push(edge.clone());
+                        } else if visited.len() < max_nodes {
+                            result_edges.push(edge.clone());
+                            visited.insert(edge.source.clone());
+                            node_depths.insert(edge.source.clone(), current_depth + 1);
+                            queue.push_back((edge.source.clone(), current_depth + 1));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Hydrate nodes with document data at snapshot
+        let mut nodes = Vec::new();
+        for node_id in &visited {
+            let doc_data = self.get_document_at_snapshot(collection, node_id, snapshot_id)?;
+            let node_type = doc_data.as_ref().and_then(|d| {
+                d.get("type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            });
+
+            nodes.push(GraphNode {
+                id: node_id.clone(),
+                node_type,
+                document: doc_data,
+                _depth: node_depths.get(node_id).copied(),
+                _is_hit: Some(seed_ids.contains(node_id)),
+            });
+        }
+
+        Ok(Subgraph {
+            nodes,
+            edges: result_edges,
+        })
+    }
+
+    // ==========================================
+    // Ghost node operations
+    // ==========================================
+
+    /// Get all ghost (deleted) nodes in a collection
+    ///
+    /// Ghost nodes are entities that were deleted but remain queryable for context.
+    pub fn get_ghost_nodes(&self, collection: &str) -> Result<Vec<GhostNode>> {
+        let mut ghosts = Vec::new();
+
+        // Find all documents that are currently deleted (have a 'deleted' state in the latest snapshot)
+        let head = self.get_head_snapshot(collection)?;
+
+        // Get documents marked as deleted in any snapshot
+        let mut stmt = self.conn().prepare(
+            "SELECT DISTINCT ds.doc_id, ds.snapshot_id, s.created_at
+             FROM _document_states ds
+             JOIN _snapshots s ON ds.collection = s.collection AND ds.snapshot_id = s.snapshot_id
+             WHERE ds.collection = ?1 AND ds.state = 'deleted'
+             ORDER BY s.created_at DESC",
+        )?;
+
+        let mut rows = stmt.query(params![collection])?;
+        let mut processed_ids: HashSet<String> = HashSet::new();
+
+        while let Some(row) = rows.next()? {
+            let doc_id: String = row.get(0)?;
+            let deleted_at_snapshot: String = row.get(1)?;
+            let deleted_at_timestamp: i64 = row.get(2)?;
+
+            // Skip if already processed (we want the most recent deletion)
+            if processed_ids.contains(&doc_id) {
+                continue;
+            }
+
+            // Check if the document is currently deleted (not recreated)
+            if self
+                .get_document_at_snapshot(collection, &doc_id, &head.id)?
+                .is_some()
+            {
+                continue; // Document exists in HEAD, not a ghost
+            }
+
+            // Get the last known data before deletion
+            if let Some(last_data) =
+                self.get_last_known_data(collection, &doc_id, &deleted_at_snapshot)?
+            {
+                let node_type = last_data
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+
+                ghosts.push(GhostNode {
+                    doc_id: doc_id.clone(),
+                    deleted_at_snapshot,
+                    deleted_at_timestamp,
+                    last_data,
+                    node_type,
+                });
+            }
+
+            processed_ids.insert(doc_id);
+        }
+
+        Ok(ghosts)
+    }
+
+    /// Get the last known data for a document before it was deleted
+    fn get_last_known_data(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        deleted_at_snapshot: &str,
+    ) -> Result<Option<Value>> {
+        // Get the parent of the deletion snapshot
+        let parent_id: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                params![collection, deleted_at_snapshot],
+                |row| row.get(0),
+            )
+            .ok()
+            .flatten();
+
+        if let Some(parent) = parent_id {
+            self.get_document_at_snapshot(collection, doc_id, &parent)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Get ghost nodes that are related to the given seed nodes
+    ///
+    /// Returns deleted entities that had edges to/from the seed nodes.
+    pub fn get_related_ghosts(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+    ) -> Result<Vec<GhostNode>> {
+        let all_ghosts = self.get_ghost_nodes(collection)?;
+
+        // Get all edges across all snapshots to find relationships
+        let mut related_ghost_ids: HashSet<String> = HashSet::new();
+
+        // Check edge history for relationships with seeds
+        let mut stmt = self.conn().prepare(
+            "SELECT DISTINCT source, target FROM _edge_states
+             WHERE collection = ?1 AND state = 'active'",
+        )?;
+
+        let mut rows = stmt.query(params![collection])?;
+
+        while let Some(row) = rows.next()? {
+            let source: String = row.get(0)?;
+            let target: String = row.get(1)?;
+
+            // Check if this edge connects to any seed
+            if seed_ids.contains(&source) || seed_ids.contains(&target) {
+                // Check if either endpoint is a ghost
+                for ghost in &all_ghosts {
+                    if ghost.doc_id == source || ghost.doc_id == target {
+                        related_ghost_ids.insert(ghost.doc_id.clone());
+                    }
+                }
+            }
+        }
+
+        // Filter ghosts to only related ones
+        let related_ghosts: Vec<GhostNode> = all_ghosts
+            .into_iter()
+            .filter(|g| related_ghost_ids.contains(&g.doc_id))
+            .collect();
+
+        Ok(related_ghosts)
+    }
+
+    // ==========================================
+    // Temporal graph expansion with history
+    // ==========================================
+
+    /// Expand graph from seed nodes with full temporal history
+    ///
+    /// This returns not just the current graph state, but also:
+    /// - The evolution of nodes across snapshots
+    /// - Deltas showing what changed between snapshots
+    /// - Ghost nodes that were deleted but are relevant to the query
+    pub fn expand_with_history(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+        options: &ExpandWithHistoryOptions,
+    ) -> Result<TemporalSubgraph> {
+        // First, do a regular expansion to get current state
+        let current_subgraph = self.expand(
+            collection,
+            seed_ids,
+            &crate::graph::ExpandOptions {
+                depth: options.depth,
+                edge_types: options.edge_types.clone(),
+                max_nodes: options.max_nodes,
+            },
+        )?;
+
+        // Get all relevant node IDs
+        let node_ids: Vec<String> = current_subgraph
+            .nodes
+            .iter()
+            .map(|n| n.id.clone())
+            .collect();
+
+        // Get ghost nodes if requested
+        let ghosts = if options.include_ghosts {
+            self.get_related_ghosts(collection, seed_ids)?
+        } else {
+            Vec::new()
+        };
+
+        // Add ghost IDs to the set of nodes to track
+        let mut all_node_ids: HashSet<String> = node_ids.iter().cloned().collect();
+        for ghost in &ghosts {
+            all_node_ids.insert(ghost.doc_id.clone());
+        }
+
+        // Get snapshots in range
+        let snapshots = self.get_snapshots_in_range(collection, &options.snapshot_range)?;
+
+        // Build snapshot states for relevant nodes
+        let mut snapshot_states: Vec<SnapshotNodeState> = Vec::new();
+
+        for snapshot in &snapshots {
+            let mut node_states: HashMap<String, String> = HashMap::new();
+
+            for node_id in &all_node_ids {
+                let state = self.get_node_state_at_snapshot(collection, node_id, &snapshot.id)?;
+                if let Some(s) = state {
+                    node_states.insert(node_id.clone(), s);
+                }
+            }
+
+            snapshot_states.push(SnapshotNodeState {
+                snapshot_id: snapshot.id.clone(),
+                timestamp: snapshot.created_at,
+                node_states,
+            });
+        }
+
+        // Get deltas if requested
+        let deltas = if options.include_deltas && snapshots.len() > 1 {
+            self.get_deltas_for_nodes(collection, &snapshots, &all_node_ids)?
+        } else {
+            Vec::new()
+        };
+
+        Ok(TemporalSubgraph {
+            nodes: current_subgraph.nodes,
+            edges: current_subgraph.edges,
+            snapshots: snapshot_states,
+            deltas,
+            ghosts,
+        })
+    }
+
+    /// Get snapshots within the specified range
+    fn get_snapshots_in_range(
+        &self,
+        collection: &str,
+        range: &Option<(String, String)>,
+    ) -> Result<Vec<Snapshot>> {
+        if let Some((from, to)) = range {
+            // Get snapshots between the two IDs
+            let from_snapshot = self.get_snapshot(collection, from)?;
+            let to_snapshot = self.get_snapshot(collection, to)?;
+
+            let mut stmt = self.conn().prepare(
+                "SELECT snapshot_id, parent_id, branch, created_at, metadata
+                 FROM _snapshots
+                 WHERE collection = ?1 AND created_at >= ?2 AND created_at <= ?3
+                 ORDER BY created_at ASC",
+            )?;
+
+            let mut snapshots = Vec::new();
+            let mut rows = stmt.query(params![
+                collection,
+                from_snapshot.created_at,
+                to_snapshot.created_at
+            ])?;
+
+            while let Some(row) = rows.next()? {
+                let metadata_str: Option<String> = row.get(4)?;
+                snapshots.push(Snapshot {
+                    id: row.get(0)?,
+                    parent_id: row.get(1)?,
+                    branch: row.get(2)?,
+                    created_at: row.get(3)?,
+                    metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
+                });
+            }
+
+            Ok(snapshots)
+        } else {
+            // Get all snapshots
+            self.list_snapshots(collection, None, 1000, 0)
+        }
+    }
+
+    /// Get the state of a node at a specific snapshot
+    fn get_node_state_at_snapshot(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        snapshot_id: &str,
+    ) -> Result<Option<String>> {
+        // Walk up the snapshot chain to find the node's state
+        let mut current_snapshot = Some(snapshot_id.to_string());
+
+        while let Some(ref snapshot) = current_snapshot {
+            let result: Option<String> = self
+                .conn()
+                .query_row(
+                    "SELECT state FROM _document_states
+                     WHERE collection = ?1 AND snapshot_id = ?2 AND doc_id = ?3",
+                    params![collection, snapshot, doc_id],
+                    |row| row.get(0),
+                )
+                .ok();
+
+            if let Some(state) = result {
+                if state == "deleted" {
+                    return Ok(Some("deleted".to_string()));
+                }
+                // Check if this is the first appearance (created) or modification
+                let parent: Option<String> = self
+                    .conn()
+                    .query_row(
+                        "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                        params![collection, snapshot],
+                        |row| row.get(0),
+                    )
+                    .ok()
+                    .flatten();
+
+                if parent.is_none() {
+                    return Ok(Some("created".to_string()));
+                }
+
+                // Check if it existed in parent
+                if let Some(ref p) = parent {
+                    let existed_in_parent = self
+                        .get_node_state_at_snapshot(collection, doc_id, p)?
+                        .is_some();
+                    if !existed_in_parent {
+                        return Ok(Some("created".to_string()));
+                    }
+                }
+
+                return Ok(Some("active".to_string()));
+            }
+
+            // Get parent snapshot
+            current_snapshot = self
+                .conn()
+                .query_row(
+                    "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+                    params![collection, snapshot],
+                    |row| row.get(0),
+                )
+                .ok()
+                .flatten();
+        }
+
+        Ok(None)
+    }
+
+    /// Get deltas for specific nodes across snapshots
+    fn get_deltas_for_nodes(
+        &self,
+        collection: &str,
+        snapshots: &[Snapshot],
+        node_ids: &HashSet<String>,
+    ) -> Result<Vec<DeltaSummaryEntry>> {
+        let mut deltas = Vec::new();
+
+        for i in 1..snapshots.len() {
+            let from = &snapshots[i - 1];
+            let to = &snapshots[i];
+
+            // Get changes for the relevant nodes
+            let mut stmt = self.conn().prepare(
+                "SELECT doc_id, operation, old_data, new_data, field_changes
+                 FROM _deltas
+                 WHERE collection = ?1 AND from_snapshot = ?2 AND to_snapshot = ?3",
+            )?;
+
+            let mut changes = Vec::new();
+            let mut rows = stmt.query(params![collection, from.id, to.id])?;
+
+            while let Some(row) = rows.next()? {
+                let doc_id: String = row.get(0)?;
+
+                // Only include changes for relevant nodes
+                if !node_ids.contains(&doc_id) {
+                    continue;
+                }
+
+                let operation_str: String = row.get(1)?;
+                let old_data_str: Option<String> = row.get(2)?;
+                let new_data_str: Option<String> = row.get(3)?;
+                let field_changes_str: Option<String> = row.get(4)?;
+
+                let operation = match operation_str.as_str() {
+                    "created" => DeltaOperation::Created,
+                    "modified" => DeltaOperation::Modified,
+                    "deleted" => DeltaOperation::Deleted,
+                    "renamed" => DeltaOperation::Renamed,
+                    _ => DeltaOperation::Modified,
+                };
+
+                changes.push(DeltaChange {
+                    doc_id,
+                    operation,
+                    old_data: old_data_str.and_then(|s| serde_json::from_str(&s).ok()),
+                    new_data: new_data_str.and_then(|s| serde_json::from_str(&s).ok()),
+                    field_changes: field_changes_str.and_then(|s| serde_json::from_str(&s).ok()),
+                });
+            }
+
+            if !changes.is_empty() {
+                deltas.push(DeltaSummaryEntry {
+                    from_snapshot: from.id.clone(),
+                    to_snapshot: to.id.clone(),
+                    timestamp: to.created_at,
+                    changes,
+                });
+            }
+        }
+
+        Ok(deltas)
     }
 }

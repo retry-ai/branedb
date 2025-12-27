@@ -652,7 +652,7 @@ db.getDocumentAt("${COMPANIES_COLLECTION}", "company:0184194-4", branes[3].id)
 
 // Generate temporal visualization
 // After running this script, generate the visualizer with:
-//   node scripts/generate-temporal-viz.js ${dbPath} ${COMPANIES_COLLECTION}
+//   node crates/node/visualize-temporal.js ${dbPath} ${COMPANIES_COLLECTION}
 `);
 
     console.log('\n═══════════════════════════════════════════════════════════════════');
@@ -660,7 +660,7 @@ db.getDocumentAt("${COMPANIES_COLLECTION}", "company:0184194-4", branes[3].id)
     console.log('═══════════════════════════════════════════════════════════════════');
     console.log(`\nDatabase saved to: ${dbPath}`);
     console.log(`\nTo generate the temporal visualizer, run:`);
-    console.log(`  node scripts/generate-temporal-viz.js ${dbPath} ${COMPANIES_COLLECTION}`);
+    console.log(`  node crates/node/visualize-temporal.js ${dbPath} ${COMPANIES_COLLECTION}`);
 }
 
 main().catch(e => {

@@ -105,9 +105,7 @@ impl Storage {
             .conn()
             .prepare("SELECT schema FROM _collections WHERE name = ?1")?;
 
-        let result: Option<String> = stmt
-            .query_row(params![collection], |row| row.get(0))
-            .ok();
+        let result: Option<String> = stmt.query_row(params![collection], |row| row.get(0)).ok();
 
         if let Some(schema_str) = result {
             let schema: Value = serde_json::from_str(&schema_str)?;
@@ -184,7 +182,10 @@ impl Storage {
 
     /// Create the initial brane from current document state
     fn create_initial_brane(&self, collection: &str) -> Result<String> {
-        let brane_id = format!("brane_{}", uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string());
+        let brane_id = format!(
+            "brane_{}",
+            uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string()
+        );
         let now = chrono::Utc::now().timestamp();
 
         // Create the brane record
@@ -233,7 +234,10 @@ impl Storage {
         let parent_id = parent_brane.id.clone();
 
         // Generate new brane ID
-        let brane_id = format!("brane_{}", uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string());
+        let brane_id = format!(
+            "brane_{}",
+            uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string()
+        );
         let now = chrono::Utc::now().timestamp();
 
         // Build metadata
@@ -270,9 +274,9 @@ impl Storage {
         // Get current documents
         let mut current_docs: HashMap<String, (String, i64)> = HashMap::new();
         {
-            let mut stmt = self.conn().prepare(
-                "SELECT id, data, updated_at FROM _documents WHERE collection = ?1",
-            )?;
+            let mut stmt = self
+                .conn()
+                .prepare("SELECT id, data, updated_at FROM _documents WHERE collection = ?1")?;
             let mut rows = stmt.query(params![collection])?;
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
@@ -397,12 +401,7 @@ impl Storage {
     }
 
     /// Compute the String (diff) between two branes
-    fn compute_string(
-        &self,
-        collection: &str,
-        from_brane: &str,
-        to_brane: &str,
-    ) -> Result<()> {
+    fn compute_string(&self, collection: &str, from_brane: &str, to_brane: &str) -> Result<()> {
         // Get documents in from_brane
         let from_docs = self.get_brane_documents_internal(collection, from_brane)?;
 
@@ -483,7 +482,11 @@ impl Storage {
     }
 
     /// Compute field-level changes between two documents
-    fn compute_field_changes(&self, old_data: Option<&Value>, new_data: Option<&Value>) -> Option<Value> {
+    fn compute_field_changes(
+        &self,
+        old_data: Option<&Value>,
+        new_data: Option<&Value>,
+    ) -> Option<Value> {
         let old = old_data?;
         let new = new_data?;
 
@@ -496,26 +499,17 @@ impl Storage {
         for (key, old_val) in old_obj {
             if let Some(new_val) = new_obj.get(key) {
                 if old_val != new_val {
-                    changes.insert(
-                        key.clone(),
-                        json!({"old": old_val, "new": new_val}),
-                    );
+                    changes.insert(key.clone(), json!({"old": old_val, "new": new_val}));
                 }
             } else {
-                changes.insert(
-                    key.clone(),
-                    json!({"old": old_val, "new": null}),
-                );
+                changes.insert(key.clone(), json!({"old": old_val, "new": null}));
             }
         }
 
         // Check for new fields
         for (key, new_val) in new_obj {
             if !old_obj.contains_key(key) {
-                changes.insert(
-                    key.clone(),
-                    json!({"old": null, "new": new_val}),
-                );
+                changes.insert(key.clone(), json!({"old": null, "new": new_val}));
             }
         }
 
@@ -527,7 +521,11 @@ impl Storage {
     }
 
     /// Get documents at a specific brane (internal helper)
-    fn get_brane_documents_internal(&self, collection: &str, brane_id: &str) -> Result<HashMap<String, Value>> {
+    fn get_brane_documents_internal(
+        &self,
+        collection: &str,
+        brane_id: &str,
+    ) -> Result<HashMap<String, Value>> {
         let mut docs: HashMap<String, Value> = HashMap::new();
 
         let mut stmt = self.conn().prepare(
@@ -568,8 +566,7 @@ impl Storage {
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
-                metadata: metadata_str
-                    .and_then(|s| serde_json::from_str(&s).ok()),
+                metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
             })
         });
 
@@ -596,8 +593,7 @@ impl Storage {
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
-                metadata: metadata_str
-                    .and_then(|s| serde_json::from_str(&s).ok()),
+                metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
             })
         });
 
@@ -628,7 +624,12 @@ impl Storage {
         )?;
 
         let mut branes = Vec::new();
-        let mut rows = stmt.query(params![collection, branch_filter, limit as i64, offset as i64])?;
+        let mut rows = stmt.query(params![
+            collection,
+            branch_filter,
+            limit as i64,
+            offset as i64
+        ])?;
 
         while let Some(row) = rows.next()? {
             let metadata_str: Option<String> = row.get(4)?;
@@ -637,8 +638,7 @@ impl Storage {
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
-                metadata: metadata_str
-                    .and_then(|s| serde_json::from_str(&s).ok()),
+                metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
             });
         }
 
@@ -953,11 +953,14 @@ impl Storage {
         )?;
 
         let result = stmt
-            .query_row(params![collection, from_brane, to_brane, report_type], |row| {
-                let content_str: String = row.get(0)?;
-                let created_at: i64 = row.get(1)?;
-                Ok((content_str, created_at))
-            })
+            .query_row(
+                params![collection, from_brane, to_brane, report_type],
+                |row| {
+                    let content_str: String = row.get(0)?;
+                    let created_at: i64 = row.get(1)?;
+                    Ok((content_str, created_at))
+                },
+            )
             .ok();
 
         match result {

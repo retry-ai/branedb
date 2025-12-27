@@ -16,8 +16,8 @@ pub mod search;
 pub mod storage;
 
 pub use brane::{
-    Brane as BraneSnapshot, BraneString, CommitBraneOptions, Report, StringChange,
-    StringOperation, StringSummary, TimelineEntry,
+    Brane as BraneSnapshot, BraneString, CommitBraneOptions, Report, StringChange, StringOperation,
+    StringSummary, TimelineEntry,
 };
 pub use bulk::{BulkImportError, BulkImportOptions, BulkImportResult};
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
@@ -256,11 +256,7 @@ impl Brane {
     ///
     /// This captures the current state of the collection as a new brane,
     /// automatically computing the String (diff) from the parent brane.
-    pub fn commit_brane(
-        &self,
-        collection: &str,
-        options: &CommitBraneOptions,
-    ) -> Result<String> {
+    pub fn commit_brane(&self, collection: &str, options: &CommitBraneOptions) -> Result<String> {
         self.storage.commit_brane(collection, options)
     }
 
@@ -296,7 +292,8 @@ impl Brane {
         doc_id: &str,
         brane_id: &str,
     ) -> Result<Option<serde_json::Value>> {
-        self.storage.get_document_at_brane(collection, doc_id, brane_id)
+        self.storage
+            .get_document_at_brane(collection, doc_id, brane_id)
     }
 
     /// Get the timeline of changes for a specific entity
@@ -333,7 +330,8 @@ impl Brane {
         report_type: &str,
         content: &serde_json::Value,
     ) -> Result<()> {
-        self.storage.set_brane_report(collection, brane_id, report_type, content)
+        self.storage
+            .set_brane_report(collection, brane_id, report_type, content)
     }
 
     /// Get a report for a brane
@@ -343,7 +341,8 @@ impl Brane {
         brane_id: &str,
         report_type: &str,
     ) -> Result<Option<Report>> {
-        self.storage.get_brane_report(collection, brane_id, report_type)
+        self.storage
+            .get_brane_report(collection, brane_id, report_type)
     }
 
     /// Set a report for a string (diff) between branes
@@ -355,7 +354,8 @@ impl Brane {
         report_type: &str,
         content: &serde_json::Value,
     ) -> Result<()> {
-        self.storage.set_string_report(collection, from_brane, to_brane, report_type, content)
+        self.storage
+            .set_string_report(collection, from_brane, to_brane, report_type, content)
     }
 
     /// Get a report for a string
@@ -366,7 +366,8 @@ impl Brane {
         to_brane: &str,
         report_type: &str,
     ) -> Result<Option<Report>> {
-        self.storage.get_string_report(collection, from_brane, to_brane, report_type)
+        self.storage
+            .get_string_report(collection, from_brane, to_brane, report_type)
     }
 }
 
@@ -815,11 +816,7 @@ mod tests {
         assert_eq!(string.summary.deleted, 0);
 
         // Find the modified change
-        let modified = string
-            .changes
-            .iter()
-            .find(|c| c.doc_id == "doc:1")
-            .unwrap();
+        let modified = string.changes.iter().find(|c| c.doc_id == "doc:1").unwrap();
         assert_eq!(modified.operation, StringOperation::Modified);
         assert!(modified.field_changes.is_some());
     }
@@ -967,6 +964,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(report.report_type, "summary");
-        assert_eq!(report.content["summary"], "Initial state of the knowledge graph");
+        assert_eq!(
+            report.content["summary"],
+            "Initial state of the knowledge graph"
+        );
     }
 }

@@ -304,39 +304,70 @@ const html = `<!DOCTYPE html>
       height: 100vh;
     }
 
-    /* Branes container - horizontal scroll */
+    /* Branes container - horizontal scroll with 3D perspective */
     #branes-container {
       display: flex;
       overflow-x: auto;
       overflow-y: hidden;
-      background: #0d1117;
+      background: linear-gradient(135deg, #0a0c10 0%, #161b22 50%, #0d1117 100%);
       position: relative;
+      perspective: 1500px;
+      perspective-origin: right center;
+      padding: 40px 60px 40px 100px;
+      align-items: center;
     }
 
-    /* Individual brane panel */
+    /* Individual brane panel - 3D transformed */
     .brane-panel {
-      flex: 0 0 400px;
-      min-width: 400px;
-      height: 100vh;
-      border-right: 2px solid #30363d;
+      flex: 0 0 350px;
+      min-width: 350px;
+      height: 80vh;
+      border: 1px solid #30363d;
+      border-radius: 12px;
       display: flex;
       flex-direction: column;
       position: relative;
+      background: linear-gradient(145deg, #161b22 0%, #0d1117 100%);
+      box-shadow:
+        -5px 0 15px rgba(0, 0, 0, 0.3),
+        0 10px 40px rgba(0, 0, 0, 0.4);
+      transform-style: preserve-3d;
+      transform: rotateY(-25deg) translateZ(0px);
+      margin-right: -60px;
+      transition: transform 0.4s ease, box-shadow 0.4s ease, z-index 0s;
+    }
+
+    .brane-panel:hover {
+      transform: rotateY(-15deg) translateZ(30px) scale(1.02);
+      box-shadow:
+        -8px 0 25px rgba(0, 0, 0, 0.4),
+        0 15px 50px rgba(0, 0, 0, 0.5);
+      z-index: 100;
     }
 
     .brane-panel:last-child {
-      border-right: none;
+      transform: rotateY(-10deg) translateZ(50px);
+      margin-right: 0;
+    }
+
+    .brane-panel:last-child:hover {
+      transform: rotateY(-5deg) translateZ(80px) scale(1.02);
     }
 
     .brane-panel.active {
       border-color: #f0883e;
+      box-shadow:
+        -5px 0 15px rgba(0, 0, 0, 0.3),
+        0 10px 40px rgba(0, 0, 0, 0.4),
+        0 0 30px rgba(240, 136, 62, 0.2);
     }
 
     /* Brane header */
     .brane-header {
       padding: 12px 16px;
-      background: linear-gradient(180deg, #161b22 0%, #0d1117 100%);
+      background: linear-gradient(180deg, #1c2128 0%, #161b22 100%);
       border-bottom: 1px solid #30363d;
+      border-radius: 12px 12px 0 0;
       cursor: pointer;
       transition: background 0.2s;
     }
@@ -347,7 +378,7 @@ const html = `<!DOCTYPE html>
 
     .brane-panel.active .brane-header {
       border-bottom-color: #f0883e;
-      background: linear-gradient(180deg, #1c2128 0%, #161b22 100%);
+      background: linear-gradient(180deg, #252d38 0%, #1c2128 100%);
     }
 
     .brane-header .version {
@@ -402,12 +433,24 @@ const html = `<!DOCTYPE html>
       flex: 1;
       position: relative;
       overflow: hidden;
+      border-radius: 0 0 12px 12px;
+      background: rgba(13, 17, 23, 0.8);
     }
 
     .brane-graph svg {
       width: 100%;
       height: 100%;
     }
+
+    /* Depth fading for older branes */
+    .brane-panel:nth-child(1) { opacity: 0.6; }
+    .brane-panel:nth-child(2) { opacity: 0.7; }
+    .brane-panel:nth-child(3) { opacity: 0.8; }
+    .brane-panel:nth-child(4) { opacity: 0.85; }
+    .brane-panel:nth-child(5) { opacity: 0.9; }
+    .brane-panel:nth-child(6) { opacity: 0.95; }
+    .brane-panel:nth-last-child(1) { opacity: 1; }
+    .brane-panel:hover { opacity: 1 !important; }
 
     /* Graph nodes */
     .node circle {
@@ -723,7 +766,7 @@ const html = `<!DOCTYPE html>
 
     let activeBraneId = branes.length > 0 ? branes[branes.length - 1].id : null;
     let selectedNode = null;
-    let showStrings = true;
+    let showStrings = false; // Disabled by default - doesn't work well with 3D perspective
     const braneSimulations = {};
     const braneNodeElements = {}; // Track node DOM elements per brane
 

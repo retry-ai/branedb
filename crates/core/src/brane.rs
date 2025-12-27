@@ -750,12 +750,12 @@ impl Storage {
             .skip(offset as usize)
             .take(limit as usize)
         {
-            if let Some(doc) = self.get_document_at_brane(collection, &doc_id, brane_id)? {
-                // Add the id back to the document
-                if let Value::Object(mut obj) = doc {
-                    obj.insert("id".to_string(), Value::String(doc_id));
-                    documents.push(Value::Object(obj));
-                }
+            // Add the id back to the document
+            if let Some(Value::Object(mut obj)) =
+                self.get_document_at_brane(collection, &doc_id, brane_id)?
+            {
+                obj.insert("id".to_string(), Value::String(doc_id));
+                documents.push(Value::Object(obj));
             }
         }
 

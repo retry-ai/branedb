@@ -52,9 +52,9 @@ if (dbPath === ':memory:') {
     methods: ['start', 'stop']
   });
 
-  db.enableBranes('codebase');
-  const brane1 = db.getHeadBrane('codebase');
-  db.setBraneReport('codebase', brane1.id, 'summary', {
+  db.enableTemporal('codebase');
+  const brane1 = db.getHeadSnapshot('codebase');
+  db.setSnapshotReport('codebase', brane1.id, 'summary', {
     version: '1.0.0',
     description: 'Initial release',
     commit: 'abc1234',
@@ -82,8 +82,8 @@ if (dbPath === ':memory:') {
     methods: ['start', 'stop', 'restart']
   });
 
-  const brane2 = db.commitBrane('codebase', { name: 'v1.1.0', description: 'Added logging' });
-  db.setBraneReport('codebase', brane2, 'summary', {
+  const brane2 = db.commitSnapshot('codebase', { name: 'v1.1.0', description: 'Added logging' });
+  db.setSnapshotReport('codebase', brane2, 'summary', {
     version: '1.1.0',
     description: 'Added Logger class',
     commit: 'def5678',
@@ -114,8 +114,8 @@ if (dbPath === ':memory:') {
     fields: ['host: string', 'port: number', 'database: DbConfig']
   });
 
-  const brane3 = db.commitBrane('codebase', { name: 'v1.2.0', description: 'Added database' });
-  db.setBraneReport('codebase', brane3, 'summary', {
+  const brane3 = db.commitSnapshot('codebase', { name: 'v1.2.0', description: 'Added database' });
+  db.setSnapshotReport('codebase', brane3, 'summary', {
     version: '1.2.0',
     description: 'Database support',
     commit: 'ghi9012',
@@ -138,8 +138,8 @@ if (dbPath === ':memory:') {
     returns: 'Promise<Config>'
   });
 
-  const brane4 = db.commitBrane('codebase', { name: 'v2.0.0', description: 'Major refactor' });
-  db.setBraneReport('codebase', brane4, 'summary', {
+  const brane4 = db.commitSnapshot('codebase', { name: 'v2.0.0', description: 'Major refactor' });
+  db.setSnapshotReport('codebase', brane4, 'summary', {
     version: '2.0.0',
     description: 'Breaking: async FileSystem',
     commit: 'jkl3456',
@@ -155,8 +155,8 @@ if (dbPath === ':memory:') {
     returns: 'Promise<Result>'
   });
 
-  const brane5 = db.commitBrane('codebase', { name: 'v2.0.1', description: 'Bug fix' });
-  db.setBraneReport('codebase', brane5, 'summary', {
+  const brane5 = db.commitSnapshot('codebase', { name: 'v2.0.1', description: 'Bug fix' });
+  db.setSnapshotReport('codebase', brane5, 'summary', {
     version: '2.0.1',
     description: 'Fixed query params',
     commit: 'mno7890',
@@ -173,8 +173,8 @@ if (dbPath === ':memory:') {
     returns: 'Promise<void>'
   });
 
-  const brane6 = db.commitBrane('codebase', { name: 'v2.1.0', description: 'Migrations' });
-  db.setBraneReport('codebase', brane6, 'summary', {
+  const brane6 = db.commitSnapshot('codebase', { name: 'v2.1.0', description: 'Migrations' });
+  db.setSnapshotReport('codebase', brane6, 'summary', {
     version: '2.1.0',
     description: 'Added migrations',
     commit: 'pqr1234',
@@ -195,8 +195,8 @@ if (dbPath === ':memory:') {
     methods: ['connect', 'query', 'disconnect']
   });
 
-  const brane7 = db.commitBrane('codebase', { name: 'v2.2.0', description: 'Caching' });
-  db.setBraneReport('codebase', brane7, 'summary', {
+  const brane7 = db.commitSnapshot('codebase', { name: 'v2.2.0', description: 'Caching' });
+  db.setSnapshotReport('codebase', brane7, 'summary', {
     version: '2.2.0',
     description: 'Added caching layer',
     commit: 'stu5678',
@@ -218,9 +218,9 @@ if (!targetCollection) {
 let branesEnabled = false;
 let branes = [];
 try {
-  branesEnabled = db.hasBranes(collection);
+  branesEnabled = db.hasTemporal(collection);
   if (branesEnabled) {
-    branes = db.listBranes(collection, null, 100, 0);
+    branes = db.listSnapshots(collection, null, 100, 0);
   }
 } catch (e) {}
 
@@ -310,9 +310,9 @@ const braneData = branes.map((brane, idx) => {
   let report = null;
   let stringData = null;
   let braneDocs = [];
-  try { report = db.getBraneReport(collection, brane.id, 'summary'); } catch (e) {}
+  try { report = db.getSnapshotReport(collection, brane.id, 'summary'); } catch (e) {}
   if (brane.parent_id) {
-    try { stringData = db.getString(collection, brane.parent_id, brane.id); } catch (e) {}
+    try { stringData = db.getDelta(collection, brane.parent_id, brane.id); } catch (e) {}
   }
   // Get documents at this brane point
   try { braneDocs = db.listDocumentsAt(collection, brane.id, 100000, 0); } catch (e) {
@@ -1775,7 +1775,7 @@ const html = `<!DOCTYPE html>
         panel.id = 'brane-' + brane.id;
         panel.dataset.index = idx;
 
-        const r = brane.report || {};
+        const r = brane.report?.content || {};
         const hasChanges = brane.string && brane.string.changes.length > 0;
 
         let badgesHtml = '';
@@ -2546,8 +2546,8 @@ const html = `<!DOCTYPE html>
       }
 
       const prevBrane = filteredBranes.find(b => b.id === brane.parent_id);
-      const prevVersion = prevBrane?.report?.version || 'Previous';
-      const currVersion = brane.report?.version || 'Current';
+      const prevVersion = prevBrane?.report?.content?.version || 'Previous';
+      const currVersion = brane.report?.content?.version || 'Current';
 
       let html = \`
         <div class="string-info">

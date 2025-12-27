@@ -504,7 +504,11 @@ impl Brane {
 
     /// Get a specific snapshot by ID
     #[napi]
-    pub fn get_snapshot(&self, collection: String, snapshot_id: String) -> Result<serde_json::Value> {
+    pub fn get_snapshot(
+        &self,
+        collection: String,
+        snapshot_id: String,
+    ) -> Result<serde_json::Value> {
         let snapshot = self
             .inner
             .get_snapshot(&collection, &snapshot_id)
@@ -655,7 +659,13 @@ impl Brane {
         content: serde_json::Value,
     ) -> Result<()> {
         self.inner
-            .set_delta_report(&collection, &from_snapshot, &to_snapshot, &report_type, &content)
+            .set_delta_report(
+                &collection,
+                &from_snapshot,
+                &to_snapshot,
+                &report_type,
+                &content,
+            )
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 

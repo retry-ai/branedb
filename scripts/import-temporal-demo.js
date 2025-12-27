@@ -549,9 +549,9 @@ async function main() {
             report = db.getSnapshotReport(COMPANIES_COLLECTION, snapshot.id, 'summary');
         } catch (e) {}
 
-        const roundNum = report?.round || '?';
-        const roundName = report?.name || 'Unknown';
-        const fieldsAdded = report?.fieldsAdded?.join(', ') || '';
+        const roundNum = report?.content?.round || '?';
+        const roundName = report?.content?.name || 'Unknown';
+        const fieldsAdded = report?.content?.fieldsAdded?.join(', ') || '';
 
         console.log(`  ${snapshot.id.substring(0, 16)}  Round ${roundNum}: ${roundName}`);
         if (fieldsAdded) {

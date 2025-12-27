@@ -700,6 +700,30 @@ const html = `<!DOCTYPE html>
       margin-top: auto;
     }
 
+    .controls label {
+      display: block;
+      font-size: 11px;
+      color: #8b949e;
+      margin-bottom: 4px;
+    }
+
+    .controls select {
+      width: 100%;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+
+    .controls select:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
     .controls input {
       width: 100%;
       background: #21262d;
@@ -800,6 +824,12 @@ const html = `<!DOCTYPE html>
       </div>
 
       <div class="controls">
+        <label>Node Size</label>
+        <select id="node-size-mode" onchange="updateNodeSizes()">
+          <option value="static">Static</option>
+          <option value="connections">By Connections</option>
+          <option value="pagerank">By PageRank</option>
+        </select>
         <input type="text" id="search" placeholder="Search nodes..." />
         <div class="btn-group">
           <button onclick="toggleStrings()">Toggle Strings</button>
@@ -825,8 +855,10 @@ const html = `<!DOCTYPE html>
     let activeBraneId = branes.length > 0 ? branes[activeIndex].id : null;
     let selectedNode = null;
     let showStrings = false; // Disabled by default - doesn't work well with 3D perspective
+    let nodeSizeMode = 'static';
     const braneSimulations = {};
     const braneNodeElements = {}; // Track node DOM elements per brane
+    const braneNodeData = {}; // Store node data for resizing
 
     // ========== CREATE BRANE PANELS ==========
     const container = document.getElementById('branes-container');
@@ -1010,6 +1042,39 @@ const html = `<!DOCTYPE html>
         });
       }
 
+      const links = brane.edges.map(e => ({ ...e }));
+
+      // Calculate connection counts
+      const connectionCount = {};
+      links.forEach(l => {
+        const src = typeof l.source === 'object' ? l.source.id : l.source;
+        const tgt = typeof l.target === 'object' ? l.target.id : l.target;
+        connectionCount[src] = (connectionCount[src] || 0) + 1;
+        connectionCount[tgt] = (connectionCount[tgt] || 0) + 1;
+      });
+
+      // Calculate PageRank (simplified)
+      const pageRank = {};
+      const ids = Object.keys(docMap);
+      ids.forEach(id => pageRank[id] = 1 / ids.length);
+
+      const damping = 0.85;
+      for (let iter = 0; iter < 20; iter++) {
+        const newRank = {};
+        ids.forEach(id => newRank[id] = (1 - damping) / ids.length);
+        links.forEach(l => {
+          const src = typeof l.source === 'object' ? l.source.id : l.source;
+          const tgt = typeof l.target === 'object' ? l.target.id : l.target;
+          const outDegree = connectionCount[src] || 1;
+          newRank[tgt] = (newRank[tgt] || 0) + damping * (pageRank[src] || 0) / outDegree;
+        });
+        ids.forEach(id => pageRank[id] = newRank[id] || pageRank[id]);
+      }
+
+      // Normalize PageRank
+      const maxPR = Math.max(...Object.values(pageRank), 0.001);
+      ids.forEach(id => pageRank[id] = pageRank[id] / maxPR);
+
       const nodes = Object.values(docMap).map((d, i) => {
         const angle = (2 * Math.PI * i) / Object.keys(docMap).length;
         const r = Math.min(width, height) * 0.3;
@@ -1019,11 +1084,11 @@ const html = `<!DOCTYPE html>
           y: height / 2 + r * Math.sin(angle),
           braneId: brane.id,
           isCreated: changes.created.has(d.id),
-          isModified: changes.modified.has(d.id)
+          isModified: changes.modified.has(d.id),
+          connections: connectionCount[d.id] || 0,
+          pagerank: pageRank[d.id] || 0
         };
       });
-
-      const links = brane.edges.map(e => ({ ...e }));
 
       // Links
       const linkGroup = g.append('g').attr('class', 'links');
@@ -1087,7 +1152,8 @@ const html = `<!DOCTYPE html>
       braneSimulations[brane.id] = simulation;
       braneNodeElements[brane.id] = {};
 
-      // Store node element references
+      // Store node element references and data for resizing
+      braneNodeData[brane.id] = { nodes, nodeSelection: node, maxConnections: Math.max(...nodes.map(n => n.connections), 1) };
       node.each(function(d) {
         braneNodeElements[brane.id][d.id] = this;
       });
@@ -1110,9 +1176,9 @@ const html = `<!DOCTYPE html>
 
       simulation.on('end', drawStrings);
 
-      // Fit view after simulation settles
+      // Fit view after simulation settles - higher zoom to fill container
       setTimeout(() => {
-        const padding = 40;
+        const padding = 30;
         if (nodes.length > 0) {
           const xs = nodes.map(n => n.x);
           const ys = nodes.map(n => n.y);
@@ -1125,8 +1191,8 @@ const html = `<!DOCTYPE html>
           const scale = Math.min(
             width / (bounds.maxX - bounds.minX),
             height / (bounds.maxY - bounds.minY),
-            1.2
-          ) * 0.85;
+            2.0
+          ) * 1.1; // Increased zoom factor
           svg.transition().duration(500).call(
             zoom.transform,
             d3.zoomIdentity
@@ -1314,6 +1380,30 @@ const html = `<!DOCTYPE html>
         if (sim) {
           sim.alpha(0.5).restart();
         }
+      });
+    }
+
+    function updateNodeSizes() {
+      nodeSizeMode = document.getElementById('node-size-mode').value;
+
+      Object.keys(braneNodeData).forEach(braneId => {
+        const data = braneNodeData[braneId];
+        if (!data || !data.nodeSelection) return;
+
+        data.nodeSelection.selectAll('circle')
+          .transition()
+          .duration(300)
+          .attr('r', d => {
+            if (nodeSizeMode === 'static') return 10;
+            if (nodeSizeMode === 'connections') {
+              const maxConn = data.maxConnections || 1;
+              return 6 + (d.connections / maxConn) * 14; // 6-20 range
+            }
+            if (nodeSizeMode === 'pagerank') {
+              return 6 + d.pagerank * 14; // 6-20 range
+            }
+            return 10;
+          });
       });
     }
 

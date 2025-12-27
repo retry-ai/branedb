@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.0](https://github.com/branedb/branedb/compare/branedb-v0.3.0...branedb-v0.4.0) (2025-12-27)
+
+
+### Features
+
+* add string toggle, diff UI, and filtering controls ([9cab005](https://github.com/branedb/branedb/commit/9cab005338ff56700d3af7e8fa6eaa2d74c0dec7))
+* add string toggle, diff UI, and filtering controls ([689da29](https://github.com/branedb/branedb/commit/689da290e0c9215308e86c1148acd7a4c5578d5a))
+* add temporal demo import script with multi-round company evolution ([5a42d35](https://github.com/branedb/branedb/commit/5a42d35850d38af826b313c6fe92cf57eea303bb))
+* add temporal demo import script with multi-round company evolution ([a3a66f6](https://github.com/branedb/branedb/commit/a3a66f65127fc6f0435cef8d56d42b5d163e4bec))
+* add temporal visualization generator script ([55e6bc0](https://github.com/branedb/branedb/commit/55e6bc0a9178fbfc642ffba949eeef8d974ceaa2))
+* add temporal visualization generator script ([49da4c7](https://github.com/branedb/branedb/commit/49da4c72515845fb011e017c37165651b2f4b701))
+
+
+### Bug Fixes
+
+* don't collapse expanded diff on re-click, double node inspector … ([27fe701](https://github.com/branedb/branedb/commit/27fe701bf49c5ba2e6d15e493038f6417a2be4cb))
+* don't collapse expanded diff on re-click, double node inspector height ([1543ad9](https://github.com/branedb/branedb/commit/1543ad9d011adaf2dce9b59e85078340885246cb))
+* improve string UX - show all button, hover area, filter behavior ([3061a73](https://github.com/branedb/branedb/commit/3061a73565162155c7e80f48342ac5febd1cb0c7))
+* improve string UX - show all button, hover area, filter behavior ([bf7582c](https://github.com/branedb/branedb/commit/bf7582c8bb832057f25132106735250ac4d869fc))
+* include related collection docs (TOL) in brane visualization ([a7b40d6](https://github.com/branedb/branedb/commit/a7b40d64697d1132fa06e61cd3b0a3bd8aecebf1))
+* include related collection docs (TOL) in brane visualization ([7f6d41f](https://github.com/branedb/branedb/commit/7f6d41f019fee1d6afb6d610ef4984d4c2770836))
+* use existing visualize-temporal.js instead of custom script ([fbc94fc](https://github.com/branedb/branedb/commit/fbc94fce832beaaf2d0c5579b03192b2c4e446eb))
+* use existing visualize-temporal.js instead of custom script ([a7a3c8f](https://github.com/branedb/branedb/commit/a7a3c8f64776cf60dfa1eae4c8de501ee38ac98f))
+* use TOL 2008 classification which matches PRH company data ([47e5a9f](https://github.com/branedb/branedb/commit/47e5a9f65a2e329392dba886fff61684d63e0d80))
+* use TOL 2008 classification which matches PRH company data ([bcfb9de](https://github.com/branedb/branedb/commit/bcfb9de5ee465cd38c2f91e0a0da4834c1c389d0))
+* visualize-temporal.js multi-collection support and dynamic legend ([bb852ea](https://github.com/branedb/branedb/commit/bb852ea69a008d9fa323a25a3064f329c49de78f))
+* visualize-temporal.js multi-collection support and dynamic legend ([2b01ee5](https://github.com/branedb/branedb/commit/2b01ee5edbb3775e0fc1d808ecb64c572dbd1041))
+
 ## [0.3.0](https://github.com/branedb/branedb/compare/branedb-v0.2.0...branedb-v0.3.0) (2025-12-27)
 
 

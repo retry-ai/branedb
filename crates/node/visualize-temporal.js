@@ -1027,12 +1027,22 @@ const html = `<!DOCTYPE html>
       filter: drop-shadow(0 0 4px currentColor);
     }
 
+    /* String line hover state */
+    .string-line.hover {
+      stroke-width: 3px;
+      opacity: 1;
+    }
+
     /* Enable pointer events on string lines for hover */
     #strings-overlay {
       pointer-events: none;
     }
 
     .string-line {
+      pointer-events: none;
+    }
+
+    .string-line-hitarea {
       pointer-events: stroke;
       cursor: pointer;
     }
@@ -1353,6 +1363,7 @@ const html = `<!DOCTYPE html>
         <button class="primary" onclick="performSearch()">Search</button>
         <button onclick="clearSearch()">Clear</button>
       </div>
+      <button class="show-all-btn" onclick="showAllBranes()" style="margin-top: 8px;">Show All Branes</button>
       <p class="search-hint">Graph updates live as you type</p>
     </div>
 
@@ -1567,9 +1578,59 @@ const html = `<!DOCTYPE html>
       currentSearchQuery = '';
       filteredBranes = [];
       filteredNodeIds = new Set();
+      selectedNode = null;
+      selectedStringDocId = null;
       clearBranePanels();
       emptyStateOverlay.classList.remove('hidden');
       emptyStateOverlay.querySelector('p').textContent = 'Start typing to search for nodes.';
+    }
+
+    function showAllBranes() {
+      // Calculate total document count for warning
+      const totalDocs = allBranes.reduce((sum, b) => sum + b.docs.length, 0);
+      const totalStrings = allBranes.reduce((sum, b) => {
+        return sum + (b.string && b.string.changes ? b.string.changes.length : 0);
+      }, 0);
+
+      // Show warning if there are many documents/strings
+      if (totalDocs > 500 || totalStrings > SHOW_ALL_WARNING_THRESHOLD) {
+        document.getElementById('modal-string-count').textContent = totalDocs + ' documents and ' + totalStrings + ' strings';
+        document.getElementById('show-all-modal').classList.remove('hidden');
+        // Store that we're doing a "show all branes" operation
+        window._pendingShowAllBranes = true;
+        return;
+      }
+
+      executeShowAllBranes();
+    }
+
+    function executeShowAllBranes() {
+      document.getElementById('search').value = '';
+      currentSearchQuery = '';
+      selectedNode = null;
+      selectedStringDocId = null;
+
+      // Use all branes
+      filteredBranes = allBranes.slice();
+
+      // Mark all nodes as expanded
+      filteredBranes.forEach(brane => {
+        brane._expandedIds = new Set(brane.docs.map(d => d.id));
+        brane._matchingIds = new Set();
+      });
+
+      // Build node ID set
+      filteredNodeIds = new Set();
+      filteredBranes.forEach(brane => {
+        brane.docs.forEach(d => filteredNodeIds.add(d.id));
+      });
+
+      // Update UI
+      emptyStateOverlay.classList.add('hidden');
+      activeIndex = filteredBranes.length - 1;
+      activeBraneId = filteredBranes[activeIndex].id;
+
+      renderFilteredBranes();
     }
 
     function clearBranePanels() {
@@ -1988,6 +2049,12 @@ const html = `<!DOCTYPE html>
         return;
       }
 
+      // In 'selected' mode, don't show any strings until a node is selected
+      if (stringFilter === 'selected' && !selectedNode) {
+        d3.select('#strings-overlay').selectAll('*').remove();
+        return;
+      }
+
       const overlay = d3.select('#strings-overlay');
       overlay.selectAll('*').remove();
 
@@ -2174,21 +2241,38 @@ const html = `<!DOCTYPE html>
           // Check if this string is highlighted
           const isHighlighted = selectedStringDocId === docId;
 
+          // Create invisible wider path for easier hover detection (hit area)
+          const hitArea = overlay.append('path')
+            .attr('class', 'string-line-hitarea')
+            .attr('d', pathD)
+            .attr('stroke', 'transparent')
+            .attr('stroke-width', 20)
+            .attr('fill', 'none')
+            .attr('data-doc-id', docId)
+            .attr('data-brane-id', currBrane.id)
+            .style('pointer-events', 'stroke')
+            .style('cursor', 'pointer');
+
+          // Create visible string line
           const path = overlay.append('path')
             .attr('class', 'string-line ' + change.operation + ' ' + flowClass + (isHighlighted ? ' highlighted' : ''))
             .attr('d', pathD)
             .attr('stroke', 'url(#' + gId + ')')
             .attr('data-doc-id', docId)
-            .attr('data-brane-id', currBrane.id);
+            .attr('data-brane-id', currBrane.id)
+            .style('pointer-events', 'none'); // Disable pointer events on visible line
 
-          // Add hover handlers for tooltip
-          path.on('mouseenter', function(event) {
+          // Add hover handlers to the hit area
+          hitArea.on('mouseenter', function(event) {
+            // Highlight the visible path
+            path.classed('hover', true);
             showStringTooltip(event, change);
           })
           .on('mousemove', function(event) {
             moveStringTooltip(event);
           })
           .on('mouseleave', function() {
+            path.classed('hover', false);
             hideStringTooltip();
           })
           .on('click', function(event) {
@@ -2552,10 +2636,20 @@ const html = `<!DOCTYPE html>
 
     function closeShowAllModal() {
       document.getElementById('show-all-modal').classList.add('hidden');
+      window._pendingShowAllBranes = false;
     }
 
     function confirmShowAll() {
       document.getElementById('show-all-modal').classList.add('hidden');
+
+      // Check if this was triggered by "Show All Branes" button
+      if (window._pendingShowAllBranes) {
+        window._pendingShowAllBranes = false;
+        executeShowAllBranes();
+        return;
+      }
+
+      // Otherwise it's showing all strings
       stringFilter = 'all';
       document.getElementById('string-filter').value = 'all';
       selectedNode = null; // Clear selection when showing all

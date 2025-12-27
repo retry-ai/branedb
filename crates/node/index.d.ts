@@ -53,51 +53,51 @@ export declare class Brane {
   getPagerank(collection: string, docId: string): number | null
   topByPagerank(collection: string, limit: number): any
   getEdges(collection: string, source: string): any
-  /** Check if branes (temporal features) are enabled for a collection */
-  hasBranes(collection: string): boolean
+  /** Check if temporal features are enabled for a collection */
+  hasTemporal(collection: string): boolean
   /**
    * Enable temporal features for a collection.
-   * Creates an initial brane snapshot of the current state.
+   * Creates an initial snapshot of the current state.
    */
-  enableBranes(collection: string): void
+  enableTemporal(collection: string): void
   /** Disable temporal features for a collection */
-  disableBranes(collection: string): void
+  disableTemporal(collection: string): void
   /**
-   * Commit a new brane (snapshot) of the current state.
-   * Automatically computes the String (diff) from the parent brane.
+   * Commit a new snapshot of the current state.
+   * Automatically computes the Delta (diff) from the parent snapshot.
    *
    * Options:
-   * - name: Optional name for this brane
+   * - name: Optional name for this snapshot
    * - description: Optional description
    * - metadata: Optional custom metadata object
    *
-   * Returns the new brane ID.
+   * Returns the new snapshot ID.
    */
-  commitBrane(collection: string, options?: any | undefined | null): string
-  /** Get the HEAD (most recent) brane for a collection */
-  getHeadBrane(collection: string): any
-  /** Get a specific brane by ID */
-  getBrane(collection: string, braneId: string): any
+  commitSnapshot(collection: string, options?: any | undefined | null): string
+  /** Get the HEAD (most recent) snapshot for a collection */
+  getHeadSnapshot(collection: string): any
+  /** Get a specific snapshot by ID */
+  getSnapshot(collection: string, snapshotId: string): any
   /**
-   * List branes for a collection
+   * List snapshots for a collection
    *
    * Arguments:
    * - collection: Collection name
    * - branch: Optional branch name (defaults to "main")
-   * - limit: Maximum number of branes to return
-   * - offset: Number of branes to skip
+   * - limit: Maximum number of snapshots to return
+   * - offset: Number of snapshots to skip
    */
-  listBranes(collection: string, branch?: string | undefined | null, limit?: number | undefined | null, offset?: number | undefined | null): any
+  listSnapshots(collection: string, branch?: string | undefined | null, limit?: number | undefined | null, offset?: number | undefined | null): any
   /**
-   * Get a document at a specific point in time (brane).
+   * Get a document at a specific point in time (snapshot).
    * Returns null if the document didn't exist or was deleted at that point.
    */
-  getDocumentAt(collection: string, docId: string, braneId: string): any | null
+  getDocumentAt(collection: string, docId: string, snapshotId: string): any | null
   /**
-   * List all documents at a specific point in time (brane).
-   * Reconstructs the full state by walking the brane chain.
+   * List all documents at a specific point in time (snapshot).
+   * Reconstructs the full state by walking the snapshot chain.
    */
-  listDocumentsAt(collection: string, braneId: string, limit?: number | undefined | null, offset?: number | undefined | null): Array<any>
+  listDocumentsAt(collection: string, snapshotId: string, limit?: number | undefined | null, offset?: number | undefined | null): Array<any>
   /**
    * Get the timeline of changes for a specific entity.
    * Returns a chronological list of when and how the entity changed.
@@ -109,16 +109,16 @@ export declare class Brane {
    */
   getTimeline(collection: string, docId: string, includeData?: boolean | undefined | null): any
   /**
-   * Get the String (diff) between two branes.
+   * Get the Delta (diff) between two snapshots.
    * Returns all changes (created, modified, deleted) that occurred.
    */
-  getString(collection: string, fromBrane: string, toBrane: string): any
-  /** Set a report for a brane (e.g., LLM-generated summary) */
-  setBraneReport(collection: string, braneId: string, reportType: string, content: any): void
-  /** Get a report for a brane */
-  getBraneReport(collection: string, braneId: string, reportType: string): any | null
-  /** Set a report for a string (diff between branes) */
-  setStringReport(collection: string, fromBrane: string, toBrane: string, reportType: string, content: any): void
-  /** Get a report for a string */
-  getStringReport(collection: string, fromBrane: string, toBrane: string, reportType: string): any | null
+  getDelta(collection: string, fromSnapshot: string, toSnapshot: string): any
+  /** Set a report for a snapshot (e.g., LLM-generated summary) */
+  setSnapshotReport(collection: string, snapshotId: string, reportType: string, content: any): void
+  /** Get a report for a snapshot */
+  getSnapshotReport(collection: string, snapshotId: string, reportType: string): any | null
+  /** Set a report for a delta (diff between snapshots) */
+  setDeltaReport(collection: string, fromSnapshot: string, toSnapshot: string, reportType: string, content: any): void
+  /** Get a report for a delta */
+  getDeltaReport(collection: string, fromSnapshot: string, toSnapshot: string, reportType: string): any | null
 }

@@ -927,9 +927,9 @@ const html = `<!DOCTYPE html>
 
         // Calculate transform values
         // Active: centered, no tilt
-        // Background: all at same angle facing left, spread out horizontally
-        const baseAngle = -45; // All background branes tilt left at this angle
-        const spacing = 400; // Horizontal spacing between branes
+        // Background: slight angle, spread out horizontally for better visibility
+        const baseAngle = 15; // Slight tilt for depth (was -45)
+        const spacing = 550; // Wider spacing to show adjacent branes clearly (was 400)
 
         let translateX, translateZ, rotateY, scale, opacity;
 
@@ -941,10 +941,10 @@ const html = `<!DOCTYPE html>
           opacity = 1;
         } else {
           translateX = offset * spacing;
-          translateZ = -200 - absOffset * 50; // Push back into distance
-          rotateY = baseAngle; // Same angle for all background branes
-          scale = 0.75 - absOffset * 0.05; // Slightly smaller in background
-          opacity = Math.max(0.4, 0.8 - absOffset * 0.15);
+          translateZ = -80 - absOffset * 30; // Less depth, keep branes more visible (was -200 - absOffset * 50)
+          rotateY = offset < 0 ? baseAngle : -baseAngle; // Tilt away from center (left tilts right, right tilts left)
+          scale = 0.85 - absOffset * 0.03; // Larger scale for better visibility (was 0.75 - absOffset * 0.05)
+          opacity = Math.max(0.6, 0.9 - absOffset * 0.1); // Higher opacity (was 0.4, 0.8)
         }
 
         panel.style.transform = \`translateX(\${translateX}px) translateZ(\${translateZ}px) rotateY(\${rotateY}deg) scale(\${scale})\`;
@@ -966,6 +966,9 @@ const html = `<!DOCTYPE html>
 
       // Update side panel
       updateStringsPanel(branes[activeIndex]);
+
+      // Redraw strings after transition completes (strings now only show for adjacent branes)
+      setTimeout(drawStrings, 550);
     }
 
     function selectBraneByIndex(idx) {
@@ -1219,19 +1222,24 @@ const html = `<!DOCTYPE html>
       const containerRect = container.getBoundingClientRect();
       overlay.attr('width', container.scrollWidth).attr('height', container.clientHeight);
 
-      // For each brane (except first), draw strings to previous brane
-      for (let i = 1; i < branes.length; i++) {
-        const prevBrane = branes[i - 1];
-        const currBrane = branes[i];
+      // Only draw strings for adjacent branes (active-1 to active, and active to active+1)
+      const adjacentPairs = [];
+      if (activeIndex > 0) {
+        adjacentPairs.push({ prev: branes[activeIndex - 1], curr: branes[activeIndex], side: 'left' });
+      }
+      if (activeIndex < branes.length - 1) {
+        adjacentPairs.push({ prev: branes[activeIndex], curr: branes[activeIndex + 1], side: 'right' });
+      }
 
-        if (!currBrane.string || !currBrane.string.changes) continue;
+      adjacentPairs.forEach(({ prev: prevBrane, curr: currBrane, side }) => {
+        if (!currBrane.string || !currBrane.string.changes) return;
 
         const prevElements = braneNodeElements[prevBrane.id] || {};
         const currElements = braneNodeElements[currBrane.id] || {};
 
         const prevPanel = document.getElementById('brane-' + prevBrane.id);
         const currPanel = document.getElementById('brane-' + currBrane.id);
-        if (!prevPanel || !currPanel) continue;
+        if (!prevPanel || !currPanel) return;
 
         // Draw string for each changed node
         currBrane.string.changes.forEach(change => {
@@ -1272,16 +1280,20 @@ const html = `<!DOCTYPE html>
 
           if (x1 === undefined || x2 === undefined) return;
 
-          // Draw curved line
+          // Draw curved arc (bowing downward like a hanging cable)
           const midX = (x1 + x2) / 2;
-          const controlY = (y1 + y2) / 2;
+          const midY = (y1 + y2) / 2;
+          const distance = Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
+          const arcHeight = Math.min(80, distance * 0.25); // Arc depth proportional to distance
+          const controlY = midY + arcHeight; // Bow downward
+
           const path = 'M' + x1 + ',' + y1 + ' Q' + midX + ',' + controlY + ' ' + x2 + ',' + y2;
 
           overlay.append('path')
             .attr('class', 'string-line ' + change.operation)
             .attr('d', path);
         });
-      }
+      });
     }
 
     // ========== SELECTION HANDLERS ==========

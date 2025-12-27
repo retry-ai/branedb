@@ -46,7 +46,9 @@ BraneDB stores **structure and references**, not source content. For code reposi
 10. [User Experience](#user-experience)
 11. [Implementation Roadmap](#implementation-roadmap)
 12. [Business Model](#business-model)
-13. [Future Considerations](#future-considerations)
+13. [Competitive Landscape](#competitive-landscape)
+14. [Vertical Opportunities](#vertical-opportunities)
+15. [Future Considerations](#future-considerations)
 
 ---
 
@@ -1335,6 +1337,176 @@ async function ragQuery(question: string) {
 
 ---
 
+## Competitive Landscape
+
+### Market Analysis
+
+The temporal graph + RAG space is emerging but fragmented. No single solution combines full temporal versioning with LLM-powered semantic analysis. This creates a strategic window for BraneDB.
+
+### Competitor Comparison
+
+| Solution | Temporal Features | LLM/RAG | Primary Focus | Business Model |
+|----------|-------------------|---------|---------------|----------------|
+| **Microsoft GraphRAG** | ❌ Static snapshots | ✅ Strong | Research toolkit for document Q&A | Open-source (no commercial) |
+| **Fluree** | ✅ Time-travel, immutable ledger | ⚠️ Partial (data prep) | Enterprise KG with auditability | Open-core + enterprise |
+| **TerminusDB** | ✅ Git-like versioning | ❌ None | Data collaboration | Open-source + cloud |
+| **XTDB** | ✅ Bitemporal | ❌ None | Audit logs, compliance | Open-source |
+| **Zep/Graphiti** | ✅ Temporal KG | ✅ Strong | LLM conversation memory | Commercial SaaS |
+| **Memgraph** | ❌ Real-time only | ⚠️ Adding | Real-time analytics | Commercial + community |
+| **Neo4j** | ❌ Manual modeling | ⚠️ External | General-purpose graph | Open-core + cloud |
+| **WhyHow** | ⚠️ LLM-filtered | ✅ Strong | Low-code KG for RAG | Startup (beta) |
+| **BraneDB** | ✅ Branes + Strings | ✅ BraneRAG | **Temporal RAG + Semantic Diffs** | **OSS + Commercial** |
+
+### Detailed Competitor Analysis
+
+#### Microsoft GraphRAG
+- **Positioning**: Research technique for building knowledge graphs from text
+- **Strength**: Demonstrates LLM + graph synergy for better QA
+- **Weakness**: No temporal dimension - treats knowledge as frozen
+- **Threat Level**: Low (research project, not product)
+
+#### Fluree
+- **Positioning**: "Secure Knowledge Graph for Trusted AI"
+- **Strength**: Time-travel queries, immutable ledger, DoD customers, Gartner Cool Vendor 2024
+- **Weakness**: No semantic diffs, no LLM-generated reports
+- **Threat Level**: Medium-High (could add LLM features)
+- **Watch**: They have MCP server implementation already
+
+#### TerminusDB
+- **Positioning**: "Git for Data" - collaborative database
+- **Strength**: Full version control with branching/merging
+- **Weakness**: No AI/RAG capabilities
+- **Threat Level**: Low (different focus)
+
+#### Zep/Graphiti
+- **Positioning**: Temporal KG for LLM agent memory
+- **Strength**: Purpose-built for LLM context, benchmark results
+- **Weakness**: Focused on conversation memory, not knowledge evolution
+- **Threat Level**: Medium (closest competitor in temporal + LLM)
+- **Differentiation**: BraneDB targets knowledge bases; Zep targets chat history
+
+#### Neo4j
+- **Positioning**: Market-leading general-purpose graph DB
+- **Strength**: Massive adoption, ecosystem, enterprise trust
+- **Weakness**: No native temporal features, requires manual versioning
+- **Threat Level**: Low-Medium (would need significant investment to compete)
+
+### BraneDB's Unique Position
+
+```
+                     Temporal Versioning
+                            ▲
+                            │
+              Fluree ───────┼─────── BraneDB
+              (time-travel  │        (Branes + Strings +
+               but no       │         semantic diffs +
+               semantic)    │         LLM reports)
+                            │
+    ────────────────────────┼────────────────────────
+    No LLM                  │                Rich LLM
+    Integration             │                Integration
+                            │
+              TerminusDB ───┼─────── Zep/Graphiti
+              XTDB          │        (temporal but
+              (versioning   │         chat-focused)
+               but no AI)   │
+                            │
+                            ▼
+                     Static/No Versioning
+                     (Neo4j, Memgraph, MS GraphRAG)
+```
+
+**BraneDB occupies the unique quadrant**: Full temporal versioning + Rich LLM integration + Semantic understanding of changes.
+
+### Competitive Moat: Semantic Diffs
+
+The "String" concept is BraneDB's defensible differentiator:
+
+> "Instead of just listing changed triples, a String summarizes *why* a community split or an entity was deprecated."
+
+No competitor offers this. Fluree has time-travel but not semantic understanding. Zep has LLM integration but not knowledge evolution tracking. This "evolution narrative" capability is novel.
+
+---
+
+## Vertical Opportunities
+
+Beyond software codebases and SEO, temporal RAG enables high-value applications across multiple verticals.
+
+### Validated Verticals
+
+| Vertical | Evolving Knowledge | BraneDB Value Proposition |
+|----------|-------------------|---------------------------|
+| **Legal** | Laws, regulations, contracts with amendments | Track statute changes, auto-diff versions, answer "How did Section X change?" |
+| **Medical/Clinical** | Patient records, treatment guidelines | Patient timeline graphs, treatment evolution, predictive insights |
+| **Financial/Regulatory** | Compliance rules, SEC filings, reports | Regulatory change tracking, automatic report diffs, audit trails |
+| **Scientific Literature** | Research consensus, publication history | Track how understanding evolves, summarize field changes |
+
+### Legal Vertical Deep Dive
+
+**Market Signal**: Thomson Reuters built Westlaw's "Statutes Compare" - custom tool for law version diffs. This validates demand.
+
+**Pain Points**:
+- Lawyers spend hours manually comparing law versions
+- Contract revisions need careful tracking
+- Regulatory compliance requires historical state queries
+
+**BraneDB Solution**:
+```
+Query: "Show changes to Section 10(b) between 2018 and 2021"
+
+Response:
+- Brane 2018-01: Original text [link to source]
+- String 2019-06: Amendment added clause (c) [link to legislation]
+- String 2021-03: Penalty amounts updated [link to legislation]
+- Summary: "Two amendments strengthened enforcement provisions..."
+```
+
+**Go-to-Market**: Partner with legal tech companies or offer "BraneDB Legal" vertical solution.
+
+### Medical Vertical Deep Dive
+
+**Market Signal**: Research shows temporal KGs improve disorder prediction. WhyHow demonstrated medical transcript → temporal graph.
+
+**Pain Points**:
+- Patient history scattered across systems
+- Treatment guidelines change; hard to track what was recommended when
+- Clinical decision support needs temporal context
+
+**BraneDB Solution**:
+```
+Query: "What interventions preceded improvement in patient's blood pressure?"
+
+Response:
+- Timeline of patient states (Branes)
+- Medication changes (Strings with dates)
+- Correlation with outcomes
+- Links to relevant guidelines at each point in time
+```
+
+**Consideration**: HIPAA compliance, data sensitivity. Enterprise/on-prem deployment likely required.
+
+### Vertical Expansion Strategy
+
+```
+Phase 1: Software Development (current)
+         ↓
+Phase 2: SEO / Competitive Intelligence
+         ↓
+Phase 3: Legal (proven demand, high value)
+         ↓
+Phase 4: Financial / Regulatory
+         ↓
+Phase 5: Medical (high value but complex compliance)
+```
+
+Each vertical can be served by the same core BraneDB + BraneRAG infrastructure with domain-specific:
+- Parsers/connectors (law databases, medical records, financial filings)
+- Community detection rules
+- Report templates
+- Compliance features
+
+---
+
 ## Future Considerations
 
 ### Branching
@@ -1447,12 +1619,24 @@ const recentStrings = await db.getString('seo', weekAgo, today);
 
 ---
 
-*Document Version: 0.2*
+*Document Version: 0.3*
 *Last Updated: December 2024*
 
 ---
 
 ## Changelog
+
+### v0.3
+- Added comprehensive "Competitive Landscape" section:
+  - Detailed competitor comparison table (MS GraphRAG, Fluree, TerminusDB, XTDB, Zep, Neo4j, etc.)
+  - Individual competitor analysis with threat levels
+  - Market positioning quadrant
+  - Competitive moat analysis (semantic diffs)
+- Added "Vertical Opportunities" section:
+  - Legal, Medical, Financial, Scientific verticals
+  - Legal and Medical deep dives with market signals
+  - Vertical expansion strategy
+- Added references to external research and market validation
 
 ### v0.2
 - Added "Metadata-Only Storage" architecture (no code stored, links to GitHub)

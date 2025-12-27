@@ -1,0 +1,1406 @@
+{
+  "name": "schema-lib",
+  "description": "A TypeScript schema validation library evolution (inspired by Zod)",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "date": "2023-01-15",
+      "description": "Initial release - basic primitive validators",
+      "entities": [
+        {
+          "id": "func:parse",
+          "name": "parse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse and validate input against a schema",
+          "params": ["input: unknown", "schema: Validator"],
+          "returns": "T",
+          "calls": ["func:validate"],
+          "lines": 15
+        },
+        {
+          "id": "func:validate",
+          "name": "validate",
+          "type": "function",
+          "file": "src/validator.ts",
+          "description": "Internal validation logic",
+          "params": ["input: unknown", "schema: Validator"],
+          "returns": "ValidationResult",
+          "lines": 25
+        },
+        {
+          "id": "class:StringValidator",
+          "name": "StringValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates string values",
+          "methods": ["parse", "min", "max", "email", "url"],
+          "implements": ["type:Validator"],
+          "lines": 45
+        },
+        {
+          "id": "class:NumberValidator",
+          "name": "NumberValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates numeric values",
+          "methods": ["parse", "min", "max", "int", "positive"],
+          "implements": ["type:Validator"],
+          "lines": 40
+        },
+        {
+          "id": "class:BooleanValidator",
+          "name": "BooleanValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates boolean values",
+          "methods": ["parse"],
+          "implements": ["type:Validator"],
+          "lines": 15
+        },
+        {
+          "id": "type:Validator",
+          "name": "Validator",
+          "type": "interface",
+          "file": "src/types.ts",
+          "description": "Base validator interface",
+          "fields": ["parse(input: unknown): T", "_type: T"],
+          "lines": 8
+        },
+        {
+          "id": "type:ValidationResult",
+          "name": "ValidationResult",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Result of validation",
+          "fields": ["success: boolean", "data?: T", "error?: ValidationError"],
+          "lines": 6
+        },
+        {
+          "id": "class:ValidationError",
+          "name": "ValidationError",
+          "type": "class",
+          "file": "src/error.ts",
+          "description": "Error thrown on validation failure",
+          "extends": ["Error"],
+          "methods": ["constructor", "format"],
+          "lines": 30
+        }
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2023-02-20",
+      "description": "Add object validation support",
+      "changes": {
+        "added": ["class:ObjectValidator", "func:shape"],
+        "modified": ["type:Validator"],
+        "removed": []
+      },
+      "entities": [
+        {
+          "id": "func:parse",
+          "name": "parse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse and validate input against a schema",
+          "params": ["input: unknown", "schema: Validator"],
+          "returns": "T",
+          "calls": ["func:validate"],
+          "lines": 15
+        },
+        {
+          "id": "func:validate",
+          "name": "validate",
+          "type": "function",
+          "file": "src/validator.ts",
+          "description": "Internal validation logic",
+          "params": ["input: unknown", "schema: Validator"],
+          "returns": "ValidationResult",
+          "lines": 35
+        },
+        {
+          "id": "func:shape",
+          "name": "shape",
+          "type": "function",
+          "file": "src/object.ts",
+          "description": "Define object shape with nested validators",
+          "params": ["definition: Record<string, Validator>"],
+          "returns": "ObjectValidator",
+          "calls": ["class:ObjectValidator"],
+          "lines": 12
+        },
+        {
+          "id": "class:StringValidator",
+          "name": "StringValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates string values",
+          "methods": ["parse", "min", "max", "email", "url", "regex"],
+          "implements": ["type:Validator"],
+          "lines": 52
+        },
+        {
+          "id": "class:NumberValidator",
+          "name": "NumberValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates numeric values",
+          "methods": ["parse", "min", "max", "int", "positive", "negative"],
+          "implements": ["type:Validator"],
+          "lines": 48
+        },
+        {
+          "id": "class:BooleanValidator",
+          "name": "BooleanValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates boolean values",
+          "methods": ["parse"],
+          "implements": ["type:Validator"],
+          "lines": 15
+        },
+        {
+          "id": "class:ObjectValidator",
+          "name": "ObjectValidator",
+          "type": "class",
+          "file": "src/object.ts",
+          "description": "Validates object structures with nested schemas",
+          "methods": ["parse", "partial", "pick", "omit", "extend"],
+          "implements": ["type:Validator"],
+          "uses": ["class:StringValidator", "class:NumberValidator", "class:BooleanValidator"],
+          "lines": 85
+        },
+        {
+          "id": "type:Validator",
+          "name": "Validator",
+          "type": "interface",
+          "file": "src/types.ts",
+          "description": "Base validator interface with optional method",
+          "fields": ["parse(input: unknown): T", "_type: T", "optional(): Validator<T | undefined>"],
+          "lines": 12
+        },
+        {
+          "id": "type:ValidationResult",
+          "name": "ValidationResult",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Result of validation",
+          "fields": ["success: boolean", "data?: T", "error?: ValidationError"],
+          "lines": 6
+        },
+        {
+          "id": "class:ValidationError",
+          "name": "ValidationError",
+          "type": "class",
+          "file": "src/error.ts",
+          "description": "Error thrown on validation failure",
+          "extends": ["Error"],
+          "methods": ["constructor", "format", "flatten"],
+          "lines": 45
+        }
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "date": "2023-03-15",
+      "description": "Add array validation and enum support",
+      "changes": {
+        "added": ["class:ArrayValidator", "class:EnumValidator", "func:array", "func:enum"],
+        "modified": ["class:ObjectValidator"],
+        "removed": []
+      },
+      "entities": [
+        {
+          "id": "func:parse",
+          "name": "parse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse and validate input against a schema",
+          "params": ["input: unknown", "schema: Validator"],
+          "returns": "T",
+          "calls": ["func:validate"],
+          "lines": 15
+        },
+        {
+          "id": "func:validate",
+          "name": "validate",
+          "type": "function",
+          "file": "src/validator.ts",
+          "description": "Internal validation logic",
+          "params": ["input: unknown", "schema: Validator"],
+          "returns": "ValidationResult",
+          "lines": 42
+        },
+        {
+          "id": "func:shape",
+          "name": "shape",
+          "type": "function",
+          "file": "src/object.ts",
+          "description": "Define object shape with nested validators",
+          "params": ["definition: Record<string, Validator>"],
+          "returns": "ObjectValidator",
+          "calls": ["class:ObjectValidator"],
+          "lines": 12
+        },
+        {
+          "id": "func:array",
+          "name": "array",
+          "type": "function",
+          "file": "src/array.ts",
+          "description": "Create array validator for element type",
+          "params": ["element: Validator<T>"],
+          "returns": "ArrayValidator<T>",
+          "calls": ["class:ArrayValidator"],
+          "lines": 8
+        },
+        {
+          "id": "func:enum",
+          "name": "enum",
+          "type": "function",
+          "file": "src/enum.ts",
+          "description": "Create enum validator from values",
+          "params": ["values: readonly T[]"],
+          "returns": "EnumValidator<T>",
+          "calls": ["class:EnumValidator"],
+          "lines": 10
+        },
+        {
+          "id": "class:StringValidator",
+          "name": "StringValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates string values",
+          "methods": ["parse", "min", "max", "email", "url", "regex", "uuid"],
+          "implements": ["type:Validator"],
+          "lines": 60
+        },
+        {
+          "id": "class:NumberValidator",
+          "name": "NumberValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates numeric values",
+          "methods": ["parse", "min", "max", "int", "positive", "negative", "finite"],
+          "implements": ["type:Validator"],
+          "lines": 55
+        },
+        {
+          "id": "class:BooleanValidator",
+          "name": "BooleanValidator",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Validates boolean values",
+          "methods": ["parse"],
+          "implements": ["type:Validator"],
+          "lines": 15
+        },
+        {
+          "id": "class:ObjectValidator",
+          "name": "ObjectValidator",
+          "type": "class",
+          "file": "src/object.ts",
+          "description": "Validates object structures with nested schemas",
+          "methods": ["parse", "partial", "pick", "omit", "extend", "merge", "strict"],
+          "implements": ["type:Validator"],
+          "uses": ["class:StringValidator", "class:NumberValidator", "class:BooleanValidator", "class:ArrayValidator"],
+          "lines": 110
+        },
+        {
+          "id": "class:ArrayValidator",
+          "name": "ArrayValidator",
+          "type": "class",
+          "file": "src/array.ts",
+          "description": "Validates arrays with element type checking",
+          "methods": ["parse", "min", "max", "length", "nonempty"],
+          "implements": ["type:Validator"],
+          "lines": 55
+        },
+        {
+          "id": "class:EnumValidator",
+          "name": "EnumValidator",
+          "type": "class",
+          "file": "src/enum.ts",
+          "description": "Validates enum values from a set",
+          "methods": ["parse", "extract", "exclude"],
+          "implements": ["type:Validator"],
+          "lines": 35
+        },
+        {
+          "id": "type:Validator",
+          "name": "Validator",
+          "type": "interface",
+          "file": "src/types.ts",
+          "description": "Base validator interface",
+          "fields": ["parse(input: unknown): T", "_type: T", "optional(): Validator<T | undefined>"],
+          "lines": 12
+        },
+        {
+          "id": "type:ValidationResult",
+          "name": "ValidationResult",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Result of validation",
+          "fields": ["success: boolean", "data?: T", "error?: ValidationError"],
+          "lines": 6
+        },
+        {
+          "id": "class:ValidationError",
+          "name": "ValidationError",
+          "type": "class",
+          "file": "src/error.ts",
+          "description": "Error thrown on validation failure",
+          "extends": ["Error"],
+          "methods": ["constructor", "format", "flatten"],
+          "lines": 45
+        }
+      ]
+    },
+    {
+      "version": "2.0.0",
+      "date": "2023-06-01",
+      "description": "BREAKING: Rename Validator -> Schema, add safeParse",
+      "changes": {
+        "added": ["func:safeParse", "class:ZodError", "type:Schema", "type:SafeParseResult"],
+        "modified": [],
+        "removed": ["type:Validator", "class:ValidationError", "type:ValidationResult"],
+        "renamed": [
+          {"from": "StringValidator", "to": "ZodString"},
+          {"from": "NumberValidator", "to": "ZodNumber"},
+          {"from": "BooleanValidator", "to": "ZodBoolean"},
+          {"from": "ObjectValidator", "to": "ZodObject"},
+          {"from": "ArrayValidator", "to": "ZodArray"},
+          {"from": "EnumValidator", "to": "ZodEnum"}
+        ]
+      },
+      "entities": [
+        {
+          "id": "func:parse",
+          "name": "parse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse and validate input, throws on error",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "T",
+          "calls": ["func:validate"],
+          "lines": 18
+        },
+        {
+          "id": "func:safeParse",
+          "name": "safeParse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse without throwing, returns result object",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "SafeParseResult<T>",
+          "calls": ["func:validate"],
+          "lines": 22
+        },
+        {
+          "id": "func:validate",
+          "name": "validate",
+          "type": "function",
+          "file": "src/validator.ts",
+          "description": "Internal validation logic",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "SafeParseResult",
+          "lines": 50
+        },
+        {
+          "id": "func:shape",
+          "name": "object",
+          "type": "function",
+          "file": "src/object.ts",
+          "description": "Define object schema with nested validators",
+          "params": ["definition: Record<string, Schema>"],
+          "returns": "ZodObject",
+          "calls": ["class:ZodObject"],
+          "lines": 12
+        },
+        {
+          "id": "func:array",
+          "name": "array",
+          "type": "function",
+          "file": "src/array.ts",
+          "description": "Create array schema for element type",
+          "params": ["element: Schema<T>"],
+          "returns": "ZodArray<T>",
+          "calls": ["class:ZodArray"],
+          "lines": 8
+        },
+        {
+          "id": "func:enum",
+          "name": "enum",
+          "type": "function",
+          "file": "src/enum.ts",
+          "description": "Create enum schema from values",
+          "params": ["values: readonly T[]"],
+          "returns": "ZodEnum<T>",
+          "calls": ["class:ZodEnum"],
+          "lines": 10
+        },
+        {
+          "id": "class:ZodString",
+          "name": "ZodString",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "String schema with validation methods",
+          "methods": ["parse", "safeParse", "min", "max", "email", "url", "regex", "uuid", "trim", "toLowerCase"],
+          "implements": ["type:Schema"],
+          "lines": 85
+        },
+        {
+          "id": "class:ZodNumber",
+          "name": "ZodNumber",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Number schema with validation methods",
+          "methods": ["parse", "safeParse", "min", "max", "int", "positive", "negative", "finite", "multipleOf"],
+          "implements": ["type:Schema"],
+          "lines": 75
+        },
+        {
+          "id": "class:ZodBoolean",
+          "name": "ZodBoolean",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Boolean schema",
+          "methods": ["parse", "safeParse"],
+          "implements": ["type:Schema"],
+          "lines": 20
+        },
+        {
+          "id": "class:ZodObject",
+          "name": "ZodObject",
+          "type": "class",
+          "file": "src/object.ts",
+          "description": "Object schema with shape definition",
+          "methods": ["parse", "safeParse", "partial", "pick", "omit", "extend", "merge", "strict", "passthrough"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodString", "class:ZodNumber", "class:ZodBoolean", "class:ZodArray"],
+          "lines": 140
+        },
+        {
+          "id": "class:ZodArray",
+          "name": "ZodArray",
+          "type": "class",
+          "file": "src/array.ts",
+          "description": "Array schema with element validation",
+          "methods": ["parse", "safeParse", "min", "max", "length", "nonempty"],
+          "implements": ["type:Schema"],
+          "lines": 65
+        },
+        {
+          "id": "class:ZodEnum",
+          "name": "ZodEnum",
+          "type": "class",
+          "file": "src/enum.ts",
+          "description": "Enum schema from literal values",
+          "methods": ["parse", "safeParse", "extract", "exclude"],
+          "implements": ["type:Schema"],
+          "lines": 40
+        },
+        {
+          "id": "type:Schema",
+          "name": "Schema",
+          "type": "interface",
+          "file": "src/types.ts",
+          "description": "Base schema interface (renamed from Validator)",
+          "fields": ["parse(input: unknown): T", "safeParse(input: unknown): SafeParseResult<T>", "_type: T", "optional(): Schema<T | undefined>", "nullable(): Schema<T | null>"],
+          "lines": 18
+        },
+        {
+          "id": "type:SafeParseResult",
+          "name": "SafeParseResult",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Discriminated union for parse results",
+          "fields": ["success: true, data: T | success: false, error: ZodError"],
+          "lines": 10
+        },
+        {
+          "id": "class:ZodError",
+          "name": "ZodError",
+          "type": "class",
+          "file": "src/error.ts",
+          "description": "Rich error type with issue tracking",
+          "extends": ["Error"],
+          "methods": ["constructor", "format", "flatten", "issues", "addIssue"],
+          "lines": 80
+        },
+        {
+          "id": "type:ZodIssue",
+          "name": "ZodIssue",
+          "type": "type",
+          "file": "src/error.ts",
+          "description": "Individual validation issue",
+          "fields": ["code: ZodIssueCode", "path: (string|number)[]", "message: string"],
+          "lines": 8
+        }
+      ]
+    },
+    {
+      "version": "2.1.0",
+      "date": "2023-08-10",
+      "description": "Add transforms and coercion",
+      "changes": {
+        "added": ["func:transform", "func:coerce", "class:ZodEffects", "class:ZodCoerce"],
+        "modified": ["type:Schema", "class:ZodString", "class:ZodNumber"],
+        "removed": []
+      },
+      "entities": [
+        {
+          "id": "func:parse",
+          "name": "parse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse and validate input, throws on error",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "T",
+          "calls": ["func:validate"],
+          "lines": 18
+        },
+        {
+          "id": "func:safeParse",
+          "name": "safeParse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse without throwing, returns result object",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "SafeParseResult<T>",
+          "calls": ["func:validate"],
+          "lines": 22
+        },
+        {
+          "id": "func:validate",
+          "name": "validate",
+          "type": "function",
+          "file": "src/validator.ts",
+          "description": "Internal validation logic with transform support",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "SafeParseResult",
+          "lines": 65
+        },
+        {
+          "id": "func:transform",
+          "name": "transform",
+          "type": "function",
+          "file": "src/effects.ts",
+          "description": "Transform parsed value to different type",
+          "params": ["schema: Schema<T>", "fn: (val: T) => U"],
+          "returns": "ZodEffects<U>",
+          "calls": ["class:ZodEffects"],
+          "lines": 15
+        },
+        {
+          "id": "func:coerce",
+          "name": "coerce",
+          "type": "function",
+          "file": "src/coerce.ts",
+          "description": "Coerce input to target type before validation",
+          "params": [],
+          "returns": "ZodCoerce",
+          "calls": ["class:ZodCoerce"],
+          "lines": 10
+        },
+        {
+          "id": "func:shape",
+          "name": "object",
+          "type": "function",
+          "file": "src/object.ts",
+          "description": "Define object schema with nested validators",
+          "params": ["definition: Record<string, Schema>"],
+          "returns": "ZodObject",
+          "calls": ["class:ZodObject"],
+          "lines": 12
+        },
+        {
+          "id": "func:array",
+          "name": "array",
+          "type": "function",
+          "file": "src/array.ts",
+          "description": "Create array schema for element type",
+          "params": ["element: Schema<T>"],
+          "returns": "ZodArray<T>",
+          "calls": ["class:ZodArray"],
+          "lines": 8
+        },
+        {
+          "id": "func:enum",
+          "name": "enum",
+          "type": "function",
+          "file": "src/enum.ts",
+          "description": "Create enum schema from values",
+          "params": ["values: readonly T[]"],
+          "returns": "ZodEnum<T>",
+          "calls": ["class:ZodEnum"],
+          "lines": 10
+        },
+        {
+          "id": "class:ZodString",
+          "name": "ZodString",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "String schema with validation and transform methods",
+          "methods": ["parse", "safeParse", "min", "max", "email", "url", "regex", "uuid", "trim", "toLowerCase", "toUpperCase", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 105
+        },
+        {
+          "id": "class:ZodNumber",
+          "name": "ZodNumber",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Number schema with validation and transform methods",
+          "methods": ["parse", "safeParse", "min", "max", "int", "positive", "negative", "finite", "multipleOf", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 90
+        },
+        {
+          "id": "class:ZodBoolean",
+          "name": "ZodBoolean",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Boolean schema",
+          "methods": ["parse", "safeParse", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 25
+        },
+        {
+          "id": "class:ZodObject",
+          "name": "ZodObject",
+          "type": "class",
+          "file": "src/object.ts",
+          "description": "Object schema with shape definition",
+          "methods": ["parse", "safeParse", "partial", "pick", "omit", "extend", "merge", "strict", "passthrough", "transform"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodString", "class:ZodNumber", "class:ZodBoolean", "class:ZodArray", "class:ZodEffects"],
+          "lines": 160
+        },
+        {
+          "id": "class:ZodArray",
+          "name": "ZodArray",
+          "type": "class",
+          "file": "src/array.ts",
+          "description": "Array schema with element validation",
+          "methods": ["parse", "safeParse", "min", "max", "length", "nonempty", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 75
+        },
+        {
+          "id": "class:ZodEnum",
+          "name": "ZodEnum",
+          "type": "class",
+          "file": "src/enum.ts",
+          "description": "Enum schema from literal values",
+          "methods": ["parse", "safeParse", "extract", "exclude"],
+          "implements": ["type:Schema"],
+          "lines": 40
+        },
+        {
+          "id": "class:ZodEffects",
+          "name": "ZodEffects",
+          "type": "class",
+          "file": "src/effects.ts",
+          "description": "Wrapper for transforms, refinements, and preprocessing",
+          "methods": ["parse", "safeParse", "refine", "superRefine"],
+          "implements": ["type:Schema"],
+          "lines": 70
+        },
+        {
+          "id": "class:ZodCoerce",
+          "name": "ZodCoerce",
+          "type": "class",
+          "file": "src/coerce.ts",
+          "description": "Coercion utilities for type conversion",
+          "methods": ["string", "number", "boolean", "date"],
+          "uses": ["class:ZodString", "class:ZodNumber", "class:ZodBoolean"],
+          "lines": 45
+        },
+        {
+          "id": "type:Schema",
+          "name": "Schema",
+          "type": "interface",
+          "file": "src/types.ts",
+          "description": "Base schema interface with transform support",
+          "fields": ["parse(input: unknown): T", "safeParse(input: unknown): SafeParseResult<T>", "_type: T", "_output: O", "optional(): Schema", "nullable(): Schema", "transform<U>(fn): ZodEffects<U>"],
+          "lines": 24
+        },
+        {
+          "id": "type:SafeParseResult",
+          "name": "SafeParseResult",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Discriminated union for parse results",
+          "fields": ["success: true, data: T | success: false, error: ZodError"],
+          "lines": 10
+        },
+        {
+          "id": "class:ZodError",
+          "name": "ZodError",
+          "type": "class",
+          "file": "src/error.ts",
+          "description": "Rich error type with issue tracking",
+          "extends": ["Error"],
+          "methods": ["constructor", "format", "flatten", "issues", "addIssue"],
+          "lines": 80
+        },
+        {
+          "id": "type:ZodIssue",
+          "name": "ZodIssue",
+          "type": "type",
+          "file": "src/error.ts",
+          "description": "Individual validation issue",
+          "fields": ["code: ZodIssueCode", "path: (string|number)[]", "message: string"],
+          "lines": 8
+        }
+      ]
+    },
+    {
+      "version": "2.2.0",
+      "date": "2023-10-05",
+      "description": "Add unions, intersections, and discriminated unions",
+      "changes": {
+        "added": ["class:ZodUnion", "class:ZodIntersection", "class:ZodDiscriminatedUnion", "func:union", "func:intersection", "func:discriminatedUnion"],
+        "modified": ["class:ZodObject"],
+        "removed": []
+      },
+      "entities": [
+        {
+          "id": "func:parse",
+          "name": "parse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse and validate input, throws on error",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "T",
+          "calls": ["func:validate"],
+          "lines": 18
+        },
+        {
+          "id": "func:safeParse",
+          "name": "safeParse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse without throwing, returns result object",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "SafeParseResult<T>",
+          "calls": ["func:validate"],
+          "lines": 22
+        },
+        {
+          "id": "func:validate",
+          "name": "validate",
+          "type": "function",
+          "file": "src/validator.ts",
+          "description": "Internal validation logic with transform support",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "SafeParseResult",
+          "lines": 75
+        },
+        {
+          "id": "func:transform",
+          "name": "transform",
+          "type": "function",
+          "file": "src/effects.ts",
+          "description": "Transform parsed value to different type",
+          "params": ["schema: Schema<T>", "fn: (val: T) => U"],
+          "returns": "ZodEffects<U>",
+          "calls": ["class:ZodEffects"],
+          "lines": 15
+        },
+        {
+          "id": "func:coerce",
+          "name": "coerce",
+          "type": "function",
+          "file": "src/coerce.ts",
+          "description": "Coerce input to target type before validation",
+          "params": [],
+          "returns": "ZodCoerce",
+          "calls": ["class:ZodCoerce"],
+          "lines": 10
+        },
+        {
+          "id": "func:shape",
+          "name": "object",
+          "type": "function",
+          "file": "src/object.ts",
+          "description": "Define object schema with nested validators",
+          "params": ["definition: Record<string, Schema>"],
+          "returns": "ZodObject",
+          "calls": ["class:ZodObject"],
+          "lines": 12
+        },
+        {
+          "id": "func:array",
+          "name": "array",
+          "type": "function",
+          "file": "src/array.ts",
+          "description": "Create array schema for element type",
+          "params": ["element: Schema<T>"],
+          "returns": "ZodArray<T>",
+          "calls": ["class:ZodArray"],
+          "lines": 8
+        },
+        {
+          "id": "func:enum",
+          "name": "enum",
+          "type": "function",
+          "file": "src/enum.ts",
+          "description": "Create enum schema from values",
+          "params": ["values: readonly T[]"],
+          "returns": "ZodEnum<T>",
+          "calls": ["class:ZodEnum"],
+          "lines": 10
+        },
+        {
+          "id": "func:union",
+          "name": "union",
+          "type": "function",
+          "file": "src/union.ts",
+          "description": "Create union of schemas (A | B | C)",
+          "params": ["schemas: Schema[]"],
+          "returns": "ZodUnion",
+          "calls": ["class:ZodUnion"],
+          "lines": 12
+        },
+        {
+          "id": "func:intersection",
+          "name": "intersection",
+          "type": "function",
+          "file": "src/intersection.ts",
+          "description": "Create intersection of schemas (A & B)",
+          "params": ["left: Schema", "right: Schema"],
+          "returns": "ZodIntersection",
+          "calls": ["class:ZodIntersection"],
+          "lines": 10
+        },
+        {
+          "id": "func:discriminatedUnion",
+          "name": "discriminatedUnion",
+          "type": "function",
+          "file": "src/union.ts",
+          "description": "Create discriminated union with key",
+          "params": ["discriminator: string", "schemas: Schema[]"],
+          "returns": "ZodDiscriminatedUnion",
+          "calls": ["class:ZodDiscriminatedUnion"],
+          "lines": 18
+        },
+        {
+          "id": "class:ZodString",
+          "name": "ZodString",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "String schema with validation and transform methods",
+          "methods": ["parse", "safeParse", "min", "max", "email", "url", "regex", "uuid", "trim", "toLowerCase", "toUpperCase", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 105
+        },
+        {
+          "id": "class:ZodNumber",
+          "name": "ZodNumber",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Number schema with validation and transform methods",
+          "methods": ["parse", "safeParse", "min", "max", "int", "positive", "negative", "finite", "multipleOf", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 90
+        },
+        {
+          "id": "class:ZodBoolean",
+          "name": "ZodBoolean",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Boolean schema",
+          "methods": ["parse", "safeParse", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 25
+        },
+        {
+          "id": "class:ZodObject",
+          "name": "ZodObject",
+          "type": "class",
+          "file": "src/object.ts",
+          "description": "Object schema with shape definition and composition",
+          "methods": ["parse", "safeParse", "partial", "pick", "omit", "extend", "merge", "strict", "passthrough", "transform", "and", "or"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodString", "class:ZodNumber", "class:ZodBoolean", "class:ZodArray", "class:ZodEffects", "class:ZodUnion", "class:ZodIntersection"],
+          "lines": 185
+        },
+        {
+          "id": "class:ZodArray",
+          "name": "ZodArray",
+          "type": "class",
+          "file": "src/array.ts",
+          "description": "Array schema with element validation",
+          "methods": ["parse", "safeParse", "min", "max", "length", "nonempty", "transform"],
+          "implements": ["type:Schema"],
+          "lines": 75
+        },
+        {
+          "id": "class:ZodEnum",
+          "name": "ZodEnum",
+          "type": "class",
+          "file": "src/enum.ts",
+          "description": "Enum schema from literal values",
+          "methods": ["parse", "safeParse", "extract", "exclude"],
+          "implements": ["type:Schema"],
+          "lines": 40
+        },
+        {
+          "id": "class:ZodEffects",
+          "name": "ZodEffects",
+          "type": "class",
+          "file": "src/effects.ts",
+          "description": "Wrapper for transforms, refinements, and preprocessing",
+          "methods": ["parse", "safeParse", "refine", "superRefine"],
+          "implements": ["type:Schema"],
+          "lines": 70
+        },
+        {
+          "id": "class:ZodCoerce",
+          "name": "ZodCoerce",
+          "type": "class",
+          "file": "src/coerce.ts",
+          "description": "Coercion utilities for type conversion",
+          "methods": ["string", "number", "boolean", "date"],
+          "uses": ["class:ZodString", "class:ZodNumber", "class:ZodBoolean"],
+          "lines": 45
+        },
+        {
+          "id": "class:ZodUnion",
+          "name": "ZodUnion",
+          "type": "class",
+          "file": "src/union.ts",
+          "description": "Union type schema (A | B | C)",
+          "methods": ["parse", "safeParse", "options"],
+          "implements": ["type:Schema"],
+          "lines": 55
+        },
+        {
+          "id": "class:ZodIntersection",
+          "name": "ZodIntersection",
+          "type": "class",
+          "file": "src/intersection.ts",
+          "description": "Intersection type schema (A & B)",
+          "methods": ["parse", "safeParse"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodObject"],
+          "lines": 45
+        },
+        {
+          "id": "class:ZodDiscriminatedUnion",
+          "name": "ZodDiscriminatedUnion",
+          "type": "class",
+          "file": "src/union.ts",
+          "description": "Discriminated union with efficient key lookup",
+          "methods": ["parse", "safeParse", "options", "discriminator"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodObject"],
+          "lines": 75
+        },
+        {
+          "id": "type:Schema",
+          "name": "Schema",
+          "type": "interface",
+          "file": "src/types.ts",
+          "description": "Base schema interface with full feature set",
+          "fields": ["parse(input: unknown): T", "safeParse(input: unknown): SafeParseResult<T>", "_type: T", "_output: O", "optional(): Schema", "nullable(): Schema", "transform<U>(fn): ZodEffects<U>", "or(schema): ZodUnion", "and(schema): ZodIntersection"],
+          "lines": 30
+        },
+        {
+          "id": "type:SafeParseResult",
+          "name": "SafeParseResult",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Discriminated union for parse results",
+          "fields": ["success: true, data: T | success: false, error: ZodError"],
+          "lines": 10
+        },
+        {
+          "id": "class:ZodError",
+          "name": "ZodError",
+          "type": "class",
+          "file": "src/error.ts",
+          "description": "Rich error type with issue tracking",
+          "extends": ["Error"],
+          "methods": ["constructor", "format", "flatten", "issues", "addIssue", "merge"],
+          "lines": 95
+        },
+        {
+          "id": "type:ZodIssue",
+          "name": "ZodIssue",
+          "type": "type",
+          "file": "src/error.ts",
+          "description": "Individual validation issue",
+          "fields": ["code: ZodIssueCode", "path: (string|number)[]", "message: string"],
+          "lines": 8
+        }
+      ]
+    },
+    {
+      "version": "3.0.0",
+      "date": "2024-01-20",
+      "description": "TypeScript inference, branded types, and performance",
+      "changes": {
+        "added": ["type:infer", "class:ZodBranded", "class:ZodPipeline", "class:ZodReadonly", "func:brand", "func:pipe", "func:readonly"],
+        "modified": ["type:Schema", "class:ZodObject", "func:validate"],
+        "removed": []
+      },
+      "entities": [
+        {
+          "id": "func:parse",
+          "name": "parse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse and validate input, throws on error",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "T",
+          "calls": ["func:validate"],
+          "lines": 18
+        },
+        {
+          "id": "func:safeParse",
+          "name": "safeParse",
+          "type": "function",
+          "file": "src/index.ts",
+          "description": "Parse without throwing, returns result object",
+          "params": ["input: unknown", "schema: Schema"],
+          "returns": "SafeParseResult<T>",
+          "calls": ["func:validate"],
+          "lines": 22
+        },
+        {
+          "id": "func:validate",
+          "name": "validate",
+          "type": "function",
+          "file": "src/validator.ts",
+          "description": "Optimized internal validation with caching",
+          "params": ["input: unknown", "schema: Schema", "ctx?: ParseContext"],
+          "returns": "SafeParseResult",
+          "lines": 95
+        },
+        {
+          "id": "func:transform",
+          "name": "transform",
+          "type": "function",
+          "file": "src/effects.ts",
+          "description": "Transform parsed value to different type",
+          "params": ["schema: Schema<T>", "fn: (val: T) => U"],
+          "returns": "ZodEffects<U>",
+          "calls": ["class:ZodEffects"],
+          "lines": 15
+        },
+        {
+          "id": "func:coerce",
+          "name": "coerce",
+          "type": "function",
+          "file": "src/coerce.ts",
+          "description": "Coerce input to target type before validation",
+          "params": [],
+          "returns": "ZodCoerce",
+          "calls": ["class:ZodCoerce"],
+          "lines": 10
+        },
+        {
+          "id": "func:shape",
+          "name": "object",
+          "type": "function",
+          "file": "src/object.ts",
+          "description": "Define object schema with nested validators",
+          "params": ["definition: Record<string, Schema>"],
+          "returns": "ZodObject",
+          "calls": ["class:ZodObject"],
+          "lines": 12
+        },
+        {
+          "id": "func:array",
+          "name": "array",
+          "type": "function",
+          "file": "src/array.ts",
+          "description": "Create array schema for element type",
+          "params": ["element: Schema<T>"],
+          "returns": "ZodArray<T>",
+          "calls": ["class:ZodArray"],
+          "lines": 8
+        },
+        {
+          "id": "func:enum",
+          "name": "enum",
+          "type": "function",
+          "file": "src/enum.ts",
+          "description": "Create enum schema from values",
+          "params": ["values: readonly T[]"],
+          "returns": "ZodEnum<T>",
+          "calls": ["class:ZodEnum"],
+          "lines": 10
+        },
+        {
+          "id": "func:union",
+          "name": "union",
+          "type": "function",
+          "file": "src/union.ts",
+          "description": "Create union of schemas (A | B | C)",
+          "params": ["schemas: Schema[]"],
+          "returns": "ZodUnion",
+          "calls": ["class:ZodUnion"],
+          "lines": 12
+        },
+        {
+          "id": "func:intersection",
+          "name": "intersection",
+          "type": "function",
+          "file": "src/intersection.ts",
+          "description": "Create intersection of schemas (A & B)",
+          "params": ["left: Schema", "right: Schema"],
+          "returns": "ZodIntersection",
+          "calls": ["class:ZodIntersection"],
+          "lines": 10
+        },
+        {
+          "id": "func:discriminatedUnion",
+          "name": "discriminatedUnion",
+          "type": "function",
+          "file": "src/union.ts",
+          "description": "Create discriminated union with key",
+          "params": ["discriminator: string", "schemas: Schema[]"],
+          "returns": "ZodDiscriminatedUnion",
+          "calls": ["class:ZodDiscriminatedUnion"],
+          "lines": 18
+        },
+        {
+          "id": "func:brand",
+          "name": "brand",
+          "type": "function",
+          "file": "src/branded.ts",
+          "description": "Create branded/nominal type",
+          "params": ["schema: Schema<T>"],
+          "returns": "ZodBranded<T, B>",
+          "calls": ["class:ZodBranded"],
+          "lines": 12
+        },
+        {
+          "id": "func:pipe",
+          "name": "pipe",
+          "type": "function",
+          "file": "src/pipeline.ts",
+          "description": "Chain schema transformations",
+          "params": ["...schemas: Schema[]"],
+          "returns": "ZodPipeline",
+          "calls": ["class:ZodPipeline"],
+          "lines": 15
+        },
+        {
+          "id": "func:readonly",
+          "name": "readonly",
+          "type": "function",
+          "file": "src/readonly.ts",
+          "description": "Make schema output readonly",
+          "params": ["schema: Schema<T>"],
+          "returns": "ZodReadonly<T>",
+          "calls": ["class:ZodReadonly"],
+          "lines": 8
+        },
+        {
+          "id": "class:ZodString",
+          "name": "ZodString",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "String schema with validation and transform methods",
+          "methods": ["parse", "safeParse", "min", "max", "email", "url", "regex", "uuid", "cuid", "trim", "toLowerCase", "toUpperCase", "transform", "brand", "readonly"],
+          "implements": ["type:Schema"],
+          "lines": 125
+        },
+        {
+          "id": "class:ZodNumber",
+          "name": "ZodNumber",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Number schema with validation and transform methods",
+          "methods": ["parse", "safeParse", "min", "max", "int", "positive", "negative", "finite", "multipleOf", "transform", "brand", "readonly"],
+          "implements": ["type:Schema"],
+          "lines": 110
+        },
+        {
+          "id": "class:ZodBoolean",
+          "name": "ZodBoolean",
+          "type": "class",
+          "file": "src/primitives.ts",
+          "description": "Boolean schema",
+          "methods": ["parse", "safeParse", "transform", "brand", "readonly"],
+          "implements": ["type:Schema"],
+          "lines": 30
+        },
+        {
+          "id": "class:ZodObject",
+          "name": "ZodObject",
+          "type": "class",
+          "file": "src/object.ts",
+          "description": "Object schema with shape definition, composition, and caching",
+          "methods": ["parse", "safeParse", "partial", "required", "pick", "omit", "extend", "merge", "strict", "passthrough", "transform", "and", "or", "brand", "readonly", "keyof"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodString", "class:ZodNumber", "class:ZodBoolean", "class:ZodArray", "class:ZodEffects", "class:ZodUnion", "class:ZodIntersection", "class:ZodBranded", "class:ZodReadonly"],
+          "lines": 220
+        },
+        {
+          "id": "class:ZodArray",
+          "name": "ZodArray",
+          "type": "class",
+          "file": "src/array.ts",
+          "description": "Array schema with element validation",
+          "methods": ["parse", "safeParse", "min", "max", "length", "nonempty", "transform", "brand", "readonly"],
+          "implements": ["type:Schema"],
+          "lines": 90
+        },
+        {
+          "id": "class:ZodEnum",
+          "name": "ZodEnum",
+          "type": "class",
+          "file": "src/enum.ts",
+          "description": "Enum schema from literal values",
+          "methods": ["parse", "safeParse", "extract", "exclude", "brand"],
+          "implements": ["type:Schema"],
+          "lines": 50
+        },
+        {
+          "id": "class:ZodEffects",
+          "name": "ZodEffects",
+          "type": "class",
+          "file": "src/effects.ts",
+          "description": "Wrapper for transforms, refinements, and preprocessing",
+          "methods": ["parse", "safeParse", "refine", "superRefine"],
+          "implements": ["type:Schema"],
+          "lines": 70
+        },
+        {
+          "id": "class:ZodCoerce",
+          "name": "ZodCoerce",
+          "type": "class",
+          "file": "src/coerce.ts",
+          "description": "Coercion utilities for type conversion",
+          "methods": ["string", "number", "boolean", "date", "bigint"],
+          "uses": ["class:ZodString", "class:ZodNumber", "class:ZodBoolean"],
+          "lines": 55
+        },
+        {
+          "id": "class:ZodUnion",
+          "name": "ZodUnion",
+          "type": "class",
+          "file": "src/union.ts",
+          "description": "Union type schema (A | B | C)",
+          "methods": ["parse", "safeParse", "options"],
+          "implements": ["type:Schema"],
+          "lines": 55
+        },
+        {
+          "id": "class:ZodIntersection",
+          "name": "ZodIntersection",
+          "type": "class",
+          "file": "src/intersection.ts",
+          "description": "Intersection type schema (A & B)",
+          "methods": ["parse", "safeParse"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodObject"],
+          "lines": 45
+        },
+        {
+          "id": "class:ZodDiscriminatedUnion",
+          "name": "ZodDiscriminatedUnion",
+          "type": "class",
+          "file": "src/union.ts",
+          "description": "Discriminated union with efficient key lookup",
+          "methods": ["parse", "safeParse", "options", "discriminator"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodObject"],
+          "lines": 75
+        },
+        {
+          "id": "class:ZodBranded",
+          "name": "ZodBranded",
+          "type": "class",
+          "file": "src/branded.ts",
+          "description": "Branded/nominal type wrapper for type safety",
+          "methods": ["parse", "safeParse", "unwrap"],
+          "implements": ["type:Schema"],
+          "lines": 40
+        },
+        {
+          "id": "class:ZodPipeline",
+          "name": "ZodPipeline",
+          "type": "class",
+          "file": "src/pipeline.ts",
+          "description": "Schema pipeline for chained transformations",
+          "methods": ["parse", "safeParse", "pipe"],
+          "implements": ["type:Schema"],
+          "uses": ["class:ZodEffects"],
+          "lines": 55
+        },
+        {
+          "id": "class:ZodReadonly",
+          "name": "ZodReadonly",
+          "type": "class",
+          "file": "src/readonly.ts",
+          "description": "Readonly wrapper for immutable outputs",
+          "methods": ["parse", "safeParse", "unwrap"],
+          "implements": ["type:Schema"],
+          "lines": 35
+        },
+        {
+          "id": "type:Schema",
+          "name": "Schema",
+          "type": "interface",
+          "file": "src/types.ts",
+          "description": "Base schema interface with full TypeScript inference",
+          "fields": ["parse(input: unknown): T", "safeParse(input: unknown): SafeParseResult<T>", "_type: T", "_output: O", "_input: I", "optional(): Schema", "nullable(): Schema", "transform<U>(fn): ZodEffects<U>", "or(schema): ZodUnion", "and(schema): ZodIntersection", "brand<B>(): ZodBranded<T, B>", "readonly(): ZodReadonly<T>", "pipe<U>(schema): ZodPipeline"],
+          "lines": 42
+        },
+        {
+          "id": "type:infer",
+          "name": "infer",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Utility type to extract TypeScript type from schema",
+          "fields": ["type infer<T extends Schema> = T['_output']"],
+          "lines": 3
+        },
+        {
+          "id": "type:input",
+          "name": "input",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Utility type to extract input type from schema",
+          "fields": ["type input<T extends Schema> = T['_input']"],
+          "lines": 3
+        },
+        {
+          "id": "type:SafeParseResult",
+          "name": "SafeParseResult",
+          "type": "type",
+          "file": "src/types.ts",
+          "description": "Discriminated union for parse results",
+          "fields": ["success: true, data: T | success: false, error: ZodError"],
+          "lines": 10
+        },
+        {
+          "id": "class:ZodError",
+          "name": "ZodError",
+          "type": "class",
+          "file": "src/error.ts",
+          "description": "Rich error type with issue tracking and formatting",
+          "extends": ["Error"],
+          "methods": ["constructor", "format", "flatten", "issues", "addIssue", "merge", "isEmpty"],
+          "lines": 110
+        },
+        {
+          "id": "type:ZodIssue",
+          "name": "ZodIssue",
+          "type": "type",
+          "file": "src/error.ts",
+          "description": "Individual validation issue with code discrimination",
+          "fields": ["code: ZodIssueCode", "path: (string|number)[]", "message: string", "fatal?: boolean"],
+          "lines": 12
+        }
+      ]
+    }
+  ]
+}

@@ -235,8 +235,8 @@ allDocs.forEach(d => {
   };
 });
 
-const allEdges = [];
-// Edge fields for various data types (codebase, Zod repo, TOL, companies, etc.)
+// Also load related collections to resolve cross-collection edges
+// Detect what collections are referenced by edge fields
 const edgeFields = [
   // Codebase evolution
   'calls', 'uses', 'imports', 'extends', 'implements', 'child_of',
@@ -244,6 +244,46 @@ const edgeFields = [
   'belongs_to', 'authored_by', 'contributes_to', 'depends_on', 'depended_by',
   'top_contributors', 'classified_as', 'located_in'
 ];
+
+// Find all referenced IDs to determine which collections to load
+const referencedPrefixes = new Set();
+allDocs.forEach(doc => {
+  edgeFields.forEach(field => {
+    const targets = doc[field];
+    if (Array.isArray(targets)) {
+      targets.forEach(target => {
+        if (typeof target === 'string' && target.includes(':')) {
+          referencedPrefixes.add(target.split(':')[0]);
+        }
+      });
+    }
+  });
+});
+
+// Load related collections
+const allCollections = db.listCollections().map(c => c.name);
+referencedPrefixes.forEach(prefix => {
+  // Try to find a collection that matches the prefix
+  const relatedCollection = allCollections.find(c =>
+    c === prefix || c === prefix + 's' || prefix === c.slice(0, -1)
+  );
+  if (relatedCollection && relatedCollection !== collection) {
+    console.log(`Loading related collection: ${relatedCollection}`);
+    const relatedDocs = db.listDocuments(relatedCollection, 100000, 0);
+    relatedDocs.forEach(d => {
+      if (!docMap[d.id]) {
+        docMap[d.id] = {
+          id: d.id,
+          label: d.name || d.id.split(':')[1],
+          type: d.type || prefix,
+          document: d
+        };
+      }
+    });
+  }
+});
+
+const allEdges = [];
 allDocs.forEach(doc => {
   edgeFields.forEach(field => {
     const targets = doc[field];
@@ -627,10 +667,7 @@ const html = `<!DOCTYPE html>
       border-radius: 50%;
     }
 
-    .legend-dot.function { background: #238636; }
-    .legend-dot.class { background: #a371f7; }
-    .legend-dot.type { background: #58a6ff; }
-    .legend-dot.interface { background: #f0883e; }
+    /* Legend dot colors set dynamically via inline styles */
 
     .legend-line {
       width: 20px;
@@ -1370,11 +1407,8 @@ const html = `<!DOCTYPE html>
     <div id="side-panel">
       <div class="panel-section">
         <h3>Legend</h3>
-        <div class="legend">
-          <div class="legend-item"><span class="legend-dot function"></span> Function</div>
-          <div class="legend-item"><span class="legend-dot class"></span> Class</div>
-          <div class="legend-item"><span class="legend-dot type"></span> Type</div>
-          <div class="legend-item"><span class="legend-dot interface"></span> Interface</div>
+        <div class="legend" id="type-legend">
+          <!-- Populated dynamically based on actual types -->
         </div>
         <div class="legend" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #30363d;">
           <div class="legend-item"><span class="legend-line created"></span> Created</div>
@@ -1434,10 +1468,24 @@ const html = `<!DOCTYPE html>
     const collection = ${JSON.stringify(collection)};
 
     const typeColors = {
+      // Codebase types
       function: '#238636',
       class: '#a371f7',
       type: '#58a6ff',
       interface: '#f0883e',
+      // Company/PRH types
+      company: '#4ecca3',
+      tol: '#f97316',
+      municipality: '#8b5cf6',
+      // Repository types
+      repository: '#ec4899',
+      contributor: '#14b8a6',
+      commit: '#6366f1',
+      issue: '#eab308',
+      release: '#22c55e',
+      file: '#64748b',
+      dependency: '#f43f5e',
+      // Default
       default: '#8b949e'
     };
 
@@ -1716,6 +1764,33 @@ const html = `<!DOCTYPE html>
 
       // Draw strings after a delay to let layouts settle
       setTimeout(drawStrings, 800);
+
+      // Populate legend based on actual types in data
+      populateLegend();
+    }
+
+    // ========== LEGEND ==========
+    function populateLegend() {
+      const typeLegend = document.getElementById('type-legend');
+      if (!typeLegend) return;
+
+      // Collect all unique types from all branes
+      const types = new Set();
+      filteredBranes.forEach(brane => {
+        brane.docs.forEach(doc => {
+          if (doc.type) types.add(doc.type);
+        });
+      });
+
+      // Sort types alphabetically
+      const sortedTypes = [...types].sort();
+
+      // Generate legend HTML
+      typeLegend.innerHTML = sortedTypes.map(type => {
+        const color = typeColors[type] || typeColors.default;
+        const label = type.charAt(0).toUpperCase() + type.slice(1);
+        return '<div class="legend-item"><span class="legend-dot" style="background: ' + color + '"></span> ' + label + '</div>';
+      }).join('');
     }
 
     // ========== CAROUSEL POSITIONING ==========

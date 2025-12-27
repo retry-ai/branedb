@@ -282,7 +282,8 @@ impl Brane {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Snapshot>> {
-        self.storage.list_snapshots(collection, branch, limit, offset)
+        self.storage
+            .list_snapshots(collection, branch, limit, offset)
     }
 
     /// Get a document at a specific point in time (snapshot)
@@ -338,7 +339,8 @@ impl Brane {
         from_snapshot: &str,
         to_snapshot: &str,
     ) -> Result<Delta> {
-        self.storage.get_delta(collection, from_snapshot, to_snapshot)
+        self.storage
+            .get_delta(collection, from_snapshot, to_snapshot)
     }
 
     /// Set a report for a snapshot (e.g., LLM-generated summary)

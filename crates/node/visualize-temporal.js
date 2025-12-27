@@ -283,6 +283,9 @@ braneData.forEach(brane => {
 
 console.log(`Loaded ${allDocs.length} docs, ${allEdges.length} edges, ${branes.length} branes`);
 
+// Calculate total documents across all branes
+const totalDocs = braneData.reduce((sum, b) => sum + b.docs.length, 0);
+
 const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -516,6 +519,9 @@ const html = `<!DOCTYPE html>
     .node.modified circle { stroke: #f0883e; stroke-width: 3px; }
     .node.deleted circle { stroke: #da3633; stroke-width: 3px; stroke-dasharray: 4 2; opacity: 0.5; }
     .node.selected circle { stroke: #58a6ff; stroke-width: 4px; }
+    .node.search-match circle {
+      filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 0 12px currentColor);
+    }
     .node:hover circle { stroke-width: 4px; }
     .node text {
       font-size: 9px;
@@ -803,6 +809,144 @@ const html = `<!DOCTYPE html>
     #branes-container::-webkit-scrollbar-thumb:hover {
       background: #484f58;
     }
+
+    /* Empty state overlay */
+    #empty-state-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      pointer-events: none;
+    }
+
+    #empty-state-overlay.hidden {
+      display: none;
+    }
+
+    .empty-state-content {
+      text-align: center;
+      color: #8b949e;
+    }
+
+    .empty-state-content h1 {
+      font-size: 28px;
+      font-weight: 600;
+      color: #58a6ff;
+      margin-bottom: 16px;
+    }
+
+    .empty-state-content p {
+      font-size: 14px;
+      margin: 4px 0;
+    }
+
+    .empty-state-content .doc-count {
+      margin-top: 24px;
+      color: #6e7681;
+      font-size: 12px;
+    }
+
+    /* Search panel */
+    #search-panel {
+      position: fixed;
+      bottom: 24px;
+      left: 24px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 16px;
+      width: 280px;
+      z-index: 300;
+    }
+
+    #search-panel label {
+      display: block;
+      font-size: 12px;
+      color: #8b949e;
+      margin-bottom: 6px;
+    }
+
+    #search-panel input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #c9d1d9;
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+
+    #search-panel input[type="text"]:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    .search-options {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .search-options .option-group {
+      flex: 1;
+    }
+
+    .search-options select {
+      width: 100%;
+      padding: 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #c9d1d9;
+      font-size: 12px;
+    }
+
+    #search-panel .btn-group {
+      display: flex;
+      gap: 8px;
+    }
+
+    #search-panel button {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #c9d1d9;
+    }
+
+    #search-panel button:hover {
+      background: #30363d;
+    }
+
+    #search-panel button.primary {
+      background: #238636;
+      border-color: #238636;
+    }
+
+    #search-panel button.primary:hover {
+      background: #2ea043;
+    }
+
+    .search-hint {
+      font-size: 11px;
+      color: #6e7681;
+      margin-top: 8px;
+      margin-bottom: 0;
+    }
+
+    /* Hide nav arrows and timeline when no results */
+    .nav-arrow.hidden, #timeline-indicator.hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
@@ -813,6 +957,48 @@ const html = `<!DOCTYPE html>
       <button class="nav-arrow next" onclick="navigateBrane(1)">&#8250;</button>
       <div id="timeline-indicator"></div>
       <svg id="strings-overlay"></svg>
+
+      <!-- Empty state overlay -->
+      <div id="empty-state-overlay">
+        <div class="empty-state-content">
+          <h1>BraneDB Temporal Explorer</h1>
+          <p>Start typing to search for nodes.</p>
+          <p>Matching branes will appear in the timeline.</p>
+          <p class="doc-count">${totalDocs} documents across ${braneData.length} branes</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search panel (bottom left) -->
+    <div id="search-panel">
+      <label>Search (by name, code, or ID)</label>
+      <input type="text" id="search" placeholder="Start typing..." />
+      <div class="search-options">
+        <div class="option-group">
+          <label>Expansion depth</label>
+          <select id="expansion-depth">
+            <option value="0">Direct matches only</option>
+            <option value="1">1 hop</option>
+            <option value="2">2 hops</option>
+            <option value="3" selected>3 hops</option>
+            <option value="5">5 hops</option>
+            <option value="-1">Unlimited</option>
+          </select>
+        </div>
+        <div class="option-group">
+          <label>Node size</label>
+          <select id="node-size-mode" onchange="updateNodeSizes()">
+            <option value="static">Fixed</option>
+            <option value="connections">By Connections</option>
+            <option value="pagerank">By PageRank</option>
+          </select>
+        </div>
+      </div>
+      <div class="btn-group">
+        <button class="primary" onclick="performSearch()">Search</button>
+        <button onclick="clearSearch()">Clear</button>
+      </div>
+      <p class="search-hint">Graph updates live as you type</p>
     </div>
 
     <div id="side-panel">
@@ -829,7 +1015,7 @@ const html = `<!DOCTYPE html>
       <div class="panel-section" id="strings-section">
         <h3>String Changes</h3>
         <div id="strings-content">
-          <div class="empty-state">Select a brane to view changes</div>
+          <div class="empty-state">Search for nodes to see changes</div>
         </div>
       </div>
 
@@ -839,25 +1025,11 @@ const html = `<!DOCTYPE html>
           <div class="empty-state">Click a node to inspect</div>
         </div>
       </div>
-
-      <div class="controls">
-        <label>Node Size</label>
-        <select id="node-size-mode" onchange="updateNodeSizes()">
-          <option value="static">Static</option>
-          <option value="connections">By Connections</option>
-          <option value="pagerank">By PageRank</option>
-        </select>
-        <input type="text" id="search" placeholder="Search nodes..." />
-        <div class="btn-group">
-          <button onclick="toggleStrings()">Toggle Strings</button>
-          <button class="primary" onclick="resetView()">Reset View</button>
-        </div>
-      </div>
     </div>
   </div>
 
   <script>
-    const branes = ${JSON.stringify(braneData)};
+    const allBranes = ${JSON.stringify(braneData)};
     const collection = ${JSON.stringify(collection)};
 
     const typeColors = {
@@ -868,22 +1040,174 @@ const html = `<!DOCTYPE html>
       default: '#8b949e'
     };
 
-    let activeIndex = branes.length - 1; // Start with newest brane
-    let activeBraneId = branes.length > 0 ? branes[activeIndex].id : null;
+    // State
+    let filteredBranes = []; // Branes that have search results
+    let filteredNodeIds = new Set(); // Node IDs that match search + expansion
+    let activeIndex = 0;
+    let activeBraneId = null;
     let selectedNode = null;
-    let showStrings = false; // Disabled by default - doesn't work well with 3D perspective
+    let showStrings = true; // Enabled by default for search results
     let nodeSizeMode = 'static';
+    let currentSearchQuery = '';
     const braneSimulations = {};
     const braneNodeElements = {}; // Track node DOM elements per brane
     const braneNodeData = {}; // Store node data for resizing
 
-    // ========== CREATE BRANE PANELS ==========
+    // DOM elements
     const container = document.getElementById('branes-container');
     const carouselTrack = document.getElementById('carousel-track');
     const timelineIndicator = document.getElementById('timeline-indicator');
     const stringsOverlay = document.getElementById('strings-overlay');
+    const emptyStateOverlay = document.getElementById('empty-state-overlay');
 
-    branes.forEach((brane, idx) => {
+    // ========== SEARCH FUNCTIONALITY ==========
+
+    // Build adjacency map for hop expansion (per brane)
+    function buildAdjacencyMap(brane) {
+      const adj = {};
+      brane.docs.forEach(d => adj[d.id] = new Set());
+      brane.edges.forEach(e => {
+        const src = typeof e.source === 'object' ? e.source.id : e.source;
+        const tgt = typeof e.target === 'object' ? e.target.id : e.target;
+        if (adj[src]) adj[src].add(tgt);
+        if (adj[tgt]) adj[tgt].add(src); // Bidirectional for expansion
+      });
+      return adj;
+    }
+
+    // Expand from seed nodes to N hops
+    function expandHops(seedIds, adjacency, maxHops) {
+      const result = new Set(seedIds);
+      if (maxHops === 0) return result;
+
+      let frontier = new Set(seedIds);
+      let hops = 0;
+
+      while ((maxHops === -1 || hops < maxHops) && frontier.size > 0) {
+        const nextFrontier = new Set();
+        frontier.forEach(id => {
+          const neighbors = adjacency[id] || [];
+          neighbors.forEach(n => {
+            if (!result.has(n)) {
+              result.add(n);
+              nextFrontier.add(n);
+            }
+          });
+        });
+        frontier = nextFrontier;
+        hops++;
+        if (maxHops === -1 && hops > 100) break; // Safety limit for unlimited
+      }
+      return result;
+    }
+
+    // Find nodes matching search query
+    function findMatchingNodes(brane, query) {
+      const q = query.toLowerCase();
+      return brane.docs.filter(d => {
+        const name = (d.name || '').toLowerCase();
+        const id = (d.id || '').toLowerCase();
+        const type = (d.type || '').toLowerCase();
+        return name.includes(q) || id.includes(q) || type.includes(q);
+      }).map(d => d.id);
+    }
+
+    // Main search function
+    function performSearch() {
+      const query = document.getElementById('search').value.trim();
+      const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
+
+      if (!query) {
+        clearSearch();
+        return;
+      }
+
+      currentSearchQuery = query;
+
+      // Find matching nodes and expand in each brane
+      const braneResults = [];
+      allBranes.forEach(brane => {
+        const matchingIds = findMatchingNodes(brane, query);
+        if (matchingIds.length === 0) return;
+
+        const adjacency = buildAdjacencyMap(brane);
+        const expandedIds = expandHops(matchingIds, adjacency, expansionDepth);
+
+        braneResults.push({
+          brane: brane,
+          matchingIds: new Set(matchingIds),
+          expandedIds: expandedIds
+        });
+      });
+
+      if (braneResults.length === 0) {
+        // No results - show empty state with message
+        clearBranePanels();
+        emptyStateOverlay.classList.remove('hidden');
+        emptyStateOverlay.querySelector('p').textContent = 'No nodes found matching "' + query + '"';
+        return;
+      }
+
+      // Build filtered branes and node set
+      filteredBranes = braneResults.map(r => r.brane);
+      filteredNodeIds = new Set();
+      braneResults.forEach(r => r.expandedIds.forEach(id => filteredNodeIds.add(id)));
+
+      // Store per-brane expanded IDs for rendering
+      filteredBranes.forEach((brane, i) => {
+        brane._expandedIds = braneResults[i].expandedIds;
+        brane._matchingIds = braneResults[i].matchingIds;
+      });
+
+      // Update UI
+      emptyStateOverlay.classList.add('hidden');
+      activeIndex = filteredBranes.length - 1; // Start at newest matching brane
+      activeBraneId = filteredBranes[activeIndex].id;
+
+      // Render filtered branes
+      renderFilteredBranes();
+    }
+
+    function clearSearch() {
+      document.getElementById('search').value = '';
+      currentSearchQuery = '';
+      filteredBranes = [];
+      filteredNodeIds = new Set();
+      clearBranePanels();
+      emptyStateOverlay.classList.remove('hidden');
+      emptyStateOverlay.querySelector('p').textContent = 'Start typing to search for nodes.';
+    }
+
+    function clearBranePanels() {
+      // Stop all simulations
+      Object.values(braneSimulations).forEach(sim => sim.stop());
+      Object.keys(braneSimulations).forEach(k => delete braneSimulations[k]);
+      Object.keys(braneNodeElements).forEach(k => delete braneNodeElements[k]);
+      Object.keys(braneNodeData).forEach(k => delete braneNodeData[k]);
+
+      // Clear DOM
+      carouselTrack.innerHTML = '';
+      timelineIndicator.innerHTML = '';
+      d3.select('#strings-overlay').selectAll('*').remove();
+
+      // Hide nav arrows
+      document.querySelector('.nav-arrow.prev').classList.add('hidden');
+      document.querySelector('.nav-arrow.next').classList.add('hidden');
+      timelineIndicator.classList.add('hidden');
+    }
+
+    function renderFilteredBranes() {
+      clearBranePanels();
+
+      if (filteredBranes.length === 0) return;
+
+      // Show nav arrows and timeline
+      document.querySelector('.nav-arrow.prev').classList.remove('hidden');
+      document.querySelector('.nav-arrow.next').classList.remove('hidden');
+      timelineIndicator.classList.remove('hidden');
+
+      // Create brane panels
+      filteredBranes.forEach((brane, idx) => {
       const panel = document.createElement('div');
       panel.className = 'brane-panel' + (idx === activeIndex ? ' active' : '');
       panel.id = 'brane-' + brane.id;
@@ -979,15 +1303,15 @@ const html = `<!DOCTYPE html>
 
       // Update navigation buttons
       document.querySelector('.nav-arrow.prev').disabled = activeIndex === 0;
-      document.querySelector('.nav-arrow.next').disabled = activeIndex === branes.length - 1;
+      document.querySelector('.nav-arrow.next').disabled = activeIndex === filteredBranes.length - 1;
 
       // Update side panel
-      updateStringsPanel(branes[activeIndex]);
+      updateStringsPanel(filteredBranes[activeIndex]);
 
     }
 
     function selectBraneByIndex(idx) {
-      if (idx < 0 || idx >= branes.length) return;
+      if (idx < 0 || idx >= filteredBranes.length) return;
 
       // Fade out strings before transition
       const overlay = document.getElementById('strings-overlay');
@@ -998,7 +1322,7 @@ const html = `<!DOCTYPE html>
       // Wait for fade out, then update carousel
       setTimeout(() => {
         activeIndex = idx;
-        activeBraneId = branes[idx].id;
+        activeBraneId = filteredBranes[idx].id;
         updateCarouselPositions();
 
         // Wait for carousel transition, then redraw and fade in strings
@@ -1021,8 +1345,8 @@ const html = `<!DOCTYPE html>
       else if (e.key === 'ArrowRight') navigateBrane(1);
     });
 
-    // Initial positioning
-    updateCarouselPositions();
+    // Don't initialize on load - wait for search
+    // updateCarouselPositions();
 
     // ========== INITIALIZE BRANE GRAPH ==========
     function initBraneGraph(brane, braneIdx) {
@@ -1057,14 +1381,20 @@ const html = `<!DOCTYPE html>
         .attr('d', 'M0,-5L10,0L0,5')
         .attr('fill', '#30363d');
 
-      // Build nodes and links for this brane
+      // Build nodes and links for this brane (filtered by search results)
+      const expandedIds = brane._expandedIds || new Set(brane.docs.map(d => d.id));
+      const matchingIds = brane._matchingIds || new Set();
+
       const docMap = {};
       brane.docs.forEach(d => {
+        // Only include nodes that are in the expanded search results
+        if (!expandedIds.has(d.id)) return;
         docMap[d.id] = {
           id: d.id,
           label: d.name || d.id.split(':')[1],
           type: d.type || 'unknown',
-          document: d
+          document: d,
+          isSearchMatch: matchingIds.has(d.id) // Highlight direct search matches
         };
       });
 
@@ -1078,7 +1408,14 @@ const html = `<!DOCTYPE html>
         });
       }
 
-      const links = brane.edges.map(e => ({ ...e }));
+      // Only include edges where both endpoints are in the filtered set
+      const links = brane.edges
+        .filter(e => {
+          const src = typeof e.source === 'object' ? e.source.id : e.source;
+          const tgt = typeof e.target === 'object' ? e.target.id : e.target;
+          return expandedIds.has(src) && expandedIds.has(tgt);
+        })
+        .map(e => ({ ...e }));
 
       // Calculate connection counts
       const connectionCount = {};
@@ -1144,6 +1481,7 @@ const html = `<!DOCTYPE html>
           let c = 'node';
           if (d.isCreated) c += ' created';
           else if (d.isModified) c += ' modified';
+          if (d.isSearchMatch) c += ' search-match';
           return c;
         })
         .call(d3.drag()
@@ -1244,7 +1582,7 @@ const html = `<!DOCTYPE html>
 
     // ========== DRAW STRINGS BETWEEN BRANES ==========
     function drawStrings() {
-      if (!showStrings) {
+      if (!showStrings || filteredBranes.length === 0) {
         d3.select('#strings-overlay').selectAll('*').remove();
         return;
       }
@@ -1258,7 +1596,7 @@ const html = `<!DOCTYPE html>
       overlay.attr('width', svgWidth).attr('height', svgHeight);
 
       // Get active brane boundaries for gradient masking
-      const activePanel = document.getElementById('brane-' + branes[activeIndex].id);
+      const activePanel = document.getElementById('brane-' + filteredBranes[activeIndex].id);
       const activePanelRect = activePanel ? activePanel.getBoundingClientRect() : null;
       const activeLeft = activePanelRect ? activePanelRect.left - containerRect.left + container.scrollLeft : svgWidth * 0.3;
       const activeRight = activePanelRect ? activePanelRect.right - containerRect.left + container.scrollLeft : svgWidth * 0.7;
@@ -1282,10 +1620,10 @@ const html = `<!DOCTYPE html>
       // Only draw strings for adjacent branes (active-1 to active, and active to active+1)
       const adjacentPairs = [];
       if (activeIndex > 0) {
-        adjacentPairs.push({ prev: branes[activeIndex - 1], curr: branes[activeIndex], side: 'left' });
+        adjacentPairs.push({ prev: filteredBranes[activeIndex - 1], curr: filteredBranes[activeIndex], side: 'left' });
       }
-      if (activeIndex < branes.length - 1) {
-        adjacentPairs.push({ prev: branes[activeIndex], curr: branes[activeIndex + 1], side: 'right' });
+      if (activeIndex < filteredBranes.length - 1) {
+        adjacentPairs.push({ prev: filteredBranes[activeIndex], curr: filteredBranes[activeIndex + 1], side: 'right' });
       }
 
       adjacentPairs.forEach(({ prev: prevBrane, curr: currBrane, side }) => {
@@ -1301,7 +1639,7 @@ const html = `<!DOCTYPE html>
         // Get graph container boundaries for clipping (excludes header)
         const prevGraph = document.getElementById('graph-' + prevBrane.id);
         const currGraph = document.getElementById('graph-' + currBrane.id);
-        const activeGraph = document.getElementById('graph-' + branes[activeIndex].id);
+        const activeGraph = document.getElementById('graph-' + filteredBranes[activeIndex].id);
 
         const prevPanelRect = prevPanel.getBoundingClientRect();
         const currPanelRect = currPanel.getBoundingClientRect();
@@ -1430,7 +1768,7 @@ const html = `<!DOCTYPE html>
 
     // ========== SELECTION HANDLERS ==========
     function selectBrane(braneId) {
-      const idx = branes.findIndex(b => b.id === braneId);
+      const idx = filteredBranes.findIndex(b => b.id === braneId);
       if (idx !== -1) {
         selectBraneByIndex(idx);
       }
@@ -1462,7 +1800,7 @@ const html = `<!DOCTYPE html>
         return;
       }
 
-      const prevBrane = branes.find(b => b.id === brane.parent_id);
+      const prevBrane = filteredBranes.find(b => b.id === brane.parent_id);
       const prevVersion = prevBrane?.report?.version || 'Previous';
       const currVersion = brane.report?.version || 'Current';
 
@@ -1551,23 +1889,21 @@ const html = `<!DOCTYPE html>
       });
     }
 
-    // Search
+    // Search - debounced live search as user types
+    let searchTimeout = null;
     document.getElementById('search').addEventListener('input', e => {
-      const q = e.target.value.toLowerCase();
+      clearTimeout(searchTimeout);
+      searchTimeout = setTimeout(() => {
+        performSearch();
+      }, 300); // 300ms debounce
+    });
 
-      branes.forEach(brane => {
-        const graphContainer = document.getElementById('graph-' + brane.id);
-        if (!graphContainer) return;
-
-        const nodes = graphContainer.querySelectorAll('.node');
-        nodes.forEach(n => {
-          const data = d3.select(n).datum();
-          if (data) {
-            const matches = !q || data.id.toLowerCase().includes(q) || data.label.toLowerCase().includes(q);
-            n.style.opacity = matches ? 1 : 0.2;
-          }
-        });
-      });
+    // Enter key triggers immediate search
+    document.getElementById('search').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        clearTimeout(searchTimeout);
+        performSearch();
+      }
     });
 
     // Window resize

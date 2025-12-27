@@ -781,10 +781,13 @@ const html = `<!DOCTYPE html>
 
       const g = svg.append('g');
 
-      // Zoom behavior
+      // Zoom behavior - redraw strings on zoom
       const zoom = d3.zoom()
         .scaleExtent([0.3, 3])
-        .on('zoom', e => g.attr('transform', e.transform));
+        .on('zoom', e => {
+          g.attr('transform', e.transform);
+          drawStrings();
+        });
       svg.call(zoom);
 
       // Arrow marker
@@ -864,11 +867,13 @@ const html = `<!DOCTYPE html>
           .on('drag', (e, d) => {
             d.fx = e.x;
             d.fy = e.y;
+            drawStrings();
           })
           .on('end', (e, d) => {
             if (!e.active) simulation.alphaTarget(0);
             d.fx = null;
             d.fy = null;
+            drawStrings();
           }));
 
       node.append('circle')
@@ -900,6 +905,7 @@ const html = `<!DOCTYPE html>
         braneNodeElements[brane.id][d.id] = this;
       });
 
+      let tickCount = 0;
       simulation.on('tick', () => {
         link.attr('d', d => {
           const dx = d.target.x - d.source.x;
@@ -909,9 +915,12 @@ const html = `<!DOCTYPE html>
           return 'M' + d.source.x + ',' + d.source.y + 'L' + (d.source.x + dx * r) + ',' + (d.source.y + dy * r);
         });
         node.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
+
+        // Redraw strings every 10 ticks for performance
+        tickCount++;
+        if (tickCount % 10 === 0) drawStrings();
       });
 
-      // Redraw strings periodically after simulation settles
       simulation.on('end', drawStrings);
 
       // Fit view after simulation settles
@@ -1165,6 +1174,13 @@ const html = `<!DOCTYPE html>
     setTimeout(() => {
       container.scrollLeft = container.scrollWidth;
     }, 100);
+
+    // Draw strings after all branes have settled (wait for all simulations)
+    setTimeout(() => {
+      drawStrings();
+      // And again after zoom transitions complete
+      setTimeout(drawStrings, 1000);
+    }, 1500);
   </script>
 </body>
 </html>`;

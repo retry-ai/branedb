@@ -211,6 +211,7 @@ impl Storage {
         parts.join(" ")
     }
 
+    #[allow(clippy::only_used_in_recursion)]
     fn collect_text_values(&self, value: &Value, parts: &mut Vec<String>) {
         match value {
             Value::String(s) => parts.push(s.clone()),

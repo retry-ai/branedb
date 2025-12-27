@@ -1,6 +1,6 @@
 # BraneDB: Temporal Graph Database for RAG
 
-## Design Document v0.1
+## Design Document v0.2
 
 **Date:** December 2024
 **Status:** Draft
@@ -17,9 +17,18 @@ BraneDB introduces a novel approach to graph databases by treating **time as a f
 
 This temporal dimension is the key differentiator. For software development, SEO analytics, competitive intelligence, and any domain where **knowledge evolves**, understanding the trajectory is as valuable as understanding the current state.
 
+### Key Architectural Principle: Metadata, Not Content
+
+BraneDB stores **structure and references**, not source content. For code repositories, we store entity metadata (class names, function signatures, file paths, line numbers) and **link to GitHub/GitLab** for actual content. This approach:
+
+- **Eliminates security concerns**: No sensitive code stored
+- **Reduces storage**: Orders of magnitude smaller footprint
+- **Ensures freshness**: Links always point to source of truth
+- **Builds trust**: Easier adoption by security-conscious organizations
+
 **Business Model:**
 - **BraneDB (OSS)**: Core temporal graph infrastructure with automatic diff computation
-- **BraneRAG (Commercial)**: LLM-powered report generation, community detection, and semantic analysis
+- **BraneRAG (Commercial SaaS)**: GitHub integration, LLM-powered reports, REST API, MCP server for AI assistants
 
 ---
 
@@ -30,11 +39,14 @@ This temporal dimension is the key differentiator. For software development, SEO
 3. [Differentiation](#differentiation)
 4. [Architecture](#architecture)
 5. [Data Model](#data-model)
-6. [API Design](#api-design)
-7. [User Experience](#user-experience)
-8. [Implementation Roadmap](#implementation-roadmap)
-9. [Business Model](#business-model)
-10. [Future Considerations](#future-considerations)
+6. [Metadata-Only Storage](#metadata-only-storage)
+7. [Embedding Strategy](#embedding-strategy)
+8. [API Design](#api-design)
+9. [BraneRAG SaaS](#branerag-saas)
+10. [User Experience](#user-experience)
+11. [Implementation Roadmap](#implementation-roadmap)
+12. [Business Model](#business-model)
+13. [Future Considerations](#future-considerations)
 
 ---
 
@@ -415,6 +427,214 @@ interface StringReport {
 
 ---
 
+## Metadata-Only Storage
+
+### Philosophy: Index, Not Mirror
+
+BraneDB functions as a **semantic index layer** over source control systems, not a mirror. We store structure and references; GitHub/GitLab remains the source of truth for actual content.
+
+### What We Store vs Link
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                         BraneDB Storage Model                        │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  STORE (Metadata + Structure)         LINK (Source of Truth)        │
+│  ─────────────────────────────        ──────────────────────        │
+│                                                                     │
+│  Entity: {                            →  github.com/org/repo/       │
+│    id: "AuthService",                    blob/abc123/src/auth.ts#L42│
+│    type: "class",                                                   │
+│    file_path: "src/auth.ts",                                        │
+│    line_start: 42,                                                  │
+│    line_end: 156,                                                   │
+│    signature: "class AuthService",                                  │
+│    commit_sha: "abc123",              →  github.com/org/repo/       │
+│    embedding: [0.12, ...],               commit/abc123              │
+│  }                                                                  │
+│                                                                     │
+│  Relationship: {                                                    │
+│    source: "AuthService",                                           │
+│    target: "OAuth2Provider",                                        │
+│    type: "imports",                                                 │
+│  }                                                                  │
+│                                                                     │
+│  Brane: {                             →  github.com/org/repo/       │
+│    id: "brane_xyz",                      pull/42                    │
+│    pr_number: 42,                                                   │
+│    commit_sha: "def456",                                            │
+│  }                                                                  │
+│                                                                     │
+│  String: {                            →  github.com/org/repo/       │
+│    from: "brane_a",                      compare/abc123...def456    │
+│    to: "brane_b",                                                   │
+│    changes: [...],                                                  │
+│  }                                                                  │
+│                                                                     │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### Stored Data Categories
+
+**Structural Metadata:**
+- Entity names, types, signatures (function/class declarations)
+- File paths + line numbers (start/end)
+- Relationships (imports, calls, extends, implements)
+
+**Semantic Layer:**
+- Vector embeddings (computed from signatures + context)
+- Community assignments
+- LLM-generated reports and summaries
+
+**Temporal Layer:**
+- Branes with commit/PR references
+- Strings with change summaries
+- Entity lifecycle (created, modified, deleted)
+
+**External References (Links):**
+- Commit SHAs → GitHub commit URLs
+- PR numbers → GitHub PR URLs
+- Line references → GitHub blob URLs with anchors
+- Compare links → GitHub compare URLs for diffs
+
+### Benefits
+
+| Concern | How This Architecture Helps |
+|---------|----------------------------|
+| **Security** | No code stored = no code to leak |
+| **Compliance** | "We index structure, not content" - simpler audits |
+| **Storage** | Orders of magnitude smaller footprint |
+| **Freshness** | Links always point to current source of truth |
+| **Trust** | Easier adoption by security-conscious organizations |
+| **Legal** | No intellectual property hosting concerns |
+
+### Ghost Nodes and Deleted Content
+
+When code is deleted, GitHub retains it in history. Ghost nodes link to the last commit where the entity existed:
+
+```typescript
+ghost: {
+  id: "OldTokenValidator",
+  deletedAtBrane: "brane_5",
+  lastKnown: {
+    commit: "xyz789",
+    path: "src/auth/token.ts",
+    lines: [10, 45],
+    url: "https://github.com/org/repo/blob/xyz789/src/auth/token.ts#L10-L45"
+  }
+}
+```
+
+History is preserved without storing any actual code content.
+
+---
+
+## Embedding Strategy
+
+### The Challenge
+
+If we don't store code, what do we embed for semantic search?
+
+### Approach: Fetch-Embed-Discard (Default)
+
+For convenience and ease of use, BraneRAG uses a "fetch-embed-discard" approach:
+
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│   GitHub    │────▶│   Fetch     │────▶│  Generate   │────▶│   Store     │
+│   Content   │     │   Code      │     │  Embedding  │     │  Embedding  │
+└─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
+                           │                                       │
+                           ▼                                       ▼
+                    ┌─────────────┐                         ┌─────────────┐
+                    │   Discard   │                         │  Embedding  │
+                    │   Code      │                         │  Vector     │
+                    └─────────────┘                         │  [0.12,...] │
+                                                            └─────────────┘
+```
+
+**Process:**
+1. Fetch code content from GitHub temporarily
+2. Build context string: signature + relationships + file context
+3. Generate embedding via embedding model
+4. Store embedding vector only
+5. Discard original code content
+
+**Embedding Input Example:**
+```
+"class AuthService in src/auth/AuthService.ts
+ implements IAuthProvider
+ imports: OAuth2Provider, TokenValidator, UserRepository
+ exports: authenticate(), validateToken(), refreshSession()
+ community: auth-core
+ description: Main authentication service handling OAuth and session management"
+```
+
+The embedding captures semantic meaning without retaining the actual implementation.
+
+### Enterprise Option: User-Provided Embeddings
+
+For organizations with strict data policies, BraneRAG supports user-provided embeddings:
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                    Enterprise Embedding Flow                         │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  Customer Infrastructure              BraneRAG Service              │
+│  ────────────────────────            ─────────────────              │
+│                                                                     │
+│  ┌─────────────┐                                                    │
+│  │   Private   │                                                    │
+│  │    Repo     │                                                    │
+│  └──────┬──────┘                                                    │
+│         │                                                           │
+│         ▼                                                           │
+│  ┌─────────────┐     ┌─────────────┐     ┌─────────────┐           │
+│  │   Parse     │────▶│  Embedding  │────▶│   Upload    │──────────▶│
+│  │  Structure  │     │   Model     │     │  Metadata + │           │
+│  └─────────────┘     │  (on-prem)  │     │  Embeddings │           │
+│                      └─────────────┘     └─────────────┘           │
+│                                                                     │
+│  Code never leaves customer infrastructure                          │
+│                                                                     │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+**Benefits:**
+- Code never leaves customer's infrastructure
+- Customer controls embedding model choice
+- Full compliance with data residency requirements
+- BraneRAG only receives metadata + pre-computed vectors
+
+**API:**
+```typescript
+// Enterprise: Push pre-computed embeddings
+await branerag.pushEntities('my-repo', [
+  {
+    id: 'AuthService',
+    type: 'class',
+    signature: 'class AuthService implements IAuthProvider',
+    filePath: 'src/auth/AuthService.ts',
+    lines: [42, 156],
+    relationships: ['imports:OAuth2Provider', 'imports:TokenValidator'],
+    embedding: [0.12, -0.34, 0.56, ...],  // Pre-computed by customer
+  },
+  // ...
+]);
+```
+
+### Embedding Model Options
+
+| Tier | Model | Use Case |
+|------|-------|----------|
+| **Default** | OpenAI text-embedding-3-small | Cost-effective, good quality |
+| **Premium** | OpenAI text-embedding-3-large | Higher dimensional, better quality |
+| **Enterprise** | Customer-provided | Full control, on-premises |
+
+---
+
 ## API Design
 
 ### Design Principles
@@ -556,6 +776,301 @@ interface TemporalSubgraph {
   }[];
 }
 ```
+
+---
+
+## BraneRAG SaaS
+
+### Overview
+
+BraneRAG is the commercial SaaS offering built on BraneDB, providing a complete "connect and go" solution for temporal code intelligence.
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                        BraneRAG SaaS Architecture                    │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│   ┌──────────┐      ┌───────────────┐      ┌──────────────────┐    │
+│   │  GitHub  │ ───▶ │  BraneRAG     │ ───▶ │  Temporal Graph  │    │
+│   │  GitLab  │      │  Ingestion    │      │  (Branes/Strings)│    │
+│   └──────────┘      └───────────────┘      └────────┬─────────┘    │
+│                            │                        │               │
+│                     ┌──────┴──────┐                 │               │
+│                     │ LLM Service │                 │               │
+│                     │ (Communities│                 │               │
+│                     │  + Reports) │                 │               │
+│                     └─────────────┘                 │               │
+│                                                     │               │
+│              ┌──────────────────────────────────────┤               │
+│              │                    │                 │               │
+│              ▼                    ▼                 ▼               │
+│      ┌─────────────┐      ┌─────────────┐   ┌─────────────┐        │
+│      │ Visualizer  │      │  REST API   │   │  MCP Server │        │
+│      │ (Web UI)    │      │             │   │             │        │
+│      └─────────────┘      └─────────────┘   └─────────────┘        │
+│              │                    │                 │               │
+│              ▼                    ▼                 ▼               │
+│         Humans              OpenAI/Custom      Claude Code         │
+│                             Integrations       AI Assistants       │
+│                                                                     │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### GitHub Integration
+
+**Connect Flow:**
+1. User authenticates via GitHub OAuth
+2. Selects repositories to index
+3. BraneRAG clones repo history (temporarily)
+4. Parses code structure (AST analysis per language)
+5. Extracts entities, relationships, creates initial brane
+6. Generates embeddings (fetch-embed-discard)
+7. LLM generates community reports
+8. Webhook registered for future updates
+
+**Sync Modes:**
+| Mode | Trigger | Brane Creation |
+|------|---------|----------------|
+| **PR Merge** | Webhook on merge to main | One brane per PR |
+| **Daily** | Scheduled job | One brane per day |
+| **Manual** | User-triggered | On-demand snapshot |
+
+**Extracted Data:**
+
+| Source | Entities | Relationships |
+|--------|----------|---------------|
+| Code (AST) | Files, Classes, Functions, Modules, Interfaces | imports, calls, extends, implements |
+| Git | Commits, Branches, Tags | parent_of, merged_to, tagged_at |
+| GitHub | PRs, Issues, Authors, Reviews | authored_by, reviewed_by, closes, references |
+
+### Community Detection
+
+**Hybrid Approach:**
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                    Community Detection Pipeline                      │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  Stage 1: Structural (Instant)                                      │
+│  ─────────────────────────────                                      │
+│  • Directory-based: src/auth/* → "auth"                             │
+│  • Language-aware: Python packages, JS modules, Go packages         │
+│  • Dependency clustering                                            │
+│                                                                     │
+│           ▼                                                         │
+│                                                                     │
+│  Stage 2: Semantic Refinement (LLM)                                 │
+│  ─────────────────────────────────                                  │
+│  • Split: "auth" → "auth-core", "auth-oauth"                        │
+│  • Merge: "utils", "helpers" → "shared-utilities"                   │
+│  • Cross-cutting: "All payment-related code"                        │
+│  • Naming: Human-readable community names                           │
+│                                                                     │
+│           ▼                                                         │
+│                                                                     │
+│  Stage 3: Report Generation (LLM)                                   │
+│  ────────────────────────────────                                   │
+│  • Community summaries                                              │
+│  • Brane reports (state of the codebase)                            │
+│  • String reports (what changed and why)                            │
+│                                                                     │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### Access Interfaces
+
+#### REST API
+
+Standard HTTP API for custom integrations:
+
+```typescript
+// Search entities
+GET /api/v1/repos/{repo}/search?q=auth&limit=10
+
+// Get entity with history
+GET /api/v1/repos/{repo}/entities/{id}?includeTimeline=true
+
+// Get graph expansion
+POST /api/v1/repos/{repo}/expand
+{
+  "seeds": ["AuthService"],
+  "depth": 2,
+  "includeGhosts": true,
+  "braneRange": "all"
+}
+
+// Get string (diff) between branes
+GET /api/v1/repos/{repo}/strings/{fromBrane}/{toBrane}
+
+// List branes
+GET /api/v1/repos/{repo}/branes?limit=20
+```
+
+**OpenAI Function Calling Integration:**
+```json
+{
+  "name": "search_codebase",
+  "description": "Search the codebase knowledge graph",
+  "parameters": {
+    "query": "authentication",
+    "includeHistory": true,
+    "depth": 2
+  }
+}
+```
+
+#### MCP Server (Model Context Protocol)
+
+Native integration with Claude and MCP-compatible AI assistants:
+
+```typescript
+// MCP Tool Definitions
+{
+  tools: [
+    {
+      name: "branerag_search",
+      description: "Search codebase for entities matching query",
+      inputSchema: {
+        query: { type: "string" },
+        limit: { type: "number", default: 10 }
+      }
+    },
+    {
+      name: "branerag_expand",
+      description: "Get entity with relationships and history",
+      inputSchema: {
+        entityId: { type: "string" },
+        depth: { type: "number", default: 2 },
+        includeTimeline: { type: "boolean", default: true }
+      }
+    },
+    {
+      name: "branerag_recent_changes",
+      description: "Get recent changes to the codebase",
+      inputSchema: {
+        days: { type: "number", default: 7 },
+        entityFilter: { type: "string", optional: true }
+      }
+    },
+    {
+      name: "branerag_string_report",
+      description: "Get summary of changes between two points",
+      inputSchema: {
+        fromBrane: { type: "string" },
+        toBrane: { type: "string" }
+      }
+    }
+  ]
+}
+```
+
+**Claude Code Integration Example:**
+```
+User: "Help me understand the auth module"
+
+Claude: [calls branerag_search({ query: "auth" })]
+        [calls branerag_expand({ entityId: "AuthService", depth: 2, includeTimeline: true })]
+
+Claude: "The auth module centers around AuthService (src/auth/AuthService.ts:42).
+
+It has evolved significantly over the past month:
+- Day 1: Basic username/password authentication
+- Day 12: Added OAuth2 support (PR #42)
+- Day 18: Added 2FA via TOTP (PR #47)
+
+Current structure:
+- AuthService (main entry point)
+  ├── OAuth2Provider (handles external auth)
+  ├── TokenValidator (JWT validation)
+  └── SessionManager (session handling)
+
+The deprecated TokenValidator at src/auth/legacy/token.ts was removed in PR #47.
+
+[View AuthService on GitHub](https://github.com/...)"
+```
+
+#### Visualizer (Web UI)
+
+Interactive web interface for human exploration:
+
+**Features:**
+- Real-time graph visualization (D3.js/WebGL)
+- Timeline scrubber for temporal navigation
+- Entity search with autocomplete
+- Community highlighting
+- Ghost node toggle
+- String report tooltips
+- Direct links to GitHub for code viewing
+
+**Access:**
+```
+https://app.branerag.com/repos/{org}/{repo}/visualize
+```
+
+### API Response Format
+
+All interfaces return consistent data shapes with GitHub links:
+
+```typescript
+// Entity response
+{
+  entity: {
+    id: "AuthService",
+    type: "class",
+    signature: "class AuthService implements IAuthProvider",
+    community: "auth-core",
+
+    // Links to GitHub (never actual code)
+    source: {
+      provider: "github",
+      repo: "org/repo",
+      path: "src/auth/AuthService.ts",
+      lines: [42, 156],
+      commit: "abc123",
+      url: "https://github.com/org/repo/blob/abc123/src/auth/AuthService.ts#L42-L156"
+    }
+  },
+
+  relationships: [
+    { type: "imports", target: "OAuth2Provider", targetUrl: "https://..." },
+    { type: "imports", target: "TokenValidator", targetUrl: "https://..." }
+  ],
+
+  timeline: [
+    {
+      brane: "brane_1",
+      timestamp: 1703654321,
+      state: "created",
+      pr: { number: 41, url: "https://github.com/org/repo/pull/41" }
+    },
+    {
+      brane: "brane_2",
+      timestamp: 1703740721,
+      state: "modified",
+      pr: { number: 42, url: "https://github.com/org/repo/pull/42" },
+      stringReport: {
+        title: "OAuth Integration",
+        highlights: ["Added OAuth2 provider support", "Refactored for extensibility"]
+      }
+    }
+  ]
+}
+```
+
+### Pricing Model
+
+| Tier | Repos | Features | Price |
+|------|-------|----------|-------|
+| **Free** | 1 public repo | Structural communities, basic visualizer, 100 API calls/day | $0 |
+| **Pro** | 5 repos | LLM communities/reports, full API, MCP, 10k calls/day | $29/mo |
+| **Team** | 20 repos | Team features, SSO, priority support, 100k calls/day | $99/mo |
+| **Enterprise** | Unlimited | On-prem option, user-provided embeddings, SLA, dedicated support | Custom |
+
+**Metered Add-ons:**
+- Additional repos: $5/repo/month
+- Additional API calls: $0.001/call beyond tier limit
+- History depth beyond 1 year: $10/repo/month
 
 ---
 
@@ -731,44 +1246,92 @@ async function ragQuery(question: string) {
 ### Open Source: BraneDB
 
 **What's Included:**
-- Core graph database functionality
+- Core graph database functionality (SQLite-based, embedded)
 - Temporal infrastructure (branes, strings)
 - Automatic structural diff computation
-- Point-in-time queries
-- Timeline queries
-- Report storage/retrieval (user-provided content)
-- Visualizer (basic)
+- Point-in-time queries via `.at(braneId)`
+- Timeline queries for entity history
+- Report storage/retrieval API (user-provided content)
+- Basic visualizer component
 
 **User Responsibility:**
+- Parse their own source data (code, documents, etc.)
 - Generate their own community detection
 - Write their own brane/string reports
 - Build their own LLM integration for RAG
+- Host their own infrastructure
 
-### Commercial: BraneRAG
+**Target Users:**
+- Developers building custom knowledge graph applications
+- Teams with specific requirements not met by SaaS
+- Organizations requiring on-premises deployment
+- Contributors to the BraneDB ecosystem
+
+### Commercial: BraneRAG SaaS
 
 **What's Included:**
-- Everything in BraneDB OSS
-- LLM-powered brane report generation
-- LLM-powered string report generation
-- Automatic community detection
-- Semantic diff summaries
-- Pre-built RAG pipelines
-- Advanced visualizer features
-- Priority support
+- Full BraneDB functionality (managed)
+- GitHub/GitLab integration (OAuth connect)
+- Automatic code parsing (multi-language AST)
+- LLM-powered community detection
+- LLM-powered brane and string reports
+- Embedding generation (fetch-embed-discard)
+- REST API for custom integrations
+- MCP Server for AI assistant integration
+- Advanced web visualizer
+- Webhook-based real-time sync
 
 **Value Proposition:**
-- "Plug and play" temporal RAG
-- No need to build LLM integration
-- Continuously updated reports as data changes
-- Production-ready out of the box
+- **"Connect and Go"**: Link your repo, get instant temporal knowledge graph
+- **AI-Native**: Built-in MCP server for Claude Code and other assistants
+- **No Code Storage**: Metadata only, links to GitHub for content
+- **Zero Infrastructure**: Fully managed SaaS
 
-### Pricing Model (Future Consideration)
+**Target Users:**
+- Development teams wanting AI-assisted code understanding
+- Organizations adopting AI coding assistants (Claude Code, Copilot, etc.)
+- Teams needing codebase visualization and exploration tools
+- Companies wanting temporal RAG without building infrastructure
 
-| Tier | Target | Features |
-|------|--------|----------|
-| **OSS** | Developers, hobbyists | Core functionality |
-| **Team** | Small teams | BraneRAG + collaboration |
-| **Enterprise** | Large orgs | SSO, audit, dedicated support |
+### Pricing Strategy
+
+| Tier | Target | Key Differentiators |
+|------|--------|---------------------|
+| **Free** | Individual developers, evaluation | 1 public repo, limited API |
+| **Pro** | Small teams, indie developers | Multiple repos, full LLM features |
+| **Team** | Growing companies | SSO, team management, higher limits |
+| **Enterprise** | Large organizations | On-prem option, user-provided embeddings, SLA |
+
+**Revenue Streams:**
+1. **Subscription tiers**: Monthly/annual recurring
+2. **Usage-based**: API calls beyond tier limits
+3. **Add-ons**: Additional repos, extended history
+4. **Enterprise services**: Custom deployment, support SLA
+
+### Competitive Positioning
+
+```
+                    High LLM Intelligence
+                           │
+                           │
+         BraneRAG ─────────┼───────── GitHub Copilot
+         (temporal +       │          (no graph, no
+          graph +          │           temporal)
+          RAG)             │
+                           │
+    ───────────────────────┼───────────────────────
+    Static                 │              Dynamic
+    Graph                  │              Context
+                           │
+         Microsoft ────────┼
+         GraphRAG          │
+         (static           │
+          snapshots)       │
+                           │
+                    Low LLM Intelligence
+```
+
+**Key Differentiator**: Temporal dimension + metadata-only storage + native AI integration
 
 ---
 
@@ -884,5 +1447,28 @@ const recentStrings = await db.getString('seo', weekAgo, today);
 
 ---
 
-*Document Version: 0.1*
+*Document Version: 0.2*
 *Last Updated: December 2024*
+
+---
+
+## Changelog
+
+### v0.2
+- Added "Metadata-Only Storage" architecture (no code stored, links to GitHub)
+- Added "Embedding Strategy" section (fetch-embed-discard + enterprise option)
+- Added comprehensive "BraneRAG SaaS" section with:
+  - GitHub integration flow
+  - Community detection pipeline
+  - REST API specification
+  - MCP Server integration
+  - Pricing model
+- Expanded "Business Model" with competitive positioning
+- Updated executive summary with key architectural principle
+
+### v0.1
+- Initial design document
+- Core concepts: Branes, Strings, Ghost nodes
+- Basic architecture and data model
+- API design
+- Implementation roadmap

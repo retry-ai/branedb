@@ -248,16 +248,38 @@ allDocs.forEach(doc => {
   });
 });
 
-// Build brane data with strings
+// Build brane data with strings and per-brane documents
 const braneData = branes.map((brane, idx) => {
   let report = null;
   let stringData = null;
+  let braneDocs = [];
   try { report = db.getBraneReport(collection, brane.id, 'summary'); } catch (e) {}
   if (brane.parent_id) {
     try { stringData = db.getString(collection, brane.parent_id, brane.id); } catch (e) {}
   }
-  return { ...brane, report, string: stringData, index: branes.length - 1 - idx };
+  // Get documents at this brane point
+  try { braneDocs = db.listDocumentsAt(collection, brane.id, 100000, 0); } catch (e) {
+    // Fallback: use all docs for head, approximate for others
+    braneDocs = allDocs;
+  }
+  return { ...brane, report, string: stringData, index: branes.length - 1 - idx, docs: braneDocs };
 }).reverse();
+
+// Build per-brane edges
+braneData.forEach(brane => {
+  const docIds = new Set(brane.docs.map(d => d.id));
+  brane.edges = [];
+  brane.docs.forEach(doc => {
+    edgeFields.forEach(field => {
+      const targets = doc[field];
+      if (Array.isArray(targets)) {
+        targets.forEach(target => {
+          if (docIds.has(target)) brane.edges.push({ source: doc.id, target, type: field });
+        });
+      }
+    });
+  });
+});
 
 console.log(`Loaded ${allDocs.length} docs, ${allEdges.length} edges, ${branes.length} branes`);
 
@@ -278,124 +300,172 @@ const html = `<!DOCTYPE html>
     /* Main layout */
     #app {
       display: grid;
-      grid-template-rows: auto 1fr;
-      grid-template-columns: 1fr 350px;
+      grid-template-columns: 1fr 320px;
       height: 100vh;
     }
 
-    /* Brane Timeline (top) - THE MAIN INNOVATION */
-    #brane-timeline {
-      grid-column: 1 / -1;
-      height: 160px;
-      background: linear-gradient(180deg, #161b22 0%, #0d1117 100%);
-      border-bottom: 1px solid #30363d;
-      padding: 20px 40px;
+    /* Branes container - horizontal scroll */
+    #branes-container {
+      display: flex;
+      overflow-x: auto;
+      overflow-y: hidden;
+      background: #0d1117;
       position: relative;
     }
 
-    #brane-timeline h2 {
+    /* Individual brane panel */
+    .brane-panel {
+      flex: 0 0 400px;
+      min-width: 400px;
+      height: 100vh;
+      border-right: 2px solid #30363d;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .brane-panel:last-child {
+      border-right: none;
+    }
+
+    .brane-panel.active {
+      border-color: #f0883e;
+    }
+
+    /* Brane header */
+    .brane-header {
+      padding: 12px 16px;
+      background: linear-gradient(180deg, #161b22 0%, #0d1117 100%);
+      border-bottom: 1px solid #30363d;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .brane-header:hover {
+      background: #21262d;
+    }
+
+    .brane-panel.active .brane-header {
+      border-bottom-color: #f0883e;
+      background: linear-gradient(180deg, #1c2128 0%, #161b22 100%);
+    }
+
+    .brane-header .version {
+      font-size: 16px;
+      font-weight: 600;
+      color: #58a6ff;
+      margin-bottom: 2px;
+    }
+
+    .brane-panel.active .brane-header .version {
+      color: #f0883e;
+    }
+
+    .brane-header .description {
       font-size: 12px;
       color: #8b949e;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-bottom: 16px;
     }
 
-    #timeline-svg {
-      width: 100%;
-      height: 100px;
+    .brane-header .meta {
+      display: flex;
+      gap: 12px;
+      font-size: 10px;
+      color: #6e7681;
+      margin-top: 4px;
     }
 
-    /* Brane nodes in timeline */
-    .brane-node {
-      cursor: pointer;
-      transition: all 0.3s ease;
+    .brane-header .commit {
+      font-family: 'SF Mono', Monaco, monospace;
+      color: #58a6ff;
     }
-    .brane-node circle {
-      fill: #238636;
-      stroke: #0d1117;
-      stroke-width: 3px;
-      transition: all 0.3s ease;
+
+    /* Change summary in header */
+    .change-badges {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
     }
-    .brane-node.head circle {
-      fill: #1f6feb;
-    }
-    .brane-node.active circle {
-      fill: #f0883e;
-      filter: drop-shadow(0 0 8px rgba(240, 136, 62, 0.6));
-    }
-    .brane-node.dimmed {
-      opacity: 0.3;
-    }
-    .brane-node text {
-      fill: #e6edf3;
-      font-size: 11px;
+
+    .change-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
       font-weight: 500;
     }
-    .brane-node .date {
-      fill: #8b949e;
-      font-size: 9px;
-    }
 
-    /* String connections between branes */
-    .string-edge {
-      stroke: #30363d;
-      stroke-width: 3px;
-      fill: none;
-      cursor: pointer;
-      transition: all 0.3s ease;
-    }
-    .string-edge.has-changes {
-      stroke: #388bfd;
-    }
-    .string-edge.active {
-      stroke: #f0883e;
-      stroke-width: 5px;
-      filter: drop-shadow(0 0 6px rgba(240, 136, 62, 0.5));
-    }
-    .string-edge.dimmed {
-      opacity: 0.2;
-    }
+    .change-badge.created { background: rgba(35, 134, 54, 0.2); color: #238636; }
+    .change-badge.modified { background: rgba(240, 136, 62, 0.2); color: #f0883e; }
+    .change-badge.deleted { background: rgba(218, 54, 51, 0.2); color: #da3633; }
 
-    /* String label (change count) */
-    .string-label {
-      font-size: 10px;
-      fill: #8b949e;
-      pointer-events: none;
-    }
-    .string-label.active {
-      fill: #f0883e;
-      font-weight: 600;
-    }
-
-    /* Change indicators on string */
-    .change-dots {
-      pointer-events: none;
-    }
-    .change-dot {
-      r: 4px;
-    }
-    .change-dot.created { fill: #238636; }
-    .change-dot.modified { fill: #f0883e; }
-    .change-dot.deleted { fill: #da3633; }
-
-    /* Graph area */
-    #graph-container {
-      background: #0d1117;
+    /* Graph area within each brane */
+    .brane-graph {
+      flex: 1;
       position: relative;
       overflow: hidden;
     }
 
-    #graph-container svg {
+    .brane-graph svg {
       width: 100%;
       height: 100%;
     }
+
+    /* Graph nodes */
+    .node circle {
+      stroke: #30363d;
+      stroke-width: 2px;
+      transition: all 0.3s;
+      cursor: pointer;
+    }
+    .node.created circle { stroke: #238636; stroke-width: 3px; }
+    .node.modified circle { stroke: #f0883e; stroke-width: 3px; }
+    .node.deleted circle { stroke: #da3633; stroke-width: 3px; stroke-dasharray: 4 2; opacity: 0.5; }
+    .node.selected circle { stroke: #58a6ff; stroke-width: 4px; }
+    .node:hover circle { stroke-width: 4px; }
+    .node text {
+      font-size: 9px;
+      fill: #e6edf3;
+      paint-order: stroke;
+      stroke: #0d1117;
+      stroke-width: 3px;
+      pointer-events: none;
+    }
+
+    .link {
+      stroke: #30363d;
+      stroke-width: 1.5px;
+      fill: none;
+    }
+
+    /* String overlay - connects nodes between branes */
+    #strings-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .string-line {
+      fill: none;
+      stroke: #388bfd;
+      stroke-width: 2px;
+      opacity: 0.6;
+      stroke-dasharray: 4 2;
+    }
+
+    .string-line.created { stroke: #238636; }
+    .string-line.modified { stroke: #f0883e; }
+    .string-line.deleted { stroke: #da3633; }
 
     /* Side panel */
     #side-panel {
       background: #161b22;
       border-left: 1px solid #30363d;
       overflow-y: auto;
+      display: flex;
+      flex-direction: column;
     }
 
     .panel-section {
@@ -404,233 +474,221 @@ const html = `<!DOCTYPE html>
     }
 
     .panel-section h3 {
-      font-size: 12px;
+      font-size: 11px;
       color: #8b949e;
       text-transform: uppercase;
       letter-spacing: 0.5px;
       margin-bottom: 12px;
     }
 
-    /* Brane info */
-    .brane-info {
-      background: #21262d;
-      border-radius: 8px;
-      padding: 12px;
-    }
-    .brane-info .version {
-      font-size: 18px;
-      font-weight: 600;
-      color: #58a6ff;
-      margin-bottom: 4px;
-    }
-    .brane-info .description {
-      color: #8b949e;
-      font-size: 13px;
-      margin-bottom: 8px;
-    }
-    .brane-info .meta {
+    /* Legend */
+    .legend {
       display: flex;
-      gap: 12px;
-      font-size: 11px;
-      color: #8b949e;
-    }
-    .brane-info .commit {
-      font-family: 'SF Mono', Monaco, monospace;
-      color: #58a6ff;
-      cursor: pointer;
-    }
-    .brane-info .commit:hover {
-      text-decoration: underline;
+      flex-direction: column;
+      gap: 6px;
     }
 
-    /* String summary */
-    .string-summary {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
+    .legend-item {
+      display: flex;
+      align-items: center;
       gap: 8px;
-      margin-bottom: 12px;
+      font-size: 11px;
     }
-    .stat-box {
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .legend-dot.function { background: #238636; }
+    .legend-dot.class { background: #a371f7; }
+    .legend-dot.type { background: #58a6ff; }
+    .legend-dot.interface { background: #f0883e; }
+
+    /* String changes list */
+    .string-info {
       background: #21262d;
       border-radius: 6px;
-      padding: 10px;
-      text-align: center;
+      padding: 12px;
+      margin-bottom: 8px;
     }
-    .stat-box .count {
-      font-size: 20px;
-      font-weight: 600;
-    }
-    .stat-box .label {
-      font-size: 10px;
-      color: #8b949e;
-      margin-top: 2px;
-    }
-    .stat-box.created .count { color: #238636; }
-    .stat-box.modified .count { color: #f0883e; }
-    .stat-box.deleted .count { color: #da3633; }
 
-    /* Changes list */
+    .string-info .title {
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .string-info .arrow {
+      color: #8b949e;
+    }
+
     .change-list {
       max-height: 200px;
       overflow-y: auto;
     }
+
     .change-item {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 8px;
+      padding: 4px 8px;
       border-radius: 4px;
-      font-size: 12px;
+      font-size: 11px;
       cursor: pointer;
       transition: background 0.2s;
     }
+
     .change-item:hover {
-      background: #21262d;
+      background: #30363d;
     }
+
     .change-item .indicator {
-      width: 8px;
-      height: 8px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
     }
+
     .change-item .indicator.created { background: #238636; }
     .change-item .indicator.modified { background: #f0883e; }
     .change-item .indicator.deleted { background: #da3633; }
+
     .change-item .doc-id {
       font-family: 'SF Mono', Monaco, monospace;
       color: #58a6ff;
+      font-size: 10px;
     }
 
     /* Node inspector */
     .node-inspector {
       background: #21262d;
-      border-radius: 8px;
+      border-radius: 6px;
       padding: 12px;
     }
+
     .node-inspector .node-title {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       color: #e6edf3;
       margin-bottom: 8px;
     }
+
     .node-inspector pre {
-      font-size: 11px;
+      font-size: 10px;
       font-family: 'SF Mono', Monaco, monospace;
       background: #0d1117;
       padding: 8px;
       border-radius: 4px;
       overflow-x: auto;
-      max-height: 150px;
+      max-height: 200px;
       color: #8b949e;
-    }
-
-    /* Graph nodes */
-    .node circle {
-      stroke: #30363d;
-      stroke-width: 2px;
-      transition: all 0.3s;
-    }
-    .node.created circle { stroke: #238636; stroke-width: 3px; }
-    .node.modified circle { stroke: #f0883e; stroke-width: 3px; }
-    .node.deleted circle { stroke: #da3633; stroke-width: 3px; stroke-dasharray: 4 2; }
-    .node.ghost { opacity: 0.4; }
-    .node.selected circle { stroke: #58a6ff; stroke-width: 4px; }
-    .node text {
-      font-size: 10px;
-      fill: #e6edf3;
-      paint-order: stroke;
-      stroke: #0d1117;
-      stroke-width: 3px;
-    }
-
-    .link {
-      stroke: #30363d;
-      stroke-width: 1.5px;
-      fill: none;
-    }
-    .link.ghost {
-      stroke-dasharray: 4 2;
-      opacity: 0.4;
     }
 
     /* Empty state */
     .empty-state {
       text-align: center;
-      padding: 40px 20px;
-      color: #8b949e;
+      padding: 20px;
+      color: #6e7681;
+      font-size: 12px;
     }
 
-    /* Controls overlay */
-    #controls {
-      position: absolute;
-      bottom: 20px;
-      left: 20px;
-      background: rgba(22, 27, 34, 0.95);
-      padding: 12px 16px;
-      border-radius: 8px;
-      border: 1px solid #30363d;
-      display: flex;
-      gap: 8px;
+    /* Controls */
+    .controls {
+      padding: 12px;
+      background: #0d1117;
+      border-top: 1px solid #30363d;
+      margin-top: auto;
     }
-    #controls input {
+
+    .controls input {
+      width: 100%;
       background: #21262d;
       border: 1px solid #30363d;
       color: #e6edf3;
       padding: 8px 12px;
       border-radius: 6px;
-      width: 200px;
-      font-size: 13px;
+      font-size: 12px;
+      margin-bottom: 8px;
     }
-    #controls input:focus {
+
+    .controls input:focus {
       outline: none;
       border-color: #58a6ff;
     }
-    #controls button {
-      background: #238636;
-      border: none;
-      color: #fff;
-      padding: 8px 16px;
-      border-radius: 6px;
-      font-size: 13px;
-      cursor: pointer;
-      font-weight: 500;
+
+    .controls .btn-group {
+      display: flex;
+      gap: 8px;
     }
-    #controls button:hover {
+
+    .controls button {
+      flex: 1;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .controls button:hover {
+      background: #30363d;
+    }
+
+    .controls button.primary {
+      background: #238636;
+      border-color: #238636;
+    }
+
+    .controls button.primary:hover {
       background: #2ea043;
     }
-    #controls button.secondary {
-      background: #21262d;
-      color: #e6edf3;
+
+    /* Scrollbar styling */
+    #branes-container::-webkit-scrollbar {
+      height: 8px;
+    }
+
+    #branes-container::-webkit-scrollbar-track {
+      background: #0d1117;
+    }
+
+    #branes-container::-webkit-scrollbar-thumb {
+      background: #30363d;
+      border-radius: 4px;
+    }
+
+    #branes-container::-webkit-scrollbar-thumb:hover {
+      background: #484f58;
     }
   </style>
 </head>
 <body>
   <div id="app">
-    <div id="brane-timeline">
-      <h2>Timeline — ${braneData.length} Branes</h2>
-      <svg id="timeline-svg"></svg>
-    </div>
-
-    <div id="graph-container">
-      <svg id="graph"></svg>
-      <div id="controls">
-        <input type="text" id="search" placeholder="Search entities..." />
-        <button onclick="showAll()">Show All</button>
-        <button class="secondary" onclick="clearGraph()">Clear</button>
-      </div>
+    <div id="branes-container">
+      <svg id="strings-overlay"></svg>
     </div>
 
     <div id="side-panel">
-      <div class="panel-section" id="brane-section">
-        <h3>Current Brane</h3>
-        <div class="brane-info" id="brane-info">
-          <div class="empty-state">Hover over a brane</div>
+      <div class="panel-section">
+        <h3>Legend</h3>
+        <div class="legend">
+          <div class="legend-item"><span class="legend-dot function"></span> Function</div>
+          <div class="legend-item"><span class="legend-dot class"></span> Class</div>
+          <div class="legend-item"><span class="legend-dot type"></span> Type</div>
+          <div class="legend-item"><span class="legend-dot interface"></span> Interface</div>
         </div>
       </div>
 
-      <div class="panel-section" id="string-section">
-        <h3>String (Changes)</h3>
-        <div id="string-content">
-          <div class="empty-state">Hover over a string connection</div>
+      <div class="panel-section" id="strings-section">
+        <h3>String Changes</h3>
+        <div id="strings-content">
+          <div class="empty-state">Select a brane to view changes</div>
         </div>
       </div>
 
@@ -640,13 +698,18 @@ const html = `<!DOCTYPE html>
           <div class="empty-state">Click a node to inspect</div>
         </div>
       </div>
+
+      <div class="controls">
+        <input type="text" id="search" placeholder="Search nodes..." />
+        <div class="btn-group">
+          <button onclick="toggleStrings()">Toggle Strings</button>
+          <button class="primary" onclick="resetView()">Reset View</button>
+        </div>
+      </div>
     </div>
   </div>
 
   <script>
-    const allDocMap = ${JSON.stringify(docMap)};
-    const allEdges = ${JSON.stringify(allEdges)};
-    const allDocs = Object.values(allDocMap);
     const branes = ${JSON.stringify(braneData)};
     const collection = ${JSON.stringify(collection)};
 
@@ -659,225 +722,366 @@ const html = `<!DOCTYPE html>
     };
 
     let activeBraneId = branes.length > 0 ? branes[branes.length - 1].id : null;
-    let activeStringIdx = null;
     let selectedNode = null;
-    let currentChanges = { created: new Set(), modified: new Set(), deleted: new Set() };
+    let showStrings = true;
+    const braneSimulations = {};
+    const braneNodePositions = {}; // Track node positions per brane
 
-    // ========== TIMELINE VISUALIZATION ==========
-    const timelineSvg = d3.select('#timeline-svg');
-    const timelineWidth = document.getElementById('brane-timeline').clientWidth - 80;
-    const timelineHeight = 100;
-
-    timelineSvg.attr('viewBox', \`0 0 \${timelineWidth} \${timelineHeight}\`);
-
-    const braneSpacing = branes.length > 1 ? (timelineWidth - 100) / (branes.length - 1) : 0;
-    const braneY = 40;
-
-    // Draw strings (connections between branes)
-    const stringGroup = timelineSvg.append('g').attr('class', 'strings');
-    const braneGroup = timelineSvg.append('g').attr('class', 'branes');
+    // ========== CREATE BRANE PANELS ==========
+    const container = document.getElementById('branes-container');
+    const stringsOverlay = document.getElementById('strings-overlay');
 
     branes.forEach((brane, idx) => {
-      const x = 50 + idx * braneSpacing;
+      const panel = document.createElement('div');
+      panel.className = 'brane-panel' + (brane.id === activeBraneId ? ' active' : '');
+      panel.id = 'brane-' + brane.id;
 
-      // Draw string to previous brane
-      if (idx > 0) {
-        const prevX = 50 + (idx - 1) * braneSpacing;
-        const hasChanges = brane.string && brane.string.changes.length > 0;
-        const changeCount = brane.string ? brane.string.changes.length : 0;
-
-        // String edge
-        stringGroup.append('path')
-          .attr('class', 'string-edge' + (hasChanges ? ' has-changes' : ''))
-          .attr('d', \`M\${prevX + 14},\${braneY} L\${x - 14},\${braneY}\`)
-          .attr('data-idx', idx)
-          .on('mouseenter', () => highlightString(idx))
-          .on('mouseleave', clearHighlight);
-
-        // Change count label
-        if (hasChanges) {
-          const midX = (prevX + x) / 2;
-          stringGroup.append('text')
-            .attr('class', 'string-label')
-            .attr('x', midX)
-            .attr('y', braneY - 12)
-            .attr('text-anchor', 'middle')
-            .attr('data-idx', idx)
-            .text(\`\${changeCount} changes\`);
-
-          // Mini dots showing change types
-          const summary = brane.string.summary;
-          const dots = [];
-          if (summary.created > 0) dots.push({ type: 'created', count: summary.created });
-          if (summary.modified > 0) dots.push({ type: 'modified', count: summary.modified });
-          if (summary.deleted > 0) dots.push({ type: 'deleted', count: summary.deleted });
-
-          const dotGroup = stringGroup.append('g')
-            .attr('class', 'change-dots')
-            .attr('transform', \`translate(\${midX}, \${braneY + 12})\`);
-
-          dots.forEach((d, i) => {
-            const dotX = (i - (dots.length - 1) / 2) * 12;
-            dotGroup.append('circle')
-              .attr('class', 'change-dot ' + d.type)
-              .attr('cx', dotX)
-              .attr('cy', 0);
-          });
-        }
-      }
-
-      // Brane node
-      const braneNode = braneGroup.append('g')
-        .attr('class', 'brane-node' + (idx === branes.length - 1 ? ' head' : ''))
-        .attr('transform', \`translate(\${x}, \${braneY})\`)
-        .attr('data-id', brane.id)
-        .on('mouseenter', () => highlightBrane(brane.id))
-        .on('mouseleave', clearHighlight)
-        .on('click', () => selectBrane(brane.id));
-
-      braneNode.append('circle').attr('r', 14);
-
-      // Version label
-      braneNode.append('text')
-        .attr('y', -22)
-        .attr('text-anchor', 'middle')
-        .text(brane.report?.version || \`v\${idx + 1}\`);
-
-      // Date label
-      braneNode.append('text')
-        .attr('class', 'date')
-        .attr('y', 32)
-        .attr('text-anchor', 'middle')
-        .text(brane.report?.date || '');
-    });
-
-    // ========== INTERACTION HANDLERS ==========
-    function highlightBrane(braneId) {
-      const brane = branes.find(b => b.id === braneId);
-      if (!brane) return;
-
-      // Dim other branes
-      d3.selectAll('.brane-node').classed('dimmed', d => true);
-      d3.selectAll('.string-edge').classed('dimmed', true);
-      d3.selectAll('.string-label').classed('dimmed', true);
-
-      // Highlight this brane
-      d3.select(\`.brane-node[data-id="\${braneId}"]\`)
-        .classed('dimmed', false)
-        .classed('active', true);
-
-      // Highlight connected strings
-      const idx = branes.findIndex(b => b.id === braneId);
-      if (idx > 0) {
-        d3.select(\`.string-edge[data-idx="\${idx}"]\`).classed('dimmed', false).classed('active', true);
-        d3.select(\`.string-label[data-idx="\${idx}"]\`).classed('dimmed', false).classed('active', true);
-      }
-      if (idx < branes.length - 1) {
-        d3.select(\`.string-edge[data-idx="\${idx + 1}"]\`).classed('dimmed', false);
-      }
-
-      // Update side panel
-      updateBraneInfo(brane);
-      if (brane.string) {
-        updateStringPanel(brane);
-      }
-
-      // Update graph changes
-      updateGraphChanges(brane);
-    }
-
-    function highlightString(idx) {
-      const brane = branes[idx];
-      if (!brane) return;
-
-      // Dim everything
-      d3.selectAll('.brane-node').classed('dimmed', true);
-      d3.selectAll('.string-edge').classed('dimmed', true);
-      d3.selectAll('.string-label').classed('dimmed', true);
-
-      // Highlight this string and connected branes
-      d3.select(\`.string-edge[data-idx="\${idx}"]\`)
-        .classed('dimmed', false)
-        .classed('active', true);
-      d3.select(\`.string-label[data-idx="\${idx}"]\`)
-        .classed('dimmed', false)
-        .classed('active', true);
-
-      d3.select(\`.brane-node[data-id="\${branes[idx - 1].id}"]\`).classed('dimmed', false);
-      d3.select(\`.brane-node[data-id="\${brane.id}"]\`).classed('dimmed', false);
-
-      // Update panels
-      updateBraneInfo(brane);
-      if (brane.string) {
-        updateStringPanel(brane);
-      }
-
-      updateGraphChanges(brane);
-    }
-
-    function clearHighlight() {
-      d3.selectAll('.brane-node').classed('dimmed', false).classed('active', false);
-      d3.selectAll('.string-edge').classed('dimmed', false).classed('active', false);
-      d3.selectAll('.string-label').classed('dimmed', false).classed('active', false);
-
-      // Restore to selected brane if any
-      if (activeBraneId) {
-        const brane = branes.find(b => b.id === activeBraneId);
-        if (brane) {
-          updateBraneInfo(brane);
-          updateGraphChanges(brane);
-        }
-      }
-    }
-
-    function selectBrane(braneId) {
-      activeBraneId = braneId;
-      d3.selectAll('.brane-node').classed('active', false);
-      d3.select(\`.brane-node[data-id="\${braneId}"]\`).classed('active', true);
-
-      const brane = branes.find(b => b.id === braneId);
-      if (brane) {
-        updateBraneInfo(brane);
-        if (brane.string) updateStringPanel(brane);
-        updateGraphChanges(brane);
-        renderGraph();
-      }
-    }
-
-    function updateBraneInfo(brane) {
-      const el = document.getElementById('brane-info');
       const r = brane.report || {};
-      el.innerHTML = \`
-        <div class="version">\${r.version || brane.id.slice(0, 12)}</div>
-        <div class="description">\${r.description || 'No description'}</div>
-        <div class="meta">
-          <span class="commit">\${r.commit || '-'}</span>
-          <span>\${r.author || ''}</span>
-          <span>\${r.date || ''}</span>
+      const hasChanges = brane.string && brane.string.changes.length > 0;
+
+      let badgesHtml = '';
+      if (hasChanges) {
+        const s = brane.string.summary;
+        if (s.created > 0) badgesHtml += '<span class="change-badge created">+' + s.created + '</span>';
+        if (s.modified > 0) badgesHtml += '<span class="change-badge modified">~' + s.modified + '</span>';
+        if (s.deleted > 0) badgesHtml += '<span class="change-badge deleted">-' + s.deleted + '</span>';
+      }
+
+      panel.innerHTML = \`
+        <div class="brane-header" onclick="selectBrane('\${brane.id}')">
+          <div class="version">\${r.version || 'Brane ' + (idx + 1)}</div>
+          <div class="description">\${r.description || brane.name || ''}</div>
+          <div class="meta">
+            <span class="commit">\${r.commit || brane.id.slice(0, 8)}</span>
+            <span>\${r.author || ''}</span>
+            <span>\${r.date || ''}</span>
+          </div>
+          \${badgesHtml ? '<div class="change-badges">' + badgesHtml + '</div>' : ''}
+        </div>
+        <div class="brane-graph" id="graph-\${brane.id}">
+          <svg></svg>
         </div>
       \`;
+
+      container.appendChild(panel);
+
+      // Initialize the graph for this brane
+      initBraneGraph(brane, idx);
+    });
+
+    // ========== INITIALIZE BRANE GRAPH ==========
+    function initBraneGraph(brane, braneIdx) {
+      const graphContainer = document.getElementById('graph-' + brane.id);
+      const svg = d3.select(graphContainer).select('svg');
+      const width = 400;
+      const height = graphContainer.clientHeight || 600;
+
+      svg.attr('width', '100%').attr('height', '100%')
+         .attr('viewBox', '0 0 ' + width + ' ' + height);
+
+      const g = svg.append('g');
+
+      // Zoom behavior
+      const zoom = d3.zoom()
+        .scaleExtent([0.3, 3])
+        .on('zoom', e => g.attr('transform', e.transform));
+      svg.call(zoom);
+
+      // Arrow marker
+      svg.append('defs').append('marker')
+        .attr('id', 'arrow-' + brane.id)
+        .attr('viewBox', '0 -5 10 10')
+        .attr('refX', 18)
+        .attr('markerWidth', 5)
+        .attr('markerHeight', 5)
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('d', 'M0,-5L10,0L0,5')
+        .attr('fill', '#30363d');
+
+      // Build nodes and links for this brane
+      const docMap = {};
+      brane.docs.forEach(d => {
+        docMap[d.id] = {
+          id: d.id,
+          label: d.name || d.id.split(':')[1],
+          type: d.type || 'unknown',
+          document: d
+        };
+      });
+
+      // Determine changes for this brane
+      const changes = { created: new Set(), modified: new Set(), deleted: new Set() };
+      if (brane.string) {
+        brane.string.changes.forEach(c => {
+          if (c.operation === 'created') changes.created.add(c.doc_id);
+          else if (c.operation === 'modified') changes.modified.add(c.doc_id);
+          else if (c.operation === 'deleted') changes.deleted.add(c.doc_id);
+        });
+      }
+
+      const nodes = Object.values(docMap).map((d, i) => {
+        const angle = (2 * Math.PI * i) / Object.keys(docMap).length;
+        const r = Math.min(width, height) * 0.3;
+        return {
+          ...d,
+          x: width / 2 + r * Math.cos(angle),
+          y: height / 2 + r * Math.sin(angle),
+          braneId: brane.id,
+          isCreated: changes.created.has(d.id),
+          isModified: changes.modified.has(d.id)
+        };
+      });
+
+      const links = brane.edges.map(e => ({ ...e }));
+
+      // Links
+      const linkGroup = g.append('g').attr('class', 'links');
+      const link = linkGroup.selectAll('path')
+        .data(links)
+        .join('path')
+        .attr('class', 'link')
+        .attr('stroke', '#30363d')
+        .attr('marker-end', 'url(#arrow-' + brane.id + ')');
+
+      // Nodes
+      const nodeGroup = g.append('g').attr('class', 'nodes');
+      const node = nodeGroup.selectAll('g')
+        .data(nodes)
+        .join('g')
+        .attr('class', d => {
+          let c = 'node';
+          if (d.isCreated) c += ' created';
+          else if (d.isModified) c += ' modified';
+          return c;
+        })
+        .call(d3.drag()
+          .on('start', (e, d) => {
+            if (!e.active) simulation.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+          })
+          .on('drag', (e, d) => {
+            d.fx = e.x;
+            d.fy = e.y;
+          })
+          .on('end', (e, d) => {
+            if (!e.active) simulation.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+          }));
+
+      node.append('circle')
+        .attr('r', 10)
+        .attr('fill', d => typeColors[d.type] || typeColors.default);
+
+      node.append('text')
+        .attr('dy', 20)
+        .attr('text-anchor', 'middle')
+        .text(d => d.label.length > 10 ? d.label.slice(0, 8) + '..' : d.label);
+
+      node.on('click', (e, d) => {
+        e.stopPropagation();
+        selectNode(d, brane.id);
+      });
+
+      // Simulation
+      const simulation = d3.forceSimulation(nodes)
+        .force('link', d3.forceLink(links).id(d => d.id).distance(60))
+        .force('charge', d3.forceManyBody().strength(-150))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide(20));
+
+      braneSimulations[brane.id] = simulation;
+      braneNodePositions[brane.id] = {};
+
+      simulation.on('tick', () => {
+        link.attr('d', d => {
+          const dx = d.target.x - d.source.x;
+          const dy = d.target.y - d.source.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const r = (dist - 12) / dist;
+          return 'M' + d.source.x + ',' + d.source.y + 'L' + (d.source.x + dx * r) + ',' + (d.source.y + dy * r);
+        });
+        node.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
+
+        // Update positions for string drawing
+        nodes.forEach(n => {
+          braneNodePositions[brane.id][n.id] = { x: n.x, y: n.y };
+        });
+
+        // Redraw strings after positions update
+        drawStrings();
+      });
+
+      // Fit view after simulation settles
+      setTimeout(() => {
+        const padding = 40;
+        if (nodes.length > 0) {
+          const xs = nodes.map(n => n.x);
+          const ys = nodes.map(n => n.y);
+          const bounds = {
+            minX: Math.min(...xs) - padding,
+            maxX: Math.max(...xs) + padding,
+            minY: Math.min(...ys) - padding,
+            maxY: Math.max(...ys) + padding
+          };
+          const scale = Math.min(
+            width / (bounds.maxX - bounds.minX),
+            height / (bounds.maxY - bounds.minY),
+            1.2
+          ) * 0.85;
+          svg.transition().duration(500).call(
+            zoom.transform,
+            d3.zoomIdentity
+              .translate(width / 2, height / 2)
+              .scale(scale)
+              .translate(-(bounds.minX + bounds.maxX) / 2, -(bounds.minY + bounds.maxY) / 2)
+          );
+        }
+      }, 800);
     }
 
-    function updateStringPanel(brane) {
-      const el = document.getElementById('string-content');
-      if (!brane.string || brane.string.changes.length === 0) {
-        el.innerHTML = '<div class="empty-state">No changes</div>';
+    // ========== DRAW STRINGS BETWEEN BRANES ==========
+    function drawStrings() {
+      if (!showStrings) {
+        d3.select('#strings-overlay').selectAll('*').remove();
         return;
       }
 
-      const s = brane.string.summary;
+      const overlay = d3.select('#strings-overlay');
+      overlay.selectAll('*').remove();
+
+      const containerRect = container.getBoundingClientRect();
+      overlay.attr('width', container.scrollWidth).attr('height', container.clientHeight);
+
+      // For each brane (except first), draw strings to previous brane
+      for (let i = 1; i < branes.length; i++) {
+        const prevBrane = branes[i - 1];
+        const currBrane = branes[i];
+
+        if (!currBrane.string || !currBrane.string.changes) continue;
+
+        const prevPositions = braneNodePositions[prevBrane.id] || {};
+        const currPositions = braneNodePositions[currBrane.id] || {};
+
+        const prevPanel = document.getElementById('brane-' + prevBrane.id);
+        const currPanel = document.getElementById('brane-' + currBrane.id);
+        if (!prevPanel || !currPanel) continue;
+
+        const prevRect = prevPanel.getBoundingClientRect();
+        const currRect = currPanel.getBoundingClientRect();
+
+        // Draw string for each changed node
+        currBrane.string.changes.forEach(change => {
+          const docId = change.doc_id;
+          const prevPos = prevPositions[docId];
+          const currPos = currPositions[docId];
+
+          // Need position in at least one brane
+          if (!prevPos && !currPos) return;
+
+          // Calculate absolute positions relative to container
+          const scrollLeft = container.scrollLeft;
+
+          let x1, y1, x2, y2;
+
+          if (prevPos) {
+            x1 = prevRect.left - containerRect.left + scrollLeft + prevPos.x;
+            y1 = prevRect.top - containerRect.top + prevPos.y + 80; // offset for header
+          }
+
+          if (currPos) {
+            x2 = currRect.left - containerRect.left + scrollLeft + currPos.x;
+            y2 = currRect.top - containerRect.top + currPos.y + 80;
+          }
+
+          // Handle created/deleted nodes (only exist in one brane)
+          if (change.operation === 'created') {
+            // Only in current brane - draw from edge of prev panel
+            if (!prevPos && currPos) {
+              x1 = currRect.left - containerRect.left + scrollLeft - 10;
+              y1 = y2;
+            }
+          } else if (change.operation === 'deleted') {
+            // Only in previous brane - draw to edge of current panel
+            if (prevPos && !currPos) {
+              x2 = currRect.left - containerRect.left + scrollLeft + 10;
+              y2 = y1;
+            }
+          }
+
+          if (x1 === undefined || x2 === undefined) return;
+
+          // Draw curved line
+          const midX = (x1 + x2) / 2;
+          const path = 'M' + x1 + ',' + y1 + ' Q' + midX + ',' + ((y1 + y2) / 2) + ' ' + x2 + ',' + y2;
+
+          overlay.append('path')
+            .attr('class', 'string-line ' + change.operation)
+            .attr('d', path);
+        });
+      }
+    }
+
+    // ========== SELECTION HANDLERS ==========
+    function selectBrane(braneId) {
+      activeBraneId = braneId;
+
+      // Update panel styling
+      document.querySelectorAll('.brane-panel').forEach(p => p.classList.remove('active'));
+      const activePanel = document.getElementById('brane-' + braneId);
+      if (activePanel) activePanel.classList.add('active');
+
+      // Update strings panel
+      const brane = branes.find(b => b.id === braneId);
+      updateStringsPanel(brane);
+    }
+
+    function selectNode(d, braneId) {
+      selectedNode = d;
+
+      // Update node styling
+      document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
+      event.target.closest('.node').classList.add('selected');
+
+      // Update inspector
+      const el = document.getElementById('node-inspector');
+      el.innerHTML = \`
+        <div class="node-title">\${d.label} <span style="color:#8b949e">(\${d.type})</span></div>
+        <pre>\${JSON.stringify(d.document, null, 2)}</pre>
+      \`;
+
+      // Also select this brane
+      selectBrane(braneId);
+    }
+
+    function updateStringsPanel(brane) {
+      const el = document.getElementById('strings-content');
+
+      if (!brane || !brane.string || brane.string.changes.length === 0) {
+        el.innerHTML = '<div class="empty-state">No changes in this brane</div>';
+        return;
+      }
+
+      const prevBrane = branes.find(b => b.id === brane.parent_id);
+      const prevVersion = prevBrane?.report?.version || 'Previous';
+      const currVersion = brane.report?.version || 'Current';
+
       let html = \`
-        <div class="string-summary">
-          <div class="stat-box created"><div class="count">\${s.created}</div><div class="label">Created</div></div>
-          <div class="stat-box modified"><div class="count">\${s.modified}</div><div class="label">Modified</div></div>
-          <div class="stat-box deleted"><div class="count">\${s.deleted}</div><div class="label">Deleted</div></div>
+        <div class="string-info">
+          <div class="title">
+            <span>\${prevVersion}</span>
+            <span class="arrow">→</span>
+            <span>\${currVersion}</span>
+          </div>
         </div>
         <div class="change-list">
       \`;
 
       brane.string.changes.forEach(c => {
         html += \`
-          <div class="change-item" onclick="focusNode('\${c.doc_id}')">
+          <div class="change-item" onclick="highlightNode('\${c.doc_id}', '\${brane.id}')">
             <span class="indicator \${c.operation}"></span>
             <span class="doc-id">\${c.doc_id}</span>
           </div>
@@ -888,222 +1092,87 @@ const html = `<!DOCTYPE html>
       el.innerHTML = html;
     }
 
-    function updateGraphChanges(brane) {
-      currentChanges = { created: new Set(), modified: new Set(), deleted: new Set() };
-      if (brane.string) {
-        brane.string.changes.forEach(c => {
-          if (c.operation === 'created') currentChanges.created.add(c.doc_id);
-          else if (c.operation === 'modified') currentChanges.modified.add(c.doc_id);
-          else if (c.operation === 'deleted') currentChanges.deleted.add(c.doc_id);
-        });
-      }
-      // Re-apply classes
-      d3.selectAll('.node')
-        .classed('created', d => currentChanges.created.has(d.id))
-        .classed('modified', d => currentChanges.modified.has(d.id))
-        .classed('deleted', d => currentChanges.deleted.has(d.id));
-    }
+    function highlightNode(docId, braneId) {
+      // Find and highlight the node
+      const graphContainer = document.getElementById('graph-' + braneId);
+      if (!graphContainer) return;
 
-    // ========== GRAPH VISUALIZATION ==========
-    const graphContainer = document.getElementById('graph-container');
-    const graphSvg = d3.select('#graph');
-    let graphWidth = graphContainer.clientWidth;
-    let graphHeight = graphContainer.clientHeight;
-
-    graphSvg.attr('width', graphWidth).attr('height', graphHeight);
-
-    const graphG = graphSvg.append('g');
-    const zoom = d3.zoom().scaleExtent([0.1, 4]).on('zoom', e => graphG.attr('transform', e.transform));
-    graphSvg.call(zoom);
-
-    graphSvg.append('defs').append('marker')
-      .attr('id', 'arrow')
-      .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 20)
-      .attr('markerWidth', 6)
-      .attr('markerHeight', 6)
-      .attr('orient', 'auto')
-      .append('path')
-      .attr('d', 'M0,-5L10,0L0,5')
-      .attr('fill', '#30363d');
-
-    const linkGroup = graphG.append('g');
-    const nodeGroup = graphG.append('g');
-
-    let simulation = null;
-    let visibleNodes = [];
-    let visibleLinks = [];
-
-    const adjacency = {};
-    allEdges.forEach(e => {
-      if (!adjacency[e.source]) adjacency[e.source] = [];
-      if (!adjacency[e.target]) adjacency[e.target] = [];
-      adjacency[e.source].push(e.target);
-      adjacency[e.target].push(e.source);
-    });
-
-    function showAll() {
-      const ids = new Set(Object.keys(allDocMap));
-      currentChanges.deleted.forEach(id => ids.add(id));
-
-      visibleNodes = [...ids].map((id, i) => {
-        const a = (2 * Math.PI * i) / ids.size;
-        const r = Math.min(graphWidth, graphHeight) * 0.35;
-        const doc = allDocMap[id];
-        return {
-          id,
-          label: doc?.label || id.split(':')[1],
-          type: doc?.type || 'unknown',
-          document: doc?.document || {},
-          x: graphWidth / 2 + r * Math.cos(a),
-          y: graphHeight / 2 + r * Math.sin(a),
-          isGhost: currentChanges.deleted.has(id) && !allDocMap[id]
-        };
+      const nodes = graphContainer.querySelectorAll('.node');
+      nodes.forEach(n => {
+        const data = d3.select(n).datum();
+        if (data && data.id === docId) {
+          n.classList.add('selected');
+          // Scroll node into view
+          const panel = document.getElementById('brane-' + braneId);
+          if (panel) {
+            panel.scrollIntoView({ behavior: 'smooth', inline: 'center' });
+          }
+        } else {
+          n.classList.remove('selected');
+        }
       });
-
-      visibleLinks = allEdges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => ({ ...e }));
-      renderGraph();
     }
 
-    function clearGraph() {
-      visibleNodes = [];
-      visibleLinks = [];
-      renderGraph();
+    // ========== CONTROLS ==========
+    function toggleStrings() {
+      showStrings = !showStrings;
+      drawStrings();
     }
 
-    function focusNode(id) {
-      const node = visibleNodes.find(n => n.id === id);
-      if (node) {
-        selectNode(node);
-        graphSvg.transition().duration(500).call(
-          zoom.transform,
-          d3.zoomIdentity.translate(graphWidth / 2 - node.x, graphHeight / 2 - node.y)
-        );
-      }
-    }
-
-    function selectNode(d) {
-      selectedNode = d;
-      nodeGroup.selectAll('.node').classed('selected', n => n.id === d.id);
-
-      const el = document.getElementById('node-inspector');
-      el.innerHTML = \`
-        <div class="node-title">\${d.label} <span style="color:#8b949e">(\${d.type})</span></div>
-        <pre>\${JSON.stringify(d.document, null, 2)}</pre>
-      \`;
-    }
-
-    function renderGraph() {
-      if (simulation) simulation.stop();
-      linkGroup.selectAll('*').remove();
-      nodeGroup.selectAll('*').remove();
-
-      if (visibleNodes.length === 0) return;
-
-      simulation = d3.forceSimulation(visibleNodes)
-        .force('link', d3.forceLink(visibleLinks).id(d => d.id).distance(80))
-        .force('charge', d3.forceManyBody().strength(-200))
-        .force('center', d3.forceCenter(graphWidth / 2, graphHeight / 2))
-        .force('collision', d3.forceCollide(25));
-
-      const link = linkGroup.selectAll('path')
-        .data(visibleLinks)
-        .join('path')
-        .attr('class', d => 'link' + (currentChanges.deleted.has(d.source.id || d.source) ? ' ghost' : ''))
-        .attr('stroke', '#30363d')
-        .attr('marker-end', 'url(#arrow)');
-
-      const node = nodeGroup.selectAll('g')
-        .data(visibleNodes)
-        .join('g')
-        .attr('class', d => {
-          let c = 'node';
-          if (d.isGhost) c += ' ghost deleted';
-          else if (currentChanges.created.has(d.id)) c += ' created';
-          else if (currentChanges.modified.has(d.id)) c += ' modified';
-          return c;
-        })
-        .call(d3.drag()
-          .on('start', (e) => { if (!e.active) simulation.alphaTarget(0.3).restart(); e.subject.fx = e.subject.x; e.subject.fy = e.subject.y; })
-          .on('drag', (e) => { e.subject.fx = e.x; e.subject.fy = e.y; })
-          .on('end', (e) => { if (!e.active) simulation.alphaTarget(0); e.subject.fx = null; e.subject.fy = null; }));
-
-      node.append('circle')
-        .attr('r', 12)
-        .attr('fill', d => typeColors[d.type] || typeColors.default);
-
-      node.append('text')
-        .attr('dy', 24)
-        .attr('text-anchor', 'middle')
-        .text(d => d.label.length > 12 ? d.label.slice(0, 10) + '..' : d.label);
-
-      node.on('click', (e, d) => { e.stopPropagation(); selectNode(d); });
-
-      simulation.on('tick', () => {
-        link.attr('d', d => {
-          const dx = d.target.x - d.source.x;
-          const dy = d.target.y - d.source.y;
-          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          const r = (dist - 14) / dist;
-          return \`M\${d.source.x},\${d.source.y}L\${d.source.x + dx * r},\${d.source.y + dy * r}\`;
-        });
-        node.attr('transform', d => \`translate(\${d.x},\${d.y})\`);
+    function resetView() {
+      // Reset all brane simulations
+      Object.keys(braneSimulations).forEach(braneId => {
+        const sim = braneSimulations[braneId];
+        if (sim) {
+          sim.alpha(0.5).restart();
+        }
       });
-
-      setTimeout(() => {
-        const padding = 60;
-        const xs = visibleNodes.map(n => n.x);
-        const ys = visibleNodes.map(n => n.y);
-        const bounds = { minX: Math.min(...xs) - padding, maxX: Math.max(...xs) + padding, minY: Math.min(...ys) - padding, maxY: Math.max(...ys) + padding };
-        const scale = Math.min(graphWidth / (bounds.maxX - bounds.minX), graphHeight / (bounds.maxY - bounds.minY), 1.5) * 0.9;
-        graphSvg.transition().duration(500).call(
-          zoom.transform,
-          d3.zoomIdentity.translate(graphWidth / 2, graphHeight / 2).scale(scale).translate(-(bounds.minX + bounds.maxX) / 2, -(bounds.minY + bounds.maxY) / 2)
-        );
-      }, 500);
     }
 
     // Search
     document.getElementById('search').addEventListener('input', e => {
       const q = e.target.value.toLowerCase();
-      if (!q) return;
-      const matches = allDocs.filter(d => d.label.toLowerCase().includes(q) || d.id.toLowerCase().includes(q));
-      if (matches.length > 0) {
-        const ids = new Set(matches.map(m => m.id));
-        matches.forEach(m => (adjacency[m.id] || []).forEach(n => ids.add(n)));
-        visibleNodes = [...ids].map((id, i) => {
-          const a = (2 * Math.PI * i) / ids.size;
-          const r = Math.min(graphWidth, graphHeight) * 0.3;
-          const doc = allDocMap[id];
-          return { id, label: doc?.label || id, type: doc?.type || 'unknown', document: doc?.document || {}, x: graphWidth / 2 + r * Math.cos(a), y: graphHeight / 2 + r * Math.sin(a) };
+
+      branes.forEach(brane => {
+        const graphContainer = document.getElementById('graph-' + brane.id);
+        if (!graphContainer) return;
+
+        const nodes = graphContainer.querySelectorAll('.node');
+        nodes.forEach(n => {
+          const data = d3.select(n).datum();
+          if (data) {
+            const matches = !q || data.id.toLowerCase().includes(q) || data.label.toLowerCase().includes(q);
+            n.style.opacity = matches ? 1 : 0.2;
+          }
         });
-        visibleLinks = allEdges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => ({ ...e }));
-        renderGraph();
-      }
+      });
     });
 
-    // Resize
+    // Window resize
     window.addEventListener('resize', () => {
-      graphWidth = graphContainer.clientWidth;
-      graphHeight = graphContainer.clientHeight;
-      graphSvg.attr('width', graphWidth).attr('height', graphHeight);
-      if (simulation) {
-        simulation.force('center', d3.forceCenter(graphWidth / 2, graphHeight / 2));
-        simulation.alpha(0.3).restart();
-      }
+      drawStrings();
     });
 
-    // Init
+    // Scroll handler to update strings
+    container.addEventListener('scroll', () => {
+      drawStrings();
+    });
+
+    // Initialize
     if (branes.length > 0) {
       selectBrane(branes[branes.length - 1].id);
     }
-    showAll();
+
+    // Scroll to show latest branes (right side)
+    setTimeout(() => {
+      container.scrollLeft = container.scrollWidth;
+    }, 100);
   </script>
 </body>
 </html>`;
 
 fs.writeFileSync('temporal-graph.html', html);
-console.log('✓ Generated temporal-graph.html');
+console.log('Generated temporal-graph.html');
 
 try {
   if (process.platform === 'win32') execSync('start temporal-graph.html');

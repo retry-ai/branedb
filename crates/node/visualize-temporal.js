@@ -1343,12 +1343,16 @@ const html = `<!DOCTYPE html>
 
           if (x1 === undefined || x2 === undefined) return;
 
-          // Clip strings to brane panel boundaries
-          // For left side: clip x1 to prev panel bounds
-          // For right side: clip x2 to curr panel bounds
+          // Clip BOTH endpoints to their respective brane panel boundaries
+          // For left side: prev brane (x1) → active brane (x2)
+          // For right side: active brane (x1) → next brane (x2)
           if (side === 'left') {
+            // x1 is in prev brane, x2 is in active brane
             x1 = Math.max(prevLeft, Math.min(prevRight, x1));
+            x2 = Math.max(activeLeft, Math.min(activeRight, x2));
           } else {
+            // x1 is in active brane, x2 is in next brane
+            x1 = Math.max(activeLeft, Math.min(activeRight, x1));
             x2 = Math.max(currLeft, Math.min(currRight, x2));
           }
 

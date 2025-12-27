@@ -541,6 +541,12 @@ const html = `<!DOCTYPE html>
       height: 100%;
       pointer-events: none;
       z-index: 10;
+      opacity: 1;
+      transition: opacity 0.25s ease-out;
+    }
+
+    #strings-overlay.fading {
+      opacity: 0;
     }
 
     .string-line {
@@ -978,15 +984,31 @@ const html = `<!DOCTYPE html>
       // Update side panel
       updateStringsPanel(branes[activeIndex]);
 
-      // Redraw strings after transition completes (strings now only show for adjacent branes)
-      setTimeout(drawStrings, 550);
     }
 
     function selectBraneByIndex(idx) {
       if (idx < 0 || idx >= branes.length) return;
-      activeIndex = idx;
-      activeBraneId = branes[idx].id;
-      updateCarouselPositions();
+
+      // Fade out strings before transition
+      const overlay = document.getElementById('strings-overlay');
+      if (overlay && showStrings) {
+        overlay.classList.add('fading');
+      }
+
+      // Wait for fade out, then update carousel
+      setTimeout(() => {
+        activeIndex = idx;
+        activeBraneId = branes[idx].id;
+        updateCarouselPositions();
+
+        // Wait for carousel transition, then redraw and fade in strings
+        setTimeout(() => {
+          drawStrings();
+          if (overlay) {
+            overlay.classList.remove('fading');
+          }
+        }, 500);
+      }, showStrings ? 250 : 0);
     }
 
     function navigateBrane(direction) {

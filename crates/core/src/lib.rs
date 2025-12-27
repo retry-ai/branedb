@@ -2,7 +2,6 @@
 //!
 //! "Query the surface. Access the bulk."
 
-pub mod brane;
 pub mod bulk;
 pub mod collection;
 pub mod document;
@@ -14,11 +13,8 @@ pub mod pagerank;
 pub mod path;
 pub mod search;
 pub mod storage;
+pub mod temporal;
 
-pub use brane::{
-    Brane as BraneSnapshot, BraneString, CommitBraneOptions, Report, StringChange, StringOperation,
-    StringSummary, TimelineEntry,
-};
 pub use bulk::{BulkImportError, BulkImportOptions, BulkImportResult};
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
@@ -27,6 +23,10 @@ pub use facet::{FacetCount, FacetResult};
 pub use graph::{Edge, ExpandOptions, GraphNode, Subgraph};
 pub use path::{PathNode, PathPattern, PathResult};
 pub use search::{SearchHit, SearchOptions, SearchResult};
+pub use temporal::{
+    CommitSnapshotOptions, Delta, DeltaChange, DeltaOperation, DeltaSummary, Report, Snapshot,
+    TimelineEntry,
+};
 
 /// BraneDB database instance
 pub struct Brane {
@@ -231,90 +231,94 @@ impl Brane {
     }
 
     // ==========================================
-    // Temporal operations (Branes & Strings)
+    // Temporal operations (Snapshots & Deltas)
     // ==========================================
 
-    /// Check if branes (temporal features) are enabled for a collection
-    pub fn has_branes(&self, collection: &str) -> Result<bool> {
-        self.storage.has_branes(collection)
+    /// Check if temporal features are enabled for a collection
+    pub fn has_temporal(&self, collection: &str) -> Result<bool> {
+        self.storage.has_temporal(collection)
     }
 
     /// Enable temporal features for a collection
     ///
-    /// This creates an initial brane snapshot of the current state.
-    /// After enabling, changes can be tracked via `commit_brane()`.
-    pub fn enable_branes(&self, collection: &str) -> Result<()> {
-        self.storage.enable_branes(collection)
+    /// This creates an initial snapshot of the current state.
+    /// After enabling, changes can be tracked via `commit_snapshot()`.
+    pub fn enable_temporal(&self, collection: &str) -> Result<()> {
+        self.storage.enable_temporal(collection)
     }
 
     /// Disable temporal features for a collection
-    pub fn disable_branes(&self, collection: &str) -> Result<()> {
-        self.storage.disable_branes(collection)
+    pub fn disable_temporal(&self, collection: &str) -> Result<()> {
+        self.storage.disable_temporal(collection)
     }
 
-    /// Commit a new brane (snapshot) of the current state
+    /// Commit a new snapshot of the current state
     ///
-    /// This captures the current state of the collection as a new brane,
-    /// automatically computing the String (diff) from the parent brane.
-    pub fn commit_brane(&self, collection: &str, options: &CommitBraneOptions) -> Result<String> {
-        self.storage.commit_brane(collection, options)
+    /// This captures the current state of the collection as a new snapshot,
+    /// automatically computing the Delta (diff) from the parent snapshot.
+    pub fn commit_snapshot(
+        &self,
+        collection: &str,
+        options: &CommitSnapshotOptions,
+    ) -> Result<String> {
+        self.storage.commit_snapshot(collection, options)
     }
 
-    /// Get the HEAD (most recent) brane for a collection
-    pub fn get_head_brane(&self, collection: &str) -> Result<BraneSnapshot> {
-        self.storage.get_head_brane(collection)
+    /// Get the HEAD (most recent) snapshot for a collection
+    pub fn get_head_snapshot(&self, collection: &str) -> Result<Snapshot> {
+        self.storage.get_head_snapshot(collection)
     }
 
-    /// Get a specific brane by ID
-    pub fn get_brane(&self, collection: &str, brane_id: &str) -> Result<BraneSnapshot> {
-        self.storage.get_brane(collection, brane_id)
+    /// Get a specific snapshot by ID
+    pub fn get_snapshot(&self, collection: &str, snapshot_id: &str) -> Result<Snapshot> {
+        self.storage.get_snapshot(collection, snapshot_id)
     }
 
-    /// List branes for a collection
-    pub fn list_branes(
+    /// List snapshots for a collection
+    pub fn list_snapshots(
         &self,
         collection: &str,
         branch: Option<&str>,
         limit: usize,
         offset: usize,
-    ) -> Result<Vec<BraneSnapshot>> {
-        self.storage.list_branes(collection, branch, limit, offset)
+    ) -> Result<Vec<Snapshot>> {
+        self.storage.list_snapshots(collection, branch, limit, offset)
     }
 
-    /// Get a document at a specific point in time (brane)
+    /// Get a document at a specific point in time (snapshot)
     ///
-    /// This walks up the brane chain to find the document's state
-    /// at the specified brane. Returns None if the document didn't exist
+    /// This walks up the snapshot chain to find the document's state
+    /// at the specified snapshot. Returns None if the document didn't exist
     /// or was deleted at that point.
     pub fn get_document_at(
         &self,
         collection: &str,
         doc_id: &str,
-        brane_id: &str,
+        snapshot_id: &str,
     ) -> Result<Option<serde_json::Value>> {
         self.storage
-            .get_document_at_brane(collection, doc_id, brane_id)
+            .get_document_at_snapshot(collection, doc_id, snapshot_id)
     }
 
-    /// List all documents at a specific brane point in time
+    /// List all documents at a specific snapshot point in time
     ///
-    /// This walks up the brane chain to reconstruct the full state
-    /// of all documents at the specified brane.
+    /// This walks up the snapshot chain to reconstruct the full state
+    /// of all documents at the specified snapshot.
     pub fn list_documents_at(
         &self,
         collection: &str,
-        brane_id: &str,
+        snapshot_id: &str,
         limit: u32,
         offset: u32,
     ) -> Result<Vec<serde_json::Value>> {
         self.storage
-            .list_documents_at_brane(collection, brane_id, limit, offset)
+            .list_documents_at_snapshot(collection, snapshot_id, limit, offset)
     }
 
     /// Get the timeline of changes for a specific entity
     ///
     /// Returns a chronological list of when and how the entity changed
-    /// across branes.
+    /// across snapshots.
     pub fn get_timeline(
         &self,
         collection: &str,
@@ -324,65 +328,65 @@ impl Brane {
         self.storage.get_timeline(collection, doc_id, include_data)
     }
 
-    /// Get the String (diff) between two branes
+    /// Get the Delta (diff) between two snapshots
     ///
     /// Returns all changes (created, modified, deleted) that occurred
-    /// between the two branes.
-    pub fn get_string(
+    /// between the two snapshots.
+    pub fn get_delta(
         &self,
         collection: &str,
-        from_brane: &str,
-        to_brane: &str,
-    ) -> Result<BraneString> {
-        self.storage.get_string(collection, from_brane, to_brane)
+        from_snapshot: &str,
+        to_snapshot: &str,
+    ) -> Result<Delta> {
+        self.storage.get_delta(collection, from_snapshot, to_snapshot)
     }
 
-    /// Set a report for a brane (e.g., LLM-generated summary)
-    pub fn set_brane_report(
+    /// Set a report for a snapshot (e.g., LLM-generated summary)
+    pub fn set_snapshot_report(
         &self,
         collection: &str,
-        brane_id: &str,
+        snapshot_id: &str,
         report_type: &str,
         content: &serde_json::Value,
     ) -> Result<()> {
         self.storage
-            .set_brane_report(collection, brane_id, report_type, content)
+            .set_snapshot_report(collection, snapshot_id, report_type, content)
     }
 
-    /// Get a report for a brane
-    pub fn get_brane_report(
+    /// Get a report for a snapshot
+    pub fn get_snapshot_report(
         &self,
         collection: &str,
-        brane_id: &str,
+        snapshot_id: &str,
         report_type: &str,
     ) -> Result<Option<Report>> {
         self.storage
-            .get_brane_report(collection, brane_id, report_type)
+            .get_snapshot_report(collection, snapshot_id, report_type)
     }
 
-    /// Set a report for a string (diff) between branes
-    pub fn set_string_report(
+    /// Set a report for a delta (diff between snapshots)
+    pub fn set_delta_report(
         &self,
         collection: &str,
-        from_brane: &str,
-        to_brane: &str,
+        from_snapshot: &str,
+        to_snapshot: &str,
         report_type: &str,
         content: &serde_json::Value,
     ) -> Result<()> {
         self.storage
-            .set_string_report(collection, from_brane, to_brane, report_type, content)
+            .set_delta_report(collection, from_snapshot, to_snapshot, report_type, content)
     }
 
-    /// Get a report for a string
-    pub fn get_string_report(
+    /// Get a report for a delta
+    pub fn get_delta_report(
         &self,
         collection: &str,
-        from_brane: &str,
-        to_brane: &str,
+        from_snapshot: &str,
+        to_snapshot: &str,
         report_type: &str,
     ) -> Result<Option<Report>> {
         self.storage
-            .get_string_report(collection, from_brane, to_brane, report_type)
+            .get_delta_report(collection, from_snapshot, to_snapshot, report_type)
     }
 }
 
@@ -723,11 +727,11 @@ mod tests {
     }
 
     // ==========================================
-    // Temporal features tests (Branes & Strings)
+    // Temporal features tests (Snapshots & Deltas)
     // ==========================================
 
     #[test]
-    fn test_enable_branes() {
+    fn test_enable_temporal() {
         let db = Brane::open(":memory:").unwrap();
 
         let schema = CollectionSchema {
@@ -747,22 +751,22 @@ mod tests {
         )
         .unwrap();
 
-        // Initially branes should not be enabled
-        assert!(!db.has_branes("entities").unwrap());
+        // Initially temporal features should not be enabled
+        assert!(!db.has_temporal("entities").unwrap());
 
-        // Enable branes
-        db.enable_branes("entities").unwrap();
-        assert!(db.has_branes("entities").unwrap());
+        // Enable temporal features
+        db.enable_temporal("entities").unwrap();
+        assert!(db.has_temporal("entities").unwrap());
 
-        // Should have an initial brane
-        let head = db.get_head_brane("entities").unwrap();
-        assert!(head.id.starts_with("brane_"));
+        // Should have an initial snapshot
+        let head = db.get_head_snapshot("entities").unwrap();
+        assert!(head.id.starts_with("snap_"));
         assert!(head.parent_id.is_none());
         assert_eq!(head.branch, "main");
     }
 
     #[test]
-    fn test_commit_brane_and_get_string() {
+    fn test_commit_snapshot_and_get_delta() {
         let db = Brane::open(":memory:").unwrap();
 
         let schema = CollectionSchema {
@@ -782,9 +786,9 @@ mod tests {
         )
         .unwrap();
 
-        // Enable branes
-        db.enable_branes("entities").unwrap();
-        let initial_brane = db.get_head_brane("entities").unwrap();
+        // Enable temporal features
+        db.enable_temporal("entities").unwrap();
+        let initial_snapshot = db.get_head_snapshot("entities").unwrap();
 
         // Make some changes
         db.upsert_document(
@@ -805,11 +809,11 @@ mod tests {
         )
         .unwrap();
 
-        // Commit a new brane
-        let new_brane_id = db
-            .commit_brane(
+        // Commit a new snapshot
+        let new_snapshot_id = db
+            .commit_snapshot(
                 "entities",
-                &CommitBraneOptions {
+                &CommitSnapshotOptions {
                     name: Some("Added doc:2, modified doc:1".to_string()),
                     description: Some("Test commit".to_string()),
                     metadata: None,
@@ -817,27 +821,27 @@ mod tests {
             )
             .unwrap();
 
-        // Verify the new brane
-        let new_brane = db.get_brane("entities", &new_brane_id).unwrap();
-        assert_eq!(new_brane.parent_id, Some(initial_brane.id.clone()));
+        // Verify the new snapshot
+        let new_snapshot = db.get_snapshot("entities", &new_snapshot_id).unwrap();
+        assert_eq!(new_snapshot.parent_id, Some(initial_snapshot.id.clone()));
 
-        // Get the String (diff)
-        let string = db
-            .get_string("entities", &initial_brane.id, &new_brane_id)
+        // Get the Delta (diff)
+        let delta = db
+            .get_delta("entities", &initial_snapshot.id, &new_snapshot_id)
             .unwrap();
 
-        assert_eq!(string.summary.created, 1); // doc:2
-        assert_eq!(string.summary.modified, 1); // doc:1
-        assert_eq!(string.summary.deleted, 0);
+        assert_eq!(delta.summary.created, 1); // doc:2
+        assert_eq!(delta.summary.modified, 1); // doc:1
+        assert_eq!(delta.summary.deleted, 0);
 
         // Find the modified change
-        let modified = string.changes.iter().find(|c| c.doc_id == "doc:1").unwrap();
-        assert_eq!(modified.operation, StringOperation::Modified);
+        let modified = delta.changes.iter().find(|c| c.doc_id == "doc:1").unwrap();
+        assert_eq!(modified.operation, DeltaOperation::Modified);
         assert!(modified.field_changes.is_some());
     }
 
     #[test]
-    fn test_get_document_at_brane() {
+    fn test_get_document_at_snapshot() {
         let db = Brane::open(":memory:").unwrap();
 
         let schema = CollectionSchema {
@@ -857,8 +861,8 @@ mod tests {
         )
         .unwrap();
 
-        db.enable_branes("entities").unwrap();
-        let brane_v1 = db.get_head_brane("entities").unwrap();
+        db.enable_temporal("entities").unwrap();
+        let snapshot_v1 = db.get_head_snapshot("entities").unwrap();
 
         // Modify and commit
         db.upsert_document(
@@ -870,24 +874,24 @@ mod tests {
         )
         .unwrap();
 
-        let brane_v2_id = db
-            .commit_brane("entities", &CommitBraneOptions::default())
+        let snapshot_v2_id = db
+            .commit_snapshot("entities", &CommitSnapshotOptions::default())
             .unwrap();
 
         // Get current document (should be version 2)
         let current = db.get_document("entities", "doc:1").unwrap();
         assert_eq!(current.data["version"], 2);
 
-        // Get document at v1 brane (should be version 1)
+        // Get document at v1 snapshot (should be version 1)
         let at_v1 = db
-            .get_document_at("entities", "doc:1", &brane_v1.id)
+            .get_document_at("entities", "doc:1", &snapshot_v1.id)
             .unwrap()
             .unwrap();
         assert_eq!(at_v1["version"], 1);
 
-        // Get document at v2 brane (should be version 2)
+        // Get document at v2 snapshot (should be version 2)
         let at_v2 = db
-            .get_document_at("entities", "doc:1", &brane_v2_id)
+            .get_document_at("entities", "doc:1", &snapshot_v2_id)
             .unwrap()
             .unwrap();
         assert_eq!(at_v2["version"], 2);
@@ -914,7 +918,7 @@ mod tests {
         )
         .unwrap();
 
-        db.enable_branes("entities").unwrap();
+        db.enable_temporal("entities").unwrap();
 
         // Multiple modifications
         for i in 1..=3 {
@@ -927,9 +931,9 @@ mod tests {
             )
             .unwrap();
 
-            db.commit_brane(
+            db.commit_snapshot(
                 "entities",
-                &CommitBraneOptions {
+                &CommitSnapshotOptions {
                     name: Some(format!("Version {}", i)),
                     ..Default::default()
                 },
@@ -949,7 +953,7 @@ mod tests {
     }
 
     #[test]
-    fn test_brane_report() {
+    fn test_snapshot_report() {
         let db = Brane::open(":memory:").unwrap();
 
         let schema = CollectionSchema {
@@ -959,8 +963,8 @@ mod tests {
         };
         db.create_collection(schema).unwrap();
 
-        db.enable_branes("entities").unwrap();
-        let brane = db.get_head_brane("entities").unwrap();
+        db.enable_temporal("entities").unwrap();
+        let snapshot = db.get_head_snapshot("entities").unwrap();
 
         // Set a report
         let report_content = json!({
@@ -969,12 +973,12 @@ mod tests {
             "generated_by": "test"
         });
 
-        db.set_brane_report("entities", &brane.id, "summary", &report_content)
+        db.set_snapshot_report("entities", &snapshot.id, "summary", &report_content)
             .unwrap();
 
         // Get the report
         let report = db
-            .get_brane_report("entities", &brane.id, "summary")
+            .get_snapshot_report("entities", &snapshot.id, "summary")
             .unwrap()
             .unwrap();
 

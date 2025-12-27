@@ -3,7 +3,7 @@
  * Temporal Demo Import Script for BraneDB
  *
  * Creates a demo database with TOL hierarchy and companies imported in multiple
- * rounds to demonstrate temporal features (branes, strings, timelines).
+ * rounds to demonstrate temporal features (snapshots, deltas, timelines).
  *
  * Import Phases:
  *   Phase 1: Import all TOLs (industry classification hierarchy)
@@ -364,7 +364,7 @@ async function main() {
     }
 
     // ========================================================================
-    // Phase 2: Import Companies with Temporal Branes
+    // Phase 2: Import Companies with Temporal Snapshots
     // ========================================================================
 
     console.log('\n═══════════════════════════════════════════════════════════════════');
@@ -442,7 +442,7 @@ async function main() {
         console.log(`\n  Upserting ${documents.length} companies...`);
 
         if (isFirstRound) {
-            // First round: bulk import and enable branes
+            // First round: bulk import and enable temporal features
             const result = db.bulkUpsert(COMPANIES_COLLECTION, documents, {
                 batch_size: 500,
                 continue_on_error: true,
@@ -450,12 +450,12 @@ async function main() {
             });
             console.log(`  ✓ Imported: ${result.imported}`);
 
-            // Enable branes after initial import
-            db.enableBranes(COMPANIES_COLLECTION);
-            const initialBrane = db.getHeadBrane(COMPANIES_COLLECTION);
+            // Enable temporal features after initial import
+            db.enableTemporal(COMPANIES_COLLECTION);
+            const initialSnapshot = db.getHeadSnapshot(COMPANIES_COLLECTION);
 
-            // Set brane report
-            db.setBraneReport(COMPANIES_COLLECTION, initialBrane.id, 'summary', {
+            // Set snapshot report
+            db.setSnapshotReport(COMPANIES_COLLECTION, initialSnapshot.id, 'summary', {
                 round: roundInfo.round,
                 name: roundInfo.name,
                 description: roundInfo.description,
@@ -463,17 +463,17 @@ async function main() {
                 fieldsAdded: ['id', 'type', 'business_id', 'name']
             });
 
-            console.log(`  ✓ Enabled branes, initial brane: ${initialBrane.id.substring(0, 16)}...`);
+            console.log(`  ✓ Enabled temporal features, initial snapshot: ${initialSnapshot.id.substring(0, 16)}...`);
             isFirstRound = false;
         } else {
-            // Subsequent rounds: upsert and commit brane
+            // Subsequent rounds: upsert and commit snapshot
             for (const doc of documents) {
                 const { id, ...data } = doc;
                 db.upsert(COMPANIES_COLLECTION, id, data);
             }
 
-            // Commit brane for this round
-            const braneId = db.commitBrane(COMPANIES_COLLECTION, {
+            // Commit snapshot for this round
+            const snapshotId = db.commitSnapshot(COMPANIES_COLLECTION, {
                 name: `Round ${roundInfo.round}: ${roundInfo.name}`,
                 description: roundInfo.description,
                 metadata: {
@@ -492,7 +492,7 @@ async function main() {
                 6: ['website', 'last_modified']
             };
 
-            db.setBraneReport(COMPANIES_COLLECTION, braneId, 'summary', {
+            db.setSnapshotReport(COMPANIES_COLLECTION, snapshotId, 'summary', {
                 round: roundInfo.round,
                 name: roundInfo.name,
                 description: roundInfo.description,
@@ -500,7 +500,7 @@ async function main() {
                 fieldsAdded: fieldsAdded[roundInfo.round] || []
             });
 
-            console.log(`  ✓ Committed brane: ${braneId.substring(0, 16)}...`);
+            console.log(`  ✓ Committed snapshot: ${snapshotId.substring(0, 16)}...`);
         }
 
         // Show a sample document at this stage
@@ -539,63 +539,63 @@ async function main() {
     console.log('  Temporal Information');
     console.log('═══════════════════════════════════════════════════════════════════\n');
 
-    // List branes
-    const branes = db.listBranes(COMPANIES_COLLECTION, 'main', 20, 0);
-    console.log(`Total branes: ${branes.length}\n`);
+    // List snapshots
+    const snapshots = db.listSnapshots(COMPANIES_COLLECTION, 'main', 20, 0);
+    console.log(`Total snapshots: ${snapshots.length}\n`);
 
-    for (const brane of branes) {
+    for (const snapshot of snapshots) {
         let report = null;
         try {
-            report = db.getBraneReport(COMPANIES_COLLECTION, brane.id, 'summary');
+            report = db.getSnapshotReport(COMPANIES_COLLECTION, snapshot.id, 'summary');
         } catch (e) {}
 
         const roundNum = report?.round || '?';
         const roundName = report?.name || 'Unknown';
         const fieldsAdded = report?.fieldsAdded?.join(', ') || '';
 
-        console.log(`  ${brane.id.substring(0, 16)}  Round ${roundNum}: ${roundName}`);
+        console.log(`  ${snapshot.id.substring(0, 16)}  Round ${roundNum}: ${roundName}`);
         if (fieldsAdded) {
             console.log(`    + Fields: ${fieldsAdded}`);
         }
     }
 
-    // Show string (diff) between rounds
+    // Show delta (diff) between rounds
     console.log('\n─────────────────────────────────────────────────────────────────');
-    console.log('  Sample Strings (Diffs Between Rounds)');
+    console.log('  Sample Deltas (Diffs Between Rounds)');
     console.log('─────────────────────────────────────────────────────────────────\n');
 
-    if (branes.length >= 2) {
-        // Get diff between first and last brane
-        const firstBrane = branes[branes.length - 1];
-        const lastBrane = branes[0];
+    if (snapshots.length >= 2) {
+        // Get diff between first and last snapshot
+        const firstSnapshot = snapshots[snapshots.length - 1];
+        const lastSnapshot = snapshots[0];
 
         try {
-            const string = db.getString(COMPANIES_COLLECTION, firstBrane.id, lastBrane.id);
+            const delta = db.getDelta(COMPANIES_COLLECTION, firstSnapshot.id, lastSnapshot.id);
             console.log(`Changes from Round 1 to Round 6:`);
-            console.log(`  Created:  ${string.summary.created}`);
-            console.log(`  Modified: ${string.summary.modified}`);
-            console.log(`  Deleted:  ${string.summary.deleted}`);
+            console.log(`  Created:  ${delta.summary.created}`);
+            console.log(`  Modified: ${delta.summary.modified}`);
+            console.log(`  Deleted:  ${delta.summary.deleted}`);
         } catch (e) {
-            console.log(`Could not compute string: ${e.message}`);
+            console.log(`Could not compute delta: ${e.message}`);
         }
 
         // Show diff between consecutive rounds
-        if (branes.length >= 3) {
-            const brane1 = branes[branes.length - 1];
-            const brane2 = branes[branes.length - 2];
+        if (snapshots.length >= 3) {
+            const snapshot1 = snapshots[snapshots.length - 1];
+            const snapshot2 = snapshots[snapshots.length - 2];
 
             try {
-                const string = db.getString(COMPANIES_COLLECTION, brane1.id, brane2.id);
+                const delta = db.getDelta(COMPANIES_COLLECTION, snapshot1.id, snapshot2.id);
                 console.log(`\nChanges from Round 1 to Round 2:`);
-                console.log(`  Modified: ${string.summary.modified} companies`);
-                if (string.changes.length > 0) {
-                    const sample = string.changes[0];
+                console.log(`  Modified: ${delta.summary.modified} companies`);
+                if (delta.changes.length > 0) {
+                    const sample = delta.changes[0];
                     if (sample.field_changes) {
                         console.log(`  Example field changes: ${JSON.stringify(sample.field_changes).substring(0, 100)}...`);
                     }
                 }
             } catch (e) {
-                console.log(`Could not compute string: ${e.message}`);
+                console.log(`Could not compute delta: ${e.message}`);
             }
         }
     }
@@ -613,7 +613,7 @@ async function main() {
             const timeline = db.getTimeline(COMPANIES_COLLECTION, sampleCompany.id, false);
             for (const entry of timeline) {
                 const date = new Date(entry.timestamp).toISOString().substring(0, 19);
-                console.log(`  ${entry.brane_id.substring(0, 12)} | ${date} | ${entry.state}`);
+                console.log(`  ${entry.snapshot_id.substring(0, 12)} | ${date} | ${entry.state}`);
             }
         } catch (e) {
             console.log(`Could not get timeline: ${e.message}`);
@@ -644,11 +644,11 @@ db.traverse("${TOL_COLLECTION}", ["tol:68202"], "-child_of->*")
 db.getTimeline("${COMPANIES_COLLECTION}", "company:0184194-4", true)
 
 // Compare company data between rounds
-const branes = db.listBranes("${COMPANIES_COLLECTION}", "main", 10, 0)
-db.getString("${COMPANIES_COLLECTION}", branes[5].id, branes[0].id)
+const snapshots = db.listSnapshots("${COMPANIES_COLLECTION}", "main", 10, 0)
+db.getDelta("${COMPANIES_COLLECTION}", snapshots[5].id, snapshots[0].id)
 
 // Get company data at a specific point in time
-db.getDocumentAt("${COMPANIES_COLLECTION}", "company:0184194-4", branes[3].id)
+db.getDocumentAt("${COMPANIES_COLLECTION}", "company:0184194-4", snapshots[3].id)
 
 // Generate temporal visualization
 // After running this script, generate the visualizer with:

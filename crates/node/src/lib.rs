@@ -1,5 +1,5 @@
 use branedb_core::{
-    Brane as BraneCore, BulkImportOptions, CollectionSchema, CommitBraneOptions, Document,
+    Brane as BraneCore, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
     ExpandOptions, SearchOptions,
 };
 use napi::bindgen_prelude::*;
@@ -431,51 +431,51 @@ impl Brane {
     }
 
     // ==========================================
-    // Temporal operations (Branes & Strings)
+    // Temporal operations (Snapshots & Deltas)
     // ==========================================
 
-    /// Check if branes (temporal features) are enabled for a collection
+    /// Check if temporal features are enabled for a collection
     #[napi]
-    pub fn has_branes(&self, collection: String) -> Result<bool> {
+    pub fn has_temporal(&self, collection: String) -> Result<bool> {
         self.inner
-            .has_branes(&collection)
+            .has_temporal(&collection)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Enable temporal features for a collection.
-    /// Creates an initial brane snapshot of the current state.
+    /// Creates an initial snapshot of the current state.
     #[napi]
-    pub fn enable_branes(&self, collection: String) -> Result<()> {
+    pub fn enable_temporal(&self, collection: String) -> Result<()> {
         self.inner
-            .enable_branes(&collection)
+            .enable_temporal(&collection)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Disable temporal features for a collection
     #[napi]
-    pub fn disable_branes(&self, collection: String) -> Result<()> {
+    pub fn disable_temporal(&self, collection: String) -> Result<()> {
         self.inner
-            .disable_branes(&collection)
+            .disable_temporal(&collection)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Commit a new brane (snapshot) of the current state.
-    /// Automatically computes the String (diff) from the parent brane.
+    /// Commit a new snapshot of the current state.
+    /// Automatically computes the Delta (diff) from the parent snapshot.
     ///
     /// Options:
-    /// - name: Optional name for this brane
+    /// - name: Optional name for this snapshot
     /// - description: Optional description
     /// - metadata: Optional custom metadata object
     ///
-    /// Returns the new brane ID.
+    /// Returns the new snapshot ID.
     #[napi]
-    pub fn commit_brane(
+    pub fn commit_snapshot(
         &self,
         collection: String,
         options: Option<serde_json::Value>,
     ) -> Result<String> {
         let opts = if let Some(v) = options {
-            CommitBraneOptions {
+            CommitSnapshotOptions {
                 name: v.get("name").and_then(|v| v.as_str()).map(String::from),
                 description: v
                     .get("description")
@@ -484,89 +484,89 @@ impl Brane {
                 metadata: v.get("metadata").cloned(),
             }
         } else {
-            CommitBraneOptions::default()
+            CommitSnapshotOptions::default()
         };
 
         self.inner
-            .commit_brane(&collection, &opts)
+            .commit_snapshot(&collection, &opts)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Get the HEAD (most recent) brane for a collection
+    /// Get the HEAD (most recent) snapshot for a collection
     #[napi]
-    pub fn get_head_brane(&self, collection: String) -> Result<serde_json::Value> {
-        let brane = self
+    pub fn get_head_snapshot(&self, collection: String) -> Result<serde_json::Value> {
+        let snapshot = self
             .inner
-            .get_head_brane(&collection)
+            .get_head_snapshot(&collection)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&brane).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&snapshot).map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Get a specific brane by ID
+    /// Get a specific snapshot by ID
     #[napi]
-    pub fn get_brane(&self, collection: String, brane_id: String) -> Result<serde_json::Value> {
-        let brane = self
+    pub fn get_snapshot(&self, collection: String, snapshot_id: String) -> Result<serde_json::Value> {
+        let snapshot = self
             .inner
-            .get_brane(&collection, &brane_id)
+            .get_snapshot(&collection, &snapshot_id)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&brane).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&snapshot).map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// List branes for a collection
+    /// List snapshots for a collection
     ///
     /// Arguments:
     /// - collection: Collection name
     /// - branch: Optional branch name (defaults to "main")
-    /// - limit: Maximum number of branes to return
-    /// - offset: Number of branes to skip
+    /// - limit: Maximum number of snapshots to return
+    /// - offset: Number of snapshots to skip
     #[napi]
-    pub fn list_branes(
+    pub fn list_snapshots(
         &self,
         collection: String,
         branch: Option<String>,
         limit: Option<u32>,
         offset: Option<u32>,
     ) -> Result<serde_json::Value> {
-        let branes = self
+        let snapshots = self
             .inner
-            .list_branes(
+            .list_snapshots(
                 &collection,
                 branch.as_deref(),
                 limit.unwrap_or(100) as usize,
                 offset.unwrap_or(0) as usize,
             )
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&branes).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&snapshots).map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Get a document at a specific point in time (brane).
+    /// Get a document at a specific point in time (snapshot).
     /// Returns null if the document didn't exist or was deleted at that point.
     #[napi]
     pub fn get_document_at(
         &self,
         collection: String,
         doc_id: String,
-        brane_id: String,
+        snapshot_id: String,
     ) -> Result<Option<serde_json::Value>> {
         self.inner
-            .get_document_at(&collection, &doc_id, &brane_id)
+            .get_document_at(&collection, &doc_id, &snapshot_id)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// List all documents at a specific point in time (brane).
-    /// Reconstructs the full state by walking the brane chain.
+    /// List all documents at a specific point in time (snapshot).
+    /// Reconstructs the full state by walking the snapshot chain.
     #[napi]
     pub fn list_documents_at(
         &self,
         collection: String,
-        brane_id: String,
+        snapshot_id: String,
         limit: Option<u32>,
         offset: Option<u32>,
     ) -> Result<Vec<serde_json::Value>> {
         self.inner
             .list_documents_at(
                 &collection,
-                &brane_id,
+                &snapshot_id,
                 limit.unwrap_or(100000),
                 offset.unwrap_or(0),
             )
@@ -594,47 +594,47 @@ impl Brane {
         serde_json::to_value(&timeline).map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Get the String (diff) between two branes.
+    /// Get the Delta (diff) between two snapshots.
     /// Returns all changes (created, modified, deleted) that occurred.
     #[napi]
-    pub fn get_string(
+    pub fn get_delta(
         &self,
         collection: String,
-        from_brane: String,
-        to_brane: String,
+        from_snapshot: String,
+        to_snapshot: String,
     ) -> Result<serde_json::Value> {
-        let string = self
+        let delta = self
             .inner
-            .get_string(&collection, &from_brane, &to_brane)
+            .get_delta(&collection, &from_snapshot, &to_snapshot)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        serde_json::to_value(&string).map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_value(&delta).map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Set a report for a brane (e.g., LLM-generated summary)
+    /// Set a report for a snapshot (e.g., LLM-generated summary)
     #[napi]
-    pub fn set_brane_report(
+    pub fn set_snapshot_report(
         &self,
         collection: String,
-        brane_id: String,
+        snapshot_id: String,
         report_type: String,
         content: serde_json::Value,
     ) -> Result<()> {
         self.inner
-            .set_brane_report(&collection, &brane_id, &report_type, &content)
+            .set_snapshot_report(&collection, &snapshot_id, &report_type, &content)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Get a report for a brane
+    /// Get a report for a snapshot
     #[napi]
-    pub fn get_brane_report(
+    pub fn get_snapshot_report(
         &self,
         collection: String,
-        brane_id: String,
+        snapshot_id: String,
         report_type: String,
     ) -> Result<Option<serde_json::Value>> {
         let report = self
             .inner
-            .get_brane_report(&collection, &brane_id, &report_type)
+            .get_snapshot_report(&collection, &snapshot_id, &report_type)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         match report {
             Some(r) => Ok(Some(
@@ -644,33 +644,33 @@ impl Brane {
         }
     }
 
-    /// Set a report for a string (diff between branes)
+    /// Set a report for a delta (diff between snapshots)
     #[napi]
-    pub fn set_string_report(
+    pub fn set_delta_report(
         &self,
         collection: String,
-        from_brane: String,
-        to_brane: String,
+        from_snapshot: String,
+        to_snapshot: String,
         report_type: String,
         content: serde_json::Value,
     ) -> Result<()> {
         self.inner
-            .set_string_report(&collection, &from_brane, &to_brane, &report_type, &content)
+            .set_delta_report(&collection, &from_snapshot, &to_snapshot, &report_type, &content)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Get a report for a string
+    /// Get a report for a delta
     #[napi]
-    pub fn get_string_report(
+    pub fn get_delta_report(
         &self,
         collection: String,
-        from_brane: String,
-        to_brane: String,
+        from_snapshot: String,
+        to_snapshot: String,
         report_type: String,
     ) -> Result<Option<serde_json::Value>> {
         let report = self
             .inner
-            .get_string_report(&collection, &from_brane, &to_brane, &report_type)
+            .get_delta_report(&collection, &from_snapshot, &to_snapshot, &report_type)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         match report {
             Some(r) => Ok(Some(

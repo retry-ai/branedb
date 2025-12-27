@@ -295,6 +295,16 @@ allDocs.forEach(doc => {
   });
 });
 
+// Collect all related docs (from other collections like TOL)
+const relatedDocs = [];
+Object.values(docMap).forEach(d => {
+  // If this doc is from a different collection (not in allDocs), it's a related doc
+  if (!allDocs.find(ad => ad.id === d.id)) {
+    relatedDocs.push(d.document);
+  }
+});
+console.log(`Related docs from other collections: ${relatedDocs.length}`);
+
 // Build brane data with strings and per-brane documents
 const braneData = branes.map((brane, idx) => {
   let report = null;
@@ -312,19 +322,40 @@ const braneData = branes.map((brane, idx) => {
   return { ...brane, report, string: stringData, index: branes.length - 1 - idx, docs: braneDocs };
 }).reverse();
 
-// Build per-brane edges
+// Build per-brane edges - include edges to related collections (like TOL)
 braneData.forEach(brane => {
-  const docIds = new Set(brane.docs.map(d => d.id));
+  // Include both brane docs and related docs for edge resolution
+  const allBraneDocIds = new Set(brane.docs.map(d => d.id));
+  const relatedDocIds = new Set(relatedDocs.map(d => d.id));
+
   brane.edges = [];
+  const addedRelatedDocs = new Set(); // Track which related docs we need to add
+
   brane.docs.forEach(doc => {
     edgeFields.forEach(field => {
       const targets = doc[field];
       if (Array.isArray(targets)) {
         targets.forEach(target => {
-          if (docIds.has(target)) brane.edges.push({ source: doc.id, target, type: field });
+          // Edge to another doc in same collection
+          if (allBraneDocIds.has(target)) {
+            brane.edges.push({ source: doc.id, target, type: field });
+          }
+          // Edge to a related collection (like TOL)
+          else if (relatedDocIds.has(target)) {
+            brane.edges.push({ source: doc.id, target, type: field });
+            addedRelatedDocs.add(target);
+          }
         });
       }
     });
+  });
+
+  // Add the related docs that are referenced by this brane's docs
+  addedRelatedDocs.forEach(relatedId => {
+    const relatedDoc = relatedDocs.find(d => d.id === relatedId);
+    if (relatedDoc && !brane.docs.find(d => d.id === relatedId)) {
+      brane.docs.push(relatedDoc);
+    }
   });
 });
 

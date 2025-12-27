@@ -713,8 +713,7 @@ impl Storage {
     ) -> Result<Vec<Value>> {
         // First, get all unique document IDs that have ever existed
         // (from document_states across all branes in the chain)
-        let mut all_doc_ids: std::collections::HashSet<String> =
-            std::collections::HashSet::new();
+        let mut all_doc_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
 
         // Walk up the brane chain collecting all doc_ids
         let mut current_brane = Some(brane_id.to_string());
@@ -746,7 +745,11 @@ impl Storage {
         let mut sorted_ids: Vec<_> = all_doc_ids.into_iter().collect();
         sorted_ids.sort();
 
-        for doc_id in sorted_ids.into_iter().skip(offset as usize).take(limit as usize) {
+        for doc_id in sorted_ids
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+        {
             if let Some(doc) = self.get_document_at_brane(collection, &doc_id, brane_id)? {
                 // Add the id back to the document
                 if let Value::Object(mut obj) = doc {

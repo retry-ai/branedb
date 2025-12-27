@@ -15,7 +15,7 @@ if (dbPath === ':memory:') {
 
   db.createCollection({ name: 'codebase', fields: [] });
 
-  // === Version 1.0: Initial codebase ===
+  // === Day 1: Initial codebase ===
   db.insert('codebase', 'func:parseConfig', {
     name: 'parseConfig', type: 'function', file: 'src/config.ts',
     description: 'Parse configuration file',
@@ -52,30 +52,29 @@ if (dbPath === ':memory:') {
     methods: ['start', 'stop']
   });
 
-  // Enable branes and create v1.0 snapshot
   db.enableBranes('codebase');
   const brane1 = db.getHeadBrane('codebase');
   db.setBraneReport('codebase', brane1.id, 'summary', {
     version: '1.0.0',
-    description: 'Initial release with basic config parsing and server',
-    commit: 'abc123',
-    date: '2024-01-15'
+    description: 'Initial release',
+    commit: 'abc1234',
+    date: '2024-01-15',
+    author: 'alice'
   });
 
-  // === Version 1.1: Add logging ===
+  // === Day 2: Add logging ===
   db.insert('codebase', 'func:log', {
     name: 'log', type: 'function', file: 'src/logger.ts',
-    description: 'Log message to console',
+    description: 'Log message',
     params: ['level: string', 'message: string'],
     returns: 'void'
   });
   db.insert('codebase', 'class:Logger', {
     name: 'Logger', type: 'class', file: 'src/logger.ts',
-    description: 'Logger class with levels',
+    description: 'Logger class',
     uses: ['func:log'],
     methods: ['info', 'warn', 'error']
   });
-  // Modify Server to use Logger
   db.upsert('codebase', 'class:Server', {
     name: 'Server', type: 'class', file: 'src/server.ts',
     description: 'Main server class with logging',
@@ -83,174 +82,184 @@ if (dbPath === ':memory:') {
     methods: ['start', 'stop', 'restart']
   });
 
-  const brane2 = db.commitBrane('codebase', {
-    name: 'v1.1.0',
-    description: 'Added logging support'
-  });
+  const brane2 = db.commitBrane('codebase', { name: 'v1.1.0', description: 'Added logging' });
   db.setBraneReport('codebase', brane2, 'summary', {
     version: '1.1.0',
-    description: 'Added Logger class and logging functionality',
-    commit: 'def456',
-    date: '2024-02-01'
+    description: 'Added Logger class',
+    commit: 'def5678',
+    date: '2024-01-16',
+    author: 'bob'
   });
 
-  // === Version 1.2: Add database support ===
+  // === Day 3: Add database ===
   db.insert('codebase', 'class:Database', {
     name: 'Database', type: 'class', file: 'src/db.ts',
-    description: 'Database connection manager',
+    description: 'Database connection',
     uses: ['class:Logger', 'type:Config'],
     methods: ['connect', 'query', 'disconnect']
   });
   db.insert('codebase', 'func:query', {
     name: 'query', type: 'function', file: 'src/db.ts',
     description: 'Execute SQL query',
-    params: ['sql: string', 'params: any[]'],
+    params: ['sql: string'],
     returns: 'Promise<Result>'
   });
   db.insert('codebase', 'type:Result', {
     name: 'Result', type: 'type', file: 'src/types.ts',
-    description: 'Query result type',
-    fields: ['rows: any[]', 'count: number']
+    description: 'Query result type'
   });
-  // Modify Config to include db settings
   db.upsert('codebase', 'type:Config', {
     name: 'Config', type: 'type', file: 'src/types.ts',
-    description: 'Configuration type with database',
+    description: 'Configuration with database',
     fields: ['host: string', 'port: number', 'database: DbConfig']
   });
 
-  const brane3 = db.commitBrane('codebase', {
-    name: 'v1.2.0',
-    description: 'Added database support'
-  });
+  const brane3 = db.commitBrane('codebase', { name: 'v1.2.0', description: 'Added database' });
   db.setBraneReport('codebase', brane3, 'summary', {
     version: '1.2.0',
-    description: 'Database connection and query support',
-    commit: 'ghi789',
-    date: '2024-02-15'
+    description: 'Database support',
+    commit: 'ghi9012',
+    date: '2024-01-17',
+    author: 'alice'
   });
 
-  // === Version 2.0: Major refactor - remove old utils ===
-  db.delete('codebase', 'func:readFile'); // Deleted!
+  // === Day 4: Refactor ===
+  db.delete('codebase', 'func:readFile');
   db.insert('codebase', 'class:FileSystem', {
     name: 'FileSystem', type: 'class', file: 'src/fs.ts',
     description: 'File system abstraction',
     methods: ['read', 'write', 'exists']
   });
-  // Update parseConfig to use FileSystem
   db.upsert('codebase', 'func:parseConfig', {
     name: 'parseConfig', type: 'function', file: 'src/config.ts',
-    description: 'Parse configuration file (async)',
+    description: 'Parse config (async)',
     calls: ['class:FileSystem', 'func:validateSchema'],
     params: ['path: string'],
     returns: 'Promise<Config>'
   });
-  db.insert('codebase', 'func:loadEnv', {
-    name: 'loadEnv', type: 'function', file: 'src/env.ts',
-    description: 'Load environment variables',
-    calls: ['class:FileSystem'],
-    params: [],
-    returns: 'Record<string, string>'
-  });
 
-  const brane4 = db.commitBrane('codebase', {
-    name: 'v2.0.0',
-    description: 'Major refactor with async FileSystem'
-  });
+  const brane4 = db.commitBrane('codebase', { name: 'v2.0.0', description: 'Major refactor' });
   db.setBraneReport('codebase', brane4, 'summary', {
     version: '2.0.0',
-    description: 'Breaking changes: replaced readFile with FileSystem class, async parsing',
-    commit: 'jkl012',
-    date: '2024-03-01'
+    description: 'Breaking: async FileSystem',
+    commit: 'jkl3456',
+    date: '2024-01-18',
+    author: 'bob'
   });
 
-  console.log('Created 4 branes with evolving codebase');
+  // === Day 5: Bug fix ===
+  db.upsert('codebase', 'func:query', {
+    name: 'query', type: 'function', file: 'src/db.ts',
+    description: 'Execute SQL query (fixed)',
+    params: ['sql: string', 'params?: any[]'],
+    returns: 'Promise<Result>'
+  });
+
+  const brane5 = db.commitBrane('codebase', { name: 'v2.0.1', description: 'Bug fix' });
+  db.setBraneReport('codebase', brane5, 'summary', {
+    version: '2.0.1',
+    description: 'Fixed query params',
+    commit: 'mno7890',
+    date: '2024-01-19',
+    author: 'alice'
+  });
+
+  // === Day 6: New feature ===
+  db.insert('codebase', 'func:migrate', {
+    name: 'migrate', type: 'function', file: 'src/db.ts',
+    description: 'Run migrations',
+    calls: ['class:Database', 'class:FileSystem'],
+    params: ['dir: string'],
+    returns: 'Promise<void>'
+  });
+
+  const brane6 = db.commitBrane('codebase', { name: 'v2.1.0', description: 'Migrations' });
+  db.setBraneReport('codebase', brane6, 'summary', {
+    version: '2.1.0',
+    description: 'Added migrations',
+    commit: 'pqr1234',
+    date: '2024-01-20',
+    author: 'charlie'
+  });
+
+  // === Day 7: Performance ===
+  db.insert('codebase', 'class:Cache', {
+    name: 'Cache', type: 'class', file: 'src/cache.ts',
+    description: 'LRU cache',
+    methods: ['get', 'set', 'clear']
+  });
+  db.upsert('codebase', 'class:Database', {
+    name: 'Database', type: 'class', file: 'src/db.ts',
+    description: 'Database with caching',
+    uses: ['class:Logger', 'type:Config', 'class:Cache'],
+    methods: ['connect', 'query', 'disconnect']
+  });
+
+  const brane7 = db.commitBrane('codebase', { name: 'v2.2.0', description: 'Caching' });
+  db.setBraneReport('codebase', brane7, 'summary', {
+    version: '2.2.0',
+    description: 'Added caching layer',
+    commit: 'stu5678',
+    date: '2024-01-21',
+    author: 'bob'
+  });
+
+  console.log('Created 7 branes (7-day evolution)');
 }
 
-// Verify collection exists
+// Get data
 const collections = db.listCollections();
 const targetCollection = collections.find(c => c.name === collection);
-
 if (!targetCollection) {
   console.error(`Collection '${collection}' not found`);
   process.exit(1);
 }
 
-// Check if branes are enabled
 let branesEnabled = false;
 let branes = [];
-let currentBraneId = null;
-
 try {
   branesEnabled = db.hasBranes(collection);
   if (branesEnabled) {
     branes = db.listBranes(collection, null, 100, 0);
-    if (branes.length > 0) {
-      currentBraneId = branes[0].id; // HEAD
-    }
   }
-} catch (e) {
-  console.log('Branes not enabled for this collection');
-}
+} catch (e) {}
 
-// Get all documents
 const allDocs = db.listDocuments(collection, 100000, 0);
-
-// Build document map
 const docMap = {};
 allDocs.forEach(d => {
   docMap[d.id] = {
     id: d.id,
-    label: d.name || d.code || d.id.split(':')[1],
+    label: d.name || d.id.split(':')[1],
     type: d.type || 'unknown',
     document: d
   };
 });
 
-// Extract edges
 const allEdges = [];
-const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements', 'child_of', 'owns', 'has_dns', 'classified_as'];
+const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements', 'child_of'];
 allDocs.forEach(doc => {
   edgeFields.forEach(field => {
     const targets = doc[field];
     if (Array.isArray(targets)) {
       targets.forEach(target => {
-        if (docMap[target]) {
-          allEdges.push({ source: doc.id, target, type: field });
-        }
+        if (docMap[target]) allEdges.push({ source: doc.id, target, type: field });
       });
-    } else if (typeof targets === 'string' && docMap[targets]) {
-      allEdges.push({ source: doc.id, target: targets, type: field });
     }
   });
 });
 
-console.log(`Loaded ${allDocs.length} documents with ${allEdges.length} edges`);
-console.log(`Branes enabled: ${branesEnabled}, ${branes.length} branes found`);
-
-// Get brane reports and strings for each brane
+// Build brane data with strings
 const braneData = branes.map((brane, idx) => {
   let report = null;
   let stringData = null;
-
-  try {
-    report = db.getBraneReport(collection, brane.id, 'summary');
-  } catch (e) {}
-
-  // Get string (diff) from previous brane
+  try { report = db.getBraneReport(collection, brane.id, 'summary'); } catch (e) {}
   if (brane.parent_id) {
-    try {
-      stringData = db.getString(collection, brane.parent_id, brane.id);
-    } catch (e) {}
+    try { stringData = db.getString(collection, brane.parent_id, brane.id); } catch (e) {}
   }
+  return { ...brane, report, string: stringData, index: branes.length - 1 - idx };
+}).reverse();
 
-  return {
-    ...brane,
-    report,
-    string: stringData,
-    index: branes.length - 1 - idx // Reverse index for timeline (oldest = 0)
-  };
-}).reverse(); // Reverse so oldest is first in timeline
+console.log(`Loaded ${allDocs.length} docs, ${allEdges.length} edges, ${branes.length} branes`);
 
 const html = `<!DOCTYPE html>
 <html>
@@ -261,711 +270,729 @@ const html = `<!DOCTYPE html>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-      color: #eee;
+      background: #0d1117;
+      color: #e6edf3;
       overflow: hidden;
     }
-    svg { display: block; }
 
-    /* Timeline bar at top */
-    #timeline-container {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 80px;
-      background: rgba(0,0,0,0.9);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-      z-index: 200;
-      display: flex;
-      align-items: center;
-      padding: 0 20px;
+    /* Main layout */
+    #app {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      grid-template-columns: 1fr 350px;
+      height: 100vh;
     }
 
-    #timeline-label {
-      font-size: 12px;
-      color: #8b949e;
-      margin-right: 20px;
-      min-width: 80px;
-    }
-
-    #timeline {
-      flex: 1;
-      height: 60px;
-      position: relative;
-      display: flex;
-      align-items: center;
-    }
-
-    #timeline-track {
-      position: absolute;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: #30363d;
-      border-radius: 2px;
-    }
-
-    .brane-dot {
-      position: absolute;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: #4ecca3;
-      border: 3px solid #1a1a2e;
-      cursor: pointer;
-      transform: translateX(-50%);
-      transition: transform 0.2s, background 0.2s;
-      z-index: 10;
-    }
-    .brane-dot:hover {
-      transform: translateX(-50%) scale(1.3);
-    }
-    .brane-dot.active {
-      background: #fbbf24;
-      box-shadow: 0 0 12px rgba(251, 191, 36, 0.5);
-    }
-    .brane-dot.head {
-      background: #60a5fa;
-    }
-    .brane-dot.head.active {
-      background: #fbbf24;
-    }
-
-    .brane-label {
-      position: absolute;
-      top: 24px;
-      font-size: 10px;
-      color: #8b949e;
-      white-space: nowrap;
-      transform: translateX(-50%);
-    }
-
-    .string-segment {
-      position: absolute;
-      height: 4px;
-      top: 50%;
-      transform: translateY(-50%);
-      cursor: pointer;
-      transition: height 0.2s;
-    }
-    .string-segment:hover {
-      height: 8px;
-    }
-    .string-segment.has-changes {
-      background: linear-gradient(90deg, #4ecca3, #60a5fa);
-    }
-
-    #brane-info {
-      margin-left: 20px;
-      min-width: 200px;
-      font-size: 12px;
-    }
-    #brane-info .version {
-      color: #4ecca3;
-      font-weight: 600;
-      font-size: 14px;
-    }
-    #brane-info .date {
-      color: #8b949e;
-    }
-
-    /* Main graph area */
-    #graph-container {
-      position: fixed;
-      top: 80px;
-      left: 0;
-      right: 320px;
-      bottom: 0;
-    }
-
-    /* String panel on right */
-    #string-panel {
-      position: fixed;
-      top: 80px;
-      right: 0;
-      width: 320px;
-      bottom: 0;
-      background: rgba(0,0,0,0.9);
-      backdrop-filter: blur(10px);
-      border-left: 1px solid rgba(255,255,255,0.1);
-      overflow-y: auto;
-      z-index: 100;
-    }
-
-    #string-panel h3 {
-      padding: 16px;
+    /* Brane Timeline (top) - THE MAIN INNOVATION */
+    #brane-timeline {
+      grid-column: 1 / -1;
+      height: 160px;
+      background: linear-gradient(180deg, #161b22 0%, #0d1117 100%);
       border-bottom: 1px solid #30363d;
-      color: #4ecca3;
-      font-size: 14px;
-      position: sticky;
-      top: 0;
-      background: rgba(0,0,0,0.95);
+      padding: 20px 40px;
+      position: relative;
     }
 
-    .string-summary {
-      padding: 12px 16px;
-      border-bottom: 1px solid #21262d;
-      display: flex;
-      gap: 16px;
+    #brane-timeline h2 {
+      font-size: 12px;
+      color: #8b949e;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 16px;
     }
-    .string-stat {
+
+    #timeline-svg {
+      width: 100%;
+      height: 100px;
+    }
+
+    /* Brane nodes in timeline */
+    .brane-node {
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    .brane-node circle {
+      fill: #238636;
+      stroke: #0d1117;
+      stroke-width: 3px;
+      transition: all 0.3s ease;
+    }
+    .brane-node.head circle {
+      fill: #1f6feb;
+    }
+    .brane-node.active circle {
+      fill: #f0883e;
+      filter: drop-shadow(0 0 8px rgba(240, 136, 62, 0.6));
+    }
+    .brane-node.dimmed {
+      opacity: 0.3;
+    }
+    .brane-node text {
+      fill: #e6edf3;
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .brane-node .date {
+      fill: #8b949e;
+      font-size: 9px;
+    }
+
+    /* String connections between branes */
+    .string-edge {
+      stroke: #30363d;
+      stroke-width: 3px;
+      fill: none;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    .string-edge.has-changes {
+      stroke: #388bfd;
+    }
+    .string-edge.active {
+      stroke: #f0883e;
+      stroke-width: 5px;
+      filter: drop-shadow(0 0 6px rgba(240, 136, 62, 0.5));
+    }
+    .string-edge.dimmed {
+      opacity: 0.2;
+    }
+
+    /* String label (change count) */
+    .string-label {
+      font-size: 10px;
+      fill: #8b949e;
+      pointer-events: none;
+    }
+    .string-label.active {
+      fill: #f0883e;
+      font-weight: 600;
+    }
+
+    /* Change indicators on string */
+    .change-dots {
+      pointer-events: none;
+    }
+    .change-dot {
+      r: 4px;
+    }
+    .change-dot.created { fill: #238636; }
+    .change-dot.modified { fill: #f0883e; }
+    .change-dot.deleted { fill: #da3633; }
+
+    /* Graph area */
+    #graph-container {
+      background: #0d1117;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #graph-container svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Side panel */
+    #side-panel {
+      background: #161b22;
+      border-left: 1px solid #30363d;
+      overflow-y: auto;
+    }
+
+    .panel-section {
+      border-bottom: 1px solid #21262d;
+      padding: 16px;
+    }
+
+    .panel-section h3 {
+      font-size: 12px;
+      color: #8b949e;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 12px;
+    }
+
+    /* Brane info */
+    .brane-info {
+      background: #21262d;
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .brane-info .version {
+      font-size: 18px;
+      font-weight: 600;
+      color: #58a6ff;
+      margin-bottom: 4px;
+    }
+    .brane-info .description {
+      color: #8b949e;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .brane-info .meta {
+      display: flex;
+      gap: 12px;
+      font-size: 11px;
+      color: #8b949e;
+    }
+    .brane-info .commit {
+      font-family: 'SF Mono', Monaco, monospace;
+      color: #58a6ff;
+      cursor: pointer;
+    }
+    .brane-info .commit:hover {
+      text-decoration: underline;
+    }
+
+    /* String summary */
+    .string-summary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .stat-box {
+      background: #21262d;
+      border-radius: 6px;
+      padding: 10px;
       text-align: center;
     }
-    .string-stat .count {
-      font-size: 24px;
+    .stat-box .count {
+      font-size: 20px;
       font-weight: 600;
     }
-    .string-stat .label {
+    .stat-box .label {
       font-size: 10px;
       color: #8b949e;
+      margin-top: 2px;
     }
-    .string-stat.created .count { color: #4ecca3; }
-    .string-stat.modified .count { color: #fbbf24; }
-    .string-stat.deleted .count { color: #f87171; }
+    .stat-box.created .count { color: #238636; }
+    .stat-box.modified .count { color: #f0883e; }
+    .stat-box.deleted .count { color: #da3633; }
 
+    /* Changes list */
+    .change-list {
+      max-height: 200px;
+      overflow-y: auto;
+    }
     .change-item {
-      padding: 12px 16px;
-      border-bottom: 1px solid #21262d;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 4px;
+      font-size: 12px;
       cursor: pointer;
       transition: background 0.2s;
     }
     .change-item:hover {
-      background: rgba(255,255,255,0.05);
+      background: #21262d;
     }
-    .change-item .op {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
+    .change-item .indicator {
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      margin-right: 8px;
     }
-    .change-item .op.created { background: #4ecca3; }
-    .change-item .op.modified { background: #fbbf24; }
-    .change-item .op.deleted { background: #f87171; }
+    .change-item .indicator.created { background: #238636; }
+    .change-item .indicator.modified { background: #f0883e; }
+    .change-item .indicator.deleted { background: #da3633; }
     .change-item .doc-id {
       font-family: 'SF Mono', Monaco, monospace;
-      font-size: 12px;
+      color: #58a6ff;
     }
-    .change-item .fields {
-      margin-top: 6px;
-      font-size: 11px;
-      color: #8b949e;
-    }
-    .field-change {
-      margin: 2px 0;
-      padding: 2px 6px;
-      background: #21262d;
-      border-radius: 4px;
-      display: inline-block;
-      margin-right: 4px;
-    }
-    .field-change.added { color: #4ecca3; }
-    .field-change.removed { color: #f87171; }
-    .field-change.changed { color: #fbbf24; }
 
-    /* Entity timeline popup */
-    #entity-timeline {
-      position: fixed;
-      bottom: 20px;
-      left: 20px;
-      right: 340px;
-      height: 120px;
-      background: rgba(0,0,0,0.9);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 12px;
-      z-index: 150;
-      display: none;
-      padding: 16px;
-    }
-    #entity-timeline.show { display: block; }
-    #entity-timeline h4 {
-      color: #4ecca3;
-      font-size: 12px;
-      margin-bottom: 12px;
-    }
-    #entity-timeline .close-btn {
-      position: absolute;
-      top: 12px;
-      right: 12px;
-      background: none;
-      border: none;
-      color: #8b949e;
-      cursor: pointer;
-      font-size: 16px;
-    }
-    #entity-timeline-track {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      overflow-x: auto;
-      padding-bottom: 8px;
-    }
-    .timeline-event {
-      flex-shrink: 0;
-      padding: 8px 12px;
+    /* Node inspector */
+    .node-inspector {
       background: #21262d;
       border-radius: 8px;
-      font-size: 11px;
-      text-align: center;
-      min-width: 100px;
+      padding: 12px;
     }
-    .timeline-event .state {
+    .node-inspector .node-title {
+      font-size: 14px;
       font-weight: 600;
-      margin-bottom: 4px;
+      color: #e6edf3;
+      margin-bottom: 8px;
     }
-    .timeline-event .state.created { color: #4ecca3; }
-    .timeline-event .state.modified { color: #fbbf24; }
-    .timeline-event .state.deleted { color: #f87171; }
-    .timeline-event .brane-name {
+    .node-inspector pre {
+      font-size: 11px;
+      font-family: 'SF Mono', Monaco, monospace;
+      background: #0d1117;
+      padding: 8px;
+      border-radius: 4px;
+      overflow-x: auto;
+      max-height: 150px;
       color: #8b949e;
-      font-size: 10px;
-    }
-    .timeline-arrow {
-      color: #30363d;
-      font-size: 16px;
     }
 
-    /* Controls */
+    /* Graph nodes */
+    .node circle {
+      stroke: #30363d;
+      stroke-width: 2px;
+      transition: all 0.3s;
+    }
+    .node.created circle { stroke: #238636; stroke-width: 3px; }
+    .node.modified circle { stroke: #f0883e; stroke-width: 3px; }
+    .node.deleted circle { stroke: #da3633; stroke-width: 3px; stroke-dasharray: 4 2; }
+    .node.ghost { opacity: 0.4; }
+    .node.selected circle { stroke: #58a6ff; stroke-width: 4px; }
+    .node text {
+      font-size: 10px;
+      fill: #e6edf3;
+      paint-order: stroke;
+      stroke: #0d1117;
+      stroke-width: 3px;
+    }
+
+    .link {
+      stroke: #30363d;
+      stroke-width: 1.5px;
+      fill: none;
+    }
+    .link.ghost {
+      stroke-dasharray: 4 2;
+      opacity: 0.4;
+    }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: #8b949e;
+    }
+
+    /* Controls overlay */
     #controls {
-      position: fixed;
+      position: absolute;
       bottom: 20px;
       left: 20px;
-      background: rgba(0,0,0,0.85);
-      padding: 16px;
-      border-radius: 12px;
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.1);
-      z-index: 100;
-      min-width: 280px;
-    }
-    #controls.hidden-for-timeline { bottom: 160px; }
-
-    .search-container { position: relative; }
-    #controls input {
-      background: #0d1117;
-      border: 1px solid #30363d;
-      color: #eee;
-      padding: 10px 14px;
+      background: rgba(22, 27, 34, 0.95);
+      padding: 12px 16px;
       border-radius: 8px;
-      width: 100%;
+      border: 1px solid #30363d;
+      display: flex;
+      gap: 8px;
+    }
+    #controls input {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      padding: 8px 12px;
+      border-radius: 6px;
+      width: 200px;
       font-size: 13px;
     }
     #controls input:focus {
       outline: none;
-      border-color: #4ecca3;
-    }
-    #controls .row {
-      display: flex;
-      gap: 8px;
-      margin-top: 12px;
+      border-color: #58a6ff;
     }
     #controls button {
-      background: linear-gradient(135deg, #4ecca3 0%, #38b892 100%);
+      background: #238636;
       border: none;
-      color: #1a1a2e;
+      color: #fff;
       padding: 8px 16px;
-      border-radius: 8px;
+      border-radius: 6px;
+      font-size: 13px;
       cursor: pointer;
-      font-weight: 600;
-      font-size: 12px;
-      flex: 1;
+      font-weight: 500;
+    }
+    #controls button:hover {
+      background: #2ea043;
     }
     #controls button.secondary {
-      background: #374151;
-      color: #eee;
-    }
-
-    /* Node styles */
-    .node { cursor: pointer; transition: opacity 0.3s; }
-    .node:hover { filter: brightness(1.2); }
-    .node.selected circle { stroke: #fff; stroke-width: 3px; }
-    .node.ghost { opacity: 0.3; }
-    .node.ghost circle { stroke-dasharray: 4 2; }
-    .node.created circle { stroke: #4ecca3; stroke-width: 3px; }
-    .node.modified circle { stroke: #fbbf24; stroke-width: 3px; }
-    .node.deleted circle { stroke: #f87171; stroke-width: 3px; stroke-dasharray: 4 2; }
-    .node text {
-      font-size: 10px;
-      fill: #fff;
-      paint-order: stroke;
-      stroke: #1a1a2e;
-      stroke-width: 3px;
-      pointer-events: none;
-    }
-
-    .link { stroke-opacity: 0.5; fill: none; }
-    .link.ghost { stroke-dasharray: 4 2; opacity: 0.3; }
-
-    /* Info panel */
-    #info {
-      position: fixed;
-      top: 100px;
-      left: 20px;
-      background: rgba(0,0,0,0.85);
-      padding: 16px;
-      border-radius: 12px;
-      max-width: 320px;
-      font-size: 12px;
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.1);
-      z-index: 100;
-    }
-    #info h3 { color: #4ecca3; margin-bottom: 8px; font-size: 14px; }
-    #info pre {
-      background: #0d1117;
-      padding: 10px;
-      border-radius: 8px;
-      overflow: auto;
-      max-height: 200px;
-      font-size: 10px;
-      font-family: 'SF Mono', Monaco, monospace;
-    }
-    #info .timeline-btn {
-      margin-top: 8px;
       background: #21262d;
-      border: 1px solid #30363d;
-      color: #8b949e;
-      padding: 6px 12px;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 11px;
-      width: 100%;
-    }
-    #info .timeline-btn:hover {
-      background: #30363d;
-      color: #eee;
-    }
-
-    /* Legend */
-    .legend {
-      position: fixed;
-      top: 100px;
-      right: 340px;
-      background: rgba(0,0,0,0.85);
-      padding: 12px 16px;
-      border-radius: 12px;
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.1);
-      z-index: 100;
-    }
-    .legend-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 11px;
-      margin: 4px 0;
-    }
-    .legend-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
+      color: #e6edf3;
     }
   </style>
 </head>
 <body>
-  <!-- Timeline bar -->
-  <div id="timeline-container">
-    <div id="timeline-label">
-      <div style="color:#4ecca3;font-weight:600;">Timeline</div>
-      <div>${braneData.length} branes</div>
+  <div id="app">
+    <div id="brane-timeline">
+      <h2>Timeline — ${braneData.length} Branes</h2>
+      <svg id="timeline-svg"></svg>
     </div>
-    <div id="timeline">
-      <div id="timeline-track"></div>
-    </div>
-    <div id="brane-info">
-      <div class="version" id="current-version">-</div>
-      <div class="date" id="current-date">Select a brane</div>
-    </div>
-  </div>
 
-  <!-- Main graph -->
-  <div id="graph-container">
-    <svg id="graph"></svg>
-  </div>
+    <div id="graph-container">
+      <svg id="graph"></svg>
+      <div id="controls">
+        <input type="text" id="search" placeholder="Search entities..." />
+        <button onclick="showAll()">Show All</button>
+        <button class="secondary" onclick="clearGraph()">Clear</button>
+      </div>
+    </div>
 
-  <!-- String panel -->
-  <div id="string-panel">
-    <h3>Changes (String)</h3>
-    <div id="string-content">
-      <div style="padding:16px;color:#8b949e;text-align:center;">
-        Select a brane to see changes
+    <div id="side-panel">
+      <div class="panel-section" id="brane-section">
+        <h3>Current Brane</h3>
+        <div class="brane-info" id="brane-info">
+          <div class="empty-state">Hover over a brane</div>
+        </div>
+      </div>
+
+      <div class="panel-section" id="string-section">
+        <h3>String (Changes)</h3>
+        <div id="string-content">
+          <div class="empty-state">Hover over a string connection</div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h3>Selected Node</h3>
+        <div class="node-inspector" id="node-inspector">
+          <div class="empty-state">Click a node to inspect</div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Entity timeline -->
-  <div id="entity-timeline">
-    <h4 id="entity-timeline-title">Entity Timeline</h4>
-    <button class="close-btn" onclick="hideEntityTimeline()">&times;</button>
-    <div id="entity-timeline-track"></div>
-  </div>
-
-  <!-- Info panel -->
-  <div id="info">
-    <h3>Node Details</h3>
-    <pre id="details">Click a node to inspect...</pre>
-    <button class="timeline-btn" id="show-timeline-btn" style="display:none" onclick="showEntityTimelineForSelected()">
-      Show Entity Timeline
-    </button>
-  </div>
-
-  <!-- Controls -->
-  <div id="controls">
-    <div class="search-container">
-      <input type="text" id="searchInput" placeholder="Search nodes..." />
-    </div>
-    <div class="row">
-      <button onclick="showAll()">Show All</button>
-      <button class="secondary" onclick="clearGraph()">Clear</button>
-    </div>
-  </div>
-
-  <!-- Legend -->
-  <div class="legend" id="legend"></div>
-
   <script>
-    // Data from server
     const allDocMap = ${JSON.stringify(docMap)};
     const allEdges = ${JSON.stringify(allEdges)};
     const allDocs = Object.values(allDocMap);
     const branes = ${JSON.stringify(braneData)};
     const collection = ${JSON.stringify(collection)};
-    let currentBraneId = ${JSON.stringify(currentBraneId)};
-
-    // Track changes for current view
-    let currentChanges = { created: new Set(), modified: new Set(), deleted: new Set() };
-    let ghostNodes = new Set(); // Deleted nodes to show as ghosts
 
     const typeColors = {
-      function: '#4ecca3',
-      class: '#a78bfa',
-      type: '#60a5fa',
-      interface: '#fb923c',
-      module: '#f87171',
-      default: '#6b7280'
+      function: '#238636',
+      class: '#a371f7',
+      type: '#58a6ff',
+      interface: '#f0883e',
+      default: '#8b949e'
     };
 
-    let width, height;
-    let visibleNodes = [];
-    let visibleLinks = [];
-    let simulation = null;
+    let activeBraneId = branes.length > 0 ? branes[branes.length - 1].id : null;
+    let activeStringIdx = null;
     let selectedNode = null;
+    let currentChanges = { created: new Set(), modified: new Set(), deleted: new Set() };
 
-    // Initialize dimensions
-    function updateDimensions() {
-      const container = document.getElementById('graph-container');
-      width = container.clientWidth;
-      height = container.clientHeight;
+    // ========== TIMELINE VISUALIZATION ==========
+    const timelineSvg = d3.select('#timeline-svg');
+    const timelineWidth = document.getElementById('brane-timeline').clientWidth - 80;
+    const timelineHeight = 100;
+
+    timelineSvg.attr('viewBox', \`0 0 \${timelineWidth} \${timelineHeight}\`);
+
+    const braneSpacing = branes.length > 1 ? (timelineWidth - 100) / (branes.length - 1) : 0;
+    const braneY = 40;
+
+    // Draw strings (connections between branes)
+    const stringGroup = timelineSvg.append('g').attr('class', 'strings');
+    const braneGroup = timelineSvg.append('g').attr('class', 'branes');
+
+    branes.forEach((brane, idx) => {
+      const x = 50 + idx * braneSpacing;
+
+      // Draw string to previous brane
+      if (idx > 0) {
+        const prevX = 50 + (idx - 1) * braneSpacing;
+        const hasChanges = brane.string && brane.string.changes.length > 0;
+        const changeCount = brane.string ? brane.string.changes.length : 0;
+
+        // String edge
+        stringGroup.append('path')
+          .attr('class', 'string-edge' + (hasChanges ? ' has-changes' : ''))
+          .attr('d', \`M\${prevX + 14},\${braneY} L\${x - 14},\${braneY}\`)
+          .attr('data-idx', idx)
+          .on('mouseenter', () => highlightString(idx))
+          .on('mouseleave', clearHighlight);
+
+        // Change count label
+        if (hasChanges) {
+          const midX = (prevX + x) / 2;
+          stringGroup.append('text')
+            .attr('class', 'string-label')
+            .attr('x', midX)
+            .attr('y', braneY - 12)
+            .attr('text-anchor', 'middle')
+            .attr('data-idx', idx)
+            .text(\`\${changeCount} changes\`);
+
+          // Mini dots showing change types
+          const summary = brane.string.summary;
+          const dots = [];
+          if (summary.created > 0) dots.push({ type: 'created', count: summary.created });
+          if (summary.modified > 0) dots.push({ type: 'modified', count: summary.modified });
+          if (summary.deleted > 0) dots.push({ type: 'deleted', count: summary.deleted });
+
+          const dotGroup = stringGroup.append('g')
+            .attr('class', 'change-dots')
+            .attr('transform', \`translate(\${midX}, \${braneY + 12})\`);
+
+          dots.forEach((d, i) => {
+            const dotX = (i - (dots.length - 1) / 2) * 12;
+            dotGroup.append('circle')
+              .attr('class', 'change-dot ' + d.type)
+              .attr('cx', dotX)
+              .attr('cy', 0);
+          });
+        }
+      }
+
+      // Brane node
+      const braneNode = braneGroup.append('g')
+        .attr('class', 'brane-node' + (idx === branes.length - 1 ? ' head' : ''))
+        .attr('transform', \`translate(\${x}, \${braneY})\`)
+        .attr('data-id', brane.id)
+        .on('mouseenter', () => highlightBrane(brane.id))
+        .on('mouseleave', clearHighlight)
+        .on('click', () => selectBrane(brane.id));
+
+      braneNode.append('circle').attr('r', 14);
+
+      // Version label
+      braneNode.append('text')
+        .attr('y', -22)
+        .attr('text-anchor', 'middle')
+        .text(brane.report?.version || \`v\${idx + 1}\`);
+
+      // Date label
+      braneNode.append('text')
+        .attr('class', 'date')
+        .attr('y', 32)
+        .attr('text-anchor', 'middle')
+        .text(brane.report?.date || '');
+    });
+
+    // ========== INTERACTION HANDLERS ==========
+    function highlightBrane(braneId) {
+      const brane = branes.find(b => b.id === braneId);
+      if (!brane) return;
+
+      // Dim other branes
+      d3.selectAll('.brane-node').classed('dimmed', d => true);
+      d3.selectAll('.string-edge').classed('dimmed', true);
+      d3.selectAll('.string-label').classed('dimmed', true);
+
+      // Highlight this brane
+      d3.select(\`.brane-node[data-id="\${braneId}"]\`)
+        .classed('dimmed', false)
+        .classed('active', true);
+
+      // Highlight connected strings
+      const idx = branes.findIndex(b => b.id === braneId);
+      if (idx > 0) {
+        d3.select(\`.string-edge[data-idx="\${idx}"]\`).classed('dimmed', false).classed('active', true);
+        d3.select(\`.string-label[data-idx="\${idx}"]\`).classed('dimmed', false).classed('active', true);
+      }
+      if (idx < branes.length - 1) {
+        d3.select(\`.string-edge[data-idx="\${idx + 1}"]\`).classed('dimmed', false);
+      }
+
+      // Update side panel
+      updateBraneInfo(brane);
+      if (brane.string) {
+        updateStringPanel(brane);
+      }
+
+      // Update graph changes
+      updateGraphChanges(brane);
     }
-    updateDimensions();
 
-    // Create SVG
-    const svg = d3.select('#graph')
-      .attr('width', width)
-      .attr('height', height);
+    function highlightString(idx) {
+      const brane = branes[idx];
+      if (!brane) return;
 
-    svg.append('defs').append('marker')
+      // Dim everything
+      d3.selectAll('.brane-node').classed('dimmed', true);
+      d3.selectAll('.string-edge').classed('dimmed', true);
+      d3.selectAll('.string-label').classed('dimmed', true);
+
+      // Highlight this string and connected branes
+      d3.select(\`.string-edge[data-idx="\${idx}"]\`)
+        .classed('dimmed', false)
+        .classed('active', true);
+      d3.select(\`.string-label[data-idx="\${idx}"]\`)
+        .classed('dimmed', false)
+        .classed('active', true);
+
+      d3.select(\`.brane-node[data-id="\${branes[idx - 1].id}"]\`).classed('dimmed', false);
+      d3.select(\`.brane-node[data-id="\${brane.id}"]\`).classed('dimmed', false);
+
+      // Update panels
+      updateBraneInfo(brane);
+      if (brane.string) {
+        updateStringPanel(brane);
+      }
+
+      updateGraphChanges(brane);
+    }
+
+    function clearHighlight() {
+      d3.selectAll('.brane-node').classed('dimmed', false).classed('active', false);
+      d3.selectAll('.string-edge').classed('dimmed', false).classed('active', false);
+      d3.selectAll('.string-label').classed('dimmed', false).classed('active', false);
+
+      // Restore to selected brane if any
+      if (activeBraneId) {
+        const brane = branes.find(b => b.id === activeBraneId);
+        if (brane) {
+          updateBraneInfo(brane);
+          updateGraphChanges(brane);
+        }
+      }
+    }
+
+    function selectBrane(braneId) {
+      activeBraneId = braneId;
+      d3.selectAll('.brane-node').classed('active', false);
+      d3.select(\`.brane-node[data-id="\${braneId}"]\`).classed('active', true);
+
+      const brane = branes.find(b => b.id === braneId);
+      if (brane) {
+        updateBraneInfo(brane);
+        if (brane.string) updateStringPanel(brane);
+        updateGraphChanges(brane);
+        renderGraph();
+      }
+    }
+
+    function updateBraneInfo(brane) {
+      const el = document.getElementById('brane-info');
+      const r = brane.report || {};
+      el.innerHTML = \`
+        <div class="version">\${r.version || brane.id.slice(0, 12)}</div>
+        <div class="description">\${r.description || 'No description'}</div>
+        <div class="meta">
+          <span class="commit">\${r.commit || '-'}</span>
+          <span>\${r.author || ''}</span>
+          <span>\${r.date || ''}</span>
+        </div>
+      \`;
+    }
+
+    function updateStringPanel(brane) {
+      const el = document.getElementById('string-content');
+      if (!brane.string || brane.string.changes.length === 0) {
+        el.innerHTML = '<div class="empty-state">No changes</div>';
+        return;
+      }
+
+      const s = brane.string.summary;
+      let html = \`
+        <div class="string-summary">
+          <div class="stat-box created"><div class="count">\${s.created}</div><div class="label">Created</div></div>
+          <div class="stat-box modified"><div class="count">\${s.modified}</div><div class="label">Modified</div></div>
+          <div class="stat-box deleted"><div class="count">\${s.deleted}</div><div class="label">Deleted</div></div>
+        </div>
+        <div class="change-list">
+      \`;
+
+      brane.string.changes.forEach(c => {
+        html += \`
+          <div class="change-item" onclick="focusNode('\${c.doc_id}')">
+            <span class="indicator \${c.operation}"></span>
+            <span class="doc-id">\${c.doc_id}</span>
+          </div>
+        \`;
+      });
+
+      html += '</div>';
+      el.innerHTML = html;
+    }
+
+    function updateGraphChanges(brane) {
+      currentChanges = { created: new Set(), modified: new Set(), deleted: new Set() };
+      if (brane.string) {
+        brane.string.changes.forEach(c => {
+          if (c.operation === 'created') currentChanges.created.add(c.doc_id);
+          else if (c.operation === 'modified') currentChanges.modified.add(c.doc_id);
+          else if (c.operation === 'deleted') currentChanges.deleted.add(c.doc_id);
+        });
+      }
+      // Re-apply classes
+      d3.selectAll('.node')
+        .classed('created', d => currentChanges.created.has(d.id))
+        .classed('modified', d => currentChanges.modified.has(d.id))
+        .classed('deleted', d => currentChanges.deleted.has(d.id));
+    }
+
+    // ========== GRAPH VISUALIZATION ==========
+    const graphContainer = document.getElementById('graph-container');
+    const graphSvg = d3.select('#graph');
+    let graphWidth = graphContainer.clientWidth;
+    let graphHeight = graphContainer.clientHeight;
+
+    graphSvg.attr('width', graphWidth).attr('height', graphHeight);
+
+    const graphG = graphSvg.append('g');
+    const zoom = d3.zoom().scaleExtent([0.1, 4]).on('zoom', e => graphG.attr('transform', e.transform));
+    graphSvg.call(zoom);
+
+    graphSvg.append('defs').append('marker')
       .attr('id', 'arrow')
       .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 10)
-      .attr('refY', 0)
+      .attr('refX', 20)
       .attr('markerWidth', 6)
       .attr('markerHeight', 6)
       .attr('orient', 'auto')
       .append('path')
       .attr('d', 'M0,-5L10,0L0,5')
-      .attr('fill', '#94a3b8');
+      .attr('fill', '#30363d');
 
-    const g = svg.append('g');
-    const zoom = d3.zoom()
-      .scaleExtent([0.1, 4])
-      .on('zoom', (event) => g.attr('transform', event.transform));
-    svg.call(zoom);
+    const linkGroup = graphG.append('g');
+    const nodeGroup = graphG.append('g');
 
-    const linkGroup = g.append('g').attr('class', 'links');
-    const nodeGroup = g.append('g').attr('class', 'nodes');
+    let simulation = null;
+    let visibleNodes = [];
+    let visibleLinks = [];
 
-    // Build adjacency
     const adjacency = {};
     allEdges.forEach(e => {
       if (!adjacency[e.source]) adjacency[e.source] = [];
       if (!adjacency[e.target]) adjacency[e.target] = [];
-      adjacency[e.source].push({ node: e.target, edge: e });
-      adjacency[e.target].push({ node: e.source, edge: e });
+      adjacency[e.source].push(e.target);
+      adjacency[e.target].push(e.source);
     });
 
-    // Initialize timeline
-    function initTimeline() {
-      const timeline = document.getElementById('timeline');
-      const track = document.getElementById('timeline-track');
-
-      if (branes.length === 0) {
-        timeline.innerHTML = '<div style="color:#8b949e;text-align:center;width:100%;">No branes - temporal tracking not enabled</div>';
-        return;
-      }
-
-      branes.forEach((brane, idx) => {
-        const pct = branes.length > 1 ? (idx / (branes.length - 1)) * 100 : 50;
-
-        // Dot
-        const dot = document.createElement('div');
-        dot.className = 'brane-dot' + (idx === branes.length - 1 ? ' head' : '');
-        dot.style.left = pct + '%';
-        dot.onclick = () => selectBrane(brane.id);
-        dot.title = brane.report?.version || brane.id;
-
-        // Label
-        const label = document.createElement('div');
-        label.className = 'brane-label';
-        label.style.left = pct + '%';
-        label.textContent = brane.report?.version || 'v' + (idx + 1);
-
-        timeline.appendChild(dot);
-        timeline.appendChild(label);
-      });
-
-      // Select HEAD by default
-      if (branes.length > 0) {
-        selectBrane(branes[branes.length - 1].id);
-      }
-    }
-
-    // Select a brane
-    function selectBrane(braneId) {
-      currentBraneId = braneId;
-      const brane = branes.find(b => b.id === braneId);
-      if (!brane) return;
-
-      // Update dots
-      document.querySelectorAll('.brane-dot').forEach((dot, idx) => {
-        dot.classList.toggle('active', branes[idx].id === braneId);
-      });
-
-      // Update info
-      document.getElementById('current-version').textContent =
-        brane.report?.version || brane.id.slice(0, 12);
-      document.getElementById('current-date').textContent =
-        brane.report?.date || new Date(brane.created_at * 1000).toLocaleDateString();
-
-      // Update changes
-      currentChanges = { created: new Set(), modified: new Set(), deleted: new Set() };
-      ghostNodes = new Set();
-
-      if (brane.string) {
-        brane.string.changes.forEach(change => {
-          if (change.operation === 'created') currentChanges.created.add(change.doc_id);
-          else if (change.operation === 'modified') currentChanges.modified.add(change.doc_id);
-          else if (change.operation === 'deleted') {
-            currentChanges.deleted.add(change.doc_id);
-            ghostNodes.add(change.doc_id);
-          }
-        });
-      }
-
-      // Update string panel
-      updateStringPanel(brane);
-
-      // Re-render graph with change highlighting
-      if (visibleNodes.length > 0) {
-        renderGraph();
-      }
-    }
-
-    // Update string panel
-    function updateStringPanel(brane) {
-      const content = document.getElementById('string-content');
-
-      if (!brane.string || brane.string.changes.length === 0) {
-        content.innerHTML = '<div style="padding:16px;color:#8b949e;text-align:center;">' +
-          (brane.parent_id ? 'No changes from previous brane' : 'Initial snapshot') + '</div>';
-        return;
-      }
-
-      const s = brane.string.summary;
-      let html = '<div class="string-summary">' +
-        '<div class="string-stat created"><div class="count">' + s.created + '</div><div class="label">Created</div></div>' +
-        '<div class="string-stat modified"><div class="count">' + s.modified + '</div><div class="label">Modified</div></div>' +
-        '<div class="string-stat deleted"><div class="count">' + s.deleted + '</div><div class="label">Deleted</div></div>' +
-        '</div>';
-
-      brane.string.changes.forEach(change => {
-        html += '<div class="change-item" onclick="focusNode(\\'' + change.doc_id + '\\')">' +
-          '<span class="op ' + change.operation + '"></span>' +
-          '<span class="doc-id">' + change.doc_id + '</span>';
-
-        if (change.field_changes) {
-          html += '<div class="fields">';
-          Object.entries(change.field_changes).forEach(([field, vals]) => {
-            const cls = vals.old === null ? 'added' : (vals.new === null ? 'removed' : 'changed');
-            html += '<span class="field-change ' + cls + '">' + field + '</span>';
-          });
-          html += '</div>';
-        }
-        html += '</div>';
-      });
-
-      content.innerHTML = html;
-    }
-
-    // Focus on a node
-    function focusNode(nodeId) {
-      const node = visibleNodes.find(n => n.id === nodeId);
-      if (node) {
-        selectNode(node);
-        // Pan to node
-        svg.transition().duration(500).call(
-          zoom.transform,
-          d3.zoomIdentity.translate(width/2 - node.x, height/2 - node.y)
-        );
-      } else {
-        // Node not visible - add it
-        if (allDocMap[nodeId] || ghostNodes.has(nodeId)) {
-          showAll();
-          setTimeout(() => focusNode(nodeId), 100);
-        }
-      }
-    }
-
-    // Show all nodes
     function showAll() {
-      // Include ghost nodes (deleted in current brane)
-      const nodeIds = new Set(Object.keys(allDocMap));
-      ghostNodes.forEach(id => nodeIds.add(id));
+      const ids = new Set(Object.keys(allDocMap));
+      currentChanges.deleted.forEach(id => ids.add(id));
 
-      visibleNodes = [...nodeIds].map((id, i) => {
-        const angle = (2 * Math.PI * i) / nodeIds.size;
-        const radius = Math.min(width, height) * 0.35;
+      visibleNodes = [...ids].map((id, i) => {
+        const a = (2 * Math.PI * i) / ids.size;
+        const r = Math.min(graphWidth, graphHeight) * 0.35;
         const doc = allDocMap[id];
         return {
           id,
           label: doc?.label || id.split(':')[1],
           type: doc?.type || 'unknown',
           document: doc?.document || {},
-          x: width / 2 + radius * Math.cos(angle),
-          y: height / 2 + radius * Math.sin(angle),
-          isGhost: ghostNodes.has(id) && !allDocMap[id]
+          x: graphWidth / 2 + r * Math.cos(a),
+          y: graphHeight / 2 + r * Math.sin(a),
+          isGhost: currentChanges.deleted.has(id) && !allDocMap[id]
         };
       });
 
-      // Include edges to ghost nodes
-      visibleLinks = allEdges.filter(e =>
-        nodeIds.has(e.source) && nodeIds.has(e.target)
-      ).map(e => ({ ...e }));
-
+      visibleLinks = allEdges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => ({ ...e }));
       renderGraph();
     }
 
-    // Clear graph
     function clearGraph() {
       visibleNodes = [];
       visibleLinks = [];
       renderGraph();
     }
 
-    // Render graph
+    function focusNode(id) {
+      const node = visibleNodes.find(n => n.id === id);
+      if (node) {
+        selectNode(node);
+        graphSvg.transition().duration(500).call(
+          zoom.transform,
+          d3.zoomIdentity.translate(graphWidth / 2 - node.x, graphHeight / 2 - node.y)
+        );
+      }
+    }
+
+    function selectNode(d) {
+      selectedNode = d;
+      nodeGroup.selectAll('.node').classed('selected', n => n.id === d.id);
+
+      const el = document.getElementById('node-inspector');
+      el.innerHTML = \`
+        <div class="node-title">\${d.label} <span style="color:#8b949e">(\${d.type})</span></div>
+        <pre>\${JSON.stringify(d.document, null, 2)}</pre>
+      \`;
+    }
+
     function renderGraph() {
       if (simulation) simulation.stop();
       linkGroup.selectAll('*').remove();
@@ -973,45 +1000,33 @@ const html = `<!DOCTYPE html>
 
       if (visibleNodes.length === 0) return;
 
-      // Update legend
-      const types = [...new Set(visibleNodes.map(n => n.type))];
-      const legend = document.getElementById('legend');
-      legend.innerHTML = types.map(t => {
-        const color = typeColors[t] || typeColors.default;
-        return '<div class="legend-item"><div class="legend-dot" style="background:' + color + '"></div>' + t + '</div>';
-      }).join('');
-
-      // Simulation
       simulation = d3.forceSimulation(visibleNodes)
-        .force('link', d3.forceLink(visibleLinks).id(d => d.id).distance(100))
-        .force('charge', d3.forceManyBody().strength(-300))
-        .force('center', d3.forceCenter(width / 2, height / 2))
-        .force('collision', d3.forceCollide().radius(30));
+        .force('link', d3.forceLink(visibleLinks).id(d => d.id).distance(80))
+        .force('charge', d3.forceManyBody().strength(-200))
+        .force('center', d3.forceCenter(graphWidth / 2, graphHeight / 2))
+        .force('collision', d3.forceCollide(25));
 
-      // Links
       const link = linkGroup.selectAll('path')
         .data(visibleLinks)
         .join('path')
-        .attr('class', d => 'link' + (ghostNodes.has(d.source.id || d.source) || ghostNodes.has(d.target.id || d.target) ? ' ghost' : ''))
-        .attr('stroke', '#475569')
-        .attr('stroke-width', 1.5)
+        .attr('class', d => 'link' + (currentChanges.deleted.has(d.source.id || d.source) ? ' ghost' : ''))
+        .attr('stroke', '#30363d')
         .attr('marker-end', 'url(#arrow)');
 
-      // Nodes
       const node = nodeGroup.selectAll('g')
         .data(visibleNodes)
         .join('g')
         .attr('class', d => {
-          let cls = 'node';
-          if (d.isGhost || ghostNodes.has(d.id)) cls += ' ghost deleted';
-          else if (currentChanges.created.has(d.id)) cls += ' created';
-          else if (currentChanges.modified.has(d.id)) cls += ' modified';
-          return cls;
+          let c = 'node';
+          if (d.isGhost) c += ' ghost deleted';
+          else if (currentChanges.created.has(d.id)) c += ' created';
+          else if (currentChanges.modified.has(d.id)) c += ' modified';
+          return c;
         })
         .call(d3.drag()
-          .on('start', dragstarted)
-          .on('drag', dragged)
-          .on('end', dragended));
+          .on('start', (e) => { if (!e.active) simulation.alphaTarget(0.3).restart(); e.subject.fx = e.subject.x; e.subject.fy = e.subject.y; })
+          .on('drag', (e) => { e.subject.fx = e.x; e.subject.fy = e.y; })
+          .on('end', (e) => { if (!e.active) simulation.alphaTarget(0); e.subject.fx = null; e.subject.fy = null; }));
 
       node.append('circle')
         .attr('r', 12)
@@ -1020,190 +1035,68 @@ const html = `<!DOCTYPE html>
       node.append('text')
         .attr('dy', 24)
         .attr('text-anchor', 'middle')
-        .text(d => d.label.length > 15 ? d.label.substring(0, 13) + '...' : d.label);
+        .text(d => d.label.length > 12 ? d.label.slice(0, 10) + '..' : d.label);
 
-      node.on('click', (event, d) => {
-        event.stopPropagation();
-        selectNode(d);
-      });
+      node.on('click', (e, d) => { e.stopPropagation(); selectNode(d); });
 
       simulation.on('tick', () => {
         link.attr('d', d => {
           const dx = d.target.x - d.source.x;
           const dy = d.target.y - d.source.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist === 0) return 'M' + d.source.x + ',' + d.source.y;
-          const ratio = (dist - 18) / dist;
-          return 'M' + d.source.x + ',' + d.source.y + 'L' + (d.source.x + dx * ratio) + ',' + (d.source.y + dy * ratio);
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const r = (dist - 14) / dist;
+          return \`M\${d.source.x},\${d.source.y}L\${d.source.x + dx * r},\${d.source.y + dy * r}\`;
         });
-        node.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
+        node.attr('transform', d => \`translate(\${d.x},\${d.y})\`);
       });
 
-      setTimeout(fitView, 500);
-    }
-
-    function fitView() {
-      if (visibleNodes.length === 0) return;
-      const padding = 80;
-      const bounds = {
-        minX: d3.min(visibleNodes, d => d.x) - padding,
-        maxX: d3.max(visibleNodes, d => d.x) + padding,
-        minY: d3.min(visibleNodes, d => d.y) - padding,
-        maxY: d3.max(visibleNodes, d => d.y) + padding
-      };
-      const gw = bounds.maxX - bounds.minX;
-      const gh = bounds.maxY - bounds.minY;
-      const scale = Math.min(width / gw, height / gh, 1.5) * 0.9;
-      const cx = (bounds.minX + bounds.maxX) / 2;
-      const cy = (bounds.minY + bounds.maxY) / 2;
-      svg.transition().duration(500).call(
-        zoom.transform,
-        d3.zoomIdentity.translate(width/2, height/2).scale(scale).translate(-cx, -cy)
-      );
-    }
-
-    function selectNode(d) {
-      selectedNode = d;
-      document.getElementById('details').textContent = JSON.stringify({
-        id: d.id,
-        type: d.type,
-        ...d.document
-      }, null, 2);
-
-      // Show timeline button if branes enabled
-      const btn = document.getElementById('show-timeline-btn');
-      btn.style.display = branes.length > 0 ? 'block' : 'none';
-
-      nodeGroup.selectAll('.node').classed('selected', n => n.id === d.id);
-    }
-
-    function showEntityTimelineForSelected() {
-      if (!selectedNode) return;
-      showEntityTimeline(selectedNode.id);
-    }
-
-    function showEntityTimeline(docId) {
-      const panel = document.getElementById('entity-timeline');
-      const track = document.getElementById('entity-timeline-track');
-      const title = document.getElementById('entity-timeline-title');
-
-      title.textContent = 'Timeline: ' + docId;
-
-      // Build timeline from branes
-      const events = [];
-      let prevState = null;
-
-      branes.forEach(brane => {
-        if (brane.string) {
-          const change = brane.string.changes.find(c => c.doc_id === docId);
-          if (change) {
-            events.push({
-              brane: brane,
-              state: change.operation,
-              fields: change.field_changes
-            });
-            prevState = change.operation;
-          }
-        } else if (brane.index === 0 && allDocMap[docId]) {
-          // Initial brane - doc was created
-          events.push({
-            brane: brane,
-            state: 'created',
-            fields: null
-          });
-          prevState = 'created';
-        }
-      });
-
-      if (events.length === 0) {
-        track.innerHTML = '<div style="color:#8b949e">No history found</div>';
-      } else {
-        track.innerHTML = events.map((e, i) =>
-          (i > 0 ? '<span class="timeline-arrow">→</span>' : '') +
-          '<div class="timeline-event">' +
-            '<div class="state ' + e.state + '">' + e.state + '</div>' +
-            '<div class="brane-name">' + (e.brane.report?.version || e.brane.id.slice(0, 8)) + '</div>' +
-          '</div>'
-        ).join('');
-      }
-
-      panel.classList.add('show');
-      document.getElementById('controls').classList.add('hidden-for-timeline');
-    }
-
-    function hideEntityTimeline() {
-      document.getElementById('entity-timeline').classList.remove('show');
-      document.getElementById('controls').classList.remove('hidden-for-timeline');
-    }
-
-    function dragstarted(event) {
-      if (!event.active && simulation) simulation.alphaTarget(0.3).restart();
-      event.subject.fx = event.subject.x;
-      event.subject.fy = event.subject.y;
-    }
-
-    function dragged(event) {
-      event.subject.fx = event.x;
-      event.subject.fy = event.y;
-    }
-
-    function dragended(event) {
-      if (!event.active && simulation) simulation.alphaTarget(0);
-      event.subject.fx = null;
-      event.subject.fy = null;
+      setTimeout(() => {
+        const padding = 60;
+        const xs = visibleNodes.map(n => n.x);
+        const ys = visibleNodes.map(n => n.y);
+        const bounds = { minX: Math.min(...xs) - padding, maxX: Math.max(...xs) + padding, minY: Math.min(...ys) - padding, maxY: Math.max(...ys) + padding };
+        const scale = Math.min(graphWidth / (bounds.maxX - bounds.minX), graphHeight / (bounds.maxY - bounds.minY), 1.5) * 0.9;
+        graphSvg.transition().duration(500).call(
+          zoom.transform,
+          d3.zoomIdentity.translate(graphWidth / 2, graphHeight / 2).scale(scale).translate(-(bounds.minX + bounds.maxX) / 2, -(bounds.minY + bounds.maxY) / 2)
+        );
+      }, 500);
     }
 
     // Search
-    document.getElementById('searchInput').addEventListener('input', (e) => {
+    document.getElementById('search').addEventListener('input', e => {
       const q = e.target.value.toLowerCase();
       if (!q) return;
-
-      const matches = allDocs.filter(d =>
-        d.label.toLowerCase().includes(q) ||
-        d.id.toLowerCase().includes(q)
-      );
-
+      const matches = allDocs.filter(d => d.label.toLowerCase().includes(q) || d.id.toLowerCase().includes(q));
       if (matches.length > 0) {
-        const nodeIds = new Set(matches.map(m => m.id));
-        // Expand to connected nodes
-        matches.forEach(m => {
-          (adjacency[m.id] || []).forEach(adj => nodeIds.add(adj.node));
-        });
-
-        visibleNodes = [...nodeIds].map((id, i) => {
-          const angle = (2 * Math.PI * i) / nodeIds.size;
-          const radius = Math.min(width, height) * 0.3;
+        const ids = new Set(matches.map(m => m.id));
+        matches.forEach(m => (adjacency[m.id] || []).forEach(n => ids.add(n)));
+        visibleNodes = [...ids].map((id, i) => {
+          const a = (2 * Math.PI * i) / ids.size;
+          const r = Math.min(graphWidth, graphHeight) * 0.3;
           const doc = allDocMap[id];
-          return {
-            id,
-            label: doc?.label || id.split(':')[1],
-            type: doc?.type || 'unknown',
-            document: doc?.document || {},
-            x: width / 2 + radius * Math.cos(angle),
-            y: height / 2 + radius * Math.sin(angle)
-          };
+          return { id, label: doc?.label || id, type: doc?.type || 'unknown', document: doc?.document || {}, x: graphWidth / 2 + r * Math.cos(a), y: graphHeight / 2 + r * Math.sin(a) };
         });
-
-        visibleLinks = allEdges.filter(e =>
-          nodeIds.has(e.source) && nodeIds.has(e.target)
-        ).map(e => ({ ...e }));
-
+        visibleLinks = allEdges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => ({ ...e }));
         renderGraph();
       }
     });
 
-    // Handle resize
+    // Resize
     window.addEventListener('resize', () => {
-      updateDimensions();
-      svg.attr('width', width).attr('height', height);
+      graphWidth = graphContainer.clientWidth;
+      graphHeight = graphContainer.clientHeight;
+      graphSvg.attr('width', graphWidth).attr('height', graphHeight);
       if (simulation) {
-        simulation.force('center', d3.forceCenter(width/2, height/2));
+        simulation.force('center', d3.forceCenter(graphWidth / 2, graphHeight / 2));
         simulation.alpha(0.3).restart();
       }
     });
 
-    // Initialize
-    initTimeline();
+    // Init
+    if (branes.length > 0) {
+      selectBrane(branes[branes.length - 1].id);
+    }
     showAll();
   </script>
 </body>
@@ -1213,13 +1106,9 @@ fs.writeFileSync('temporal-graph.html', html);
 console.log('✓ Generated temporal-graph.html');
 
 try {
-  if (process.platform === 'win32') {
-    execSync('start temporal-graph.html');
-  } else if (process.platform === 'darwin') {
-    execSync('open temporal-graph.html');
-  } else {
-    execSync('xdg-open temporal-graph.html');
-  }
+  if (process.platform === 'win32') execSync('start temporal-graph.html');
+  else if (process.platform === 'darwin') execSync('open temporal-graph.html');
+  else execSync('xdg-open temporal-graph.html');
 } catch (e) {
   console.log('Open temporal-graph.html in your browser');
 }

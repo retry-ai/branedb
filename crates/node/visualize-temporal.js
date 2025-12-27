@@ -725,7 +725,7 @@ const html = `<!DOCTYPE html>
     let selectedNode = null;
     let showStrings = true;
     const braneSimulations = {};
-    const braneNodePositions = {}; // Track node positions per brane
+    const braneNodeElements = {}; // Track node DOM elements per brane
 
     // ========== CREATE BRANE PANELS ==========
     const container = document.getElementById('branes-container');
@@ -893,7 +893,12 @@ const html = `<!DOCTYPE html>
         .force('collision', d3.forceCollide(20));
 
       braneSimulations[brane.id] = simulation;
-      braneNodePositions[brane.id] = {};
+      braneNodeElements[brane.id] = {};
+
+      // Store node element references
+      node.each(function(d) {
+        braneNodeElements[brane.id][d.id] = this;
+      });
 
       simulation.on('tick', () => {
         link.attr('d', d => {
@@ -904,15 +909,10 @@ const html = `<!DOCTYPE html>
           return 'M' + d.source.x + ',' + d.source.y + 'L' + (d.source.x + dx * r) + ',' + (d.source.y + dy * r);
         });
         node.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
-
-        // Update positions for string drawing
-        nodes.forEach(n => {
-          braneNodePositions[brane.id][n.id] = { x: n.x, y: n.y };
-        });
-
-        // Redraw strings after positions update
-        drawStrings();
       });
+
+      // Redraw strings periodically after simulation settles
+      simulation.on('end', drawStrings);
 
       // Fit view after simulation settles
       setTimeout(() => {
@@ -939,6 +939,8 @@ const html = `<!DOCTYPE html>
               .translate(-(bounds.minX + bounds.maxX) / 2, -(bounds.minY + bounds.maxY) / 2)
           );
         }
+        // Draw strings after view is fit
+        setTimeout(drawStrings, 600);
       }, 800);
     }
 
@@ -962,60 +964,56 @@ const html = `<!DOCTYPE html>
 
         if (!currBrane.string || !currBrane.string.changes) continue;
 
-        const prevPositions = braneNodePositions[prevBrane.id] || {};
-        const currPositions = braneNodePositions[currBrane.id] || {};
+        const prevElements = braneNodeElements[prevBrane.id] || {};
+        const currElements = braneNodeElements[currBrane.id] || {};
 
         const prevPanel = document.getElementById('brane-' + prevBrane.id);
         const currPanel = document.getElementById('brane-' + currBrane.id);
         if (!prevPanel || !currPanel) continue;
 
-        const prevRect = prevPanel.getBoundingClientRect();
-        const currRect = currPanel.getBoundingClientRect();
-
         // Draw string for each changed node
         currBrane.string.changes.forEach(change => {
           const docId = change.doc_id;
-          const prevPos = prevPositions[docId];
-          const currPos = currPositions[docId];
+          const prevEl = prevElements[docId];
+          const currEl = currElements[docId];
 
-          // Need position in at least one brane
-          if (!prevPos && !currPos) return;
-
-          // Calculate absolute positions relative to container
-          const scrollLeft = container.scrollLeft;
+          // Need element in at least one brane
+          if (!prevEl && !currEl) return;
 
           let x1, y1, x2, y2;
 
-          if (prevPos) {
-            x1 = prevRect.left - containerRect.left + scrollLeft + prevPos.x;
-            y1 = prevRect.top - containerRect.top + prevPos.y + 80; // offset for header
+          // Get screen positions using getBoundingClientRect
+          if (prevEl) {
+            const rect = prevEl.getBoundingClientRect();
+            x1 = rect.left - containerRect.left + container.scrollLeft + rect.width / 2;
+            y1 = rect.top - containerRect.top + rect.height / 2;
           }
 
-          if (currPos) {
-            x2 = currRect.left - containerRect.left + scrollLeft + currPos.x;
-            y2 = currRect.top - containerRect.top + currPos.y + 80;
+          if (currEl) {
+            const rect = currEl.getBoundingClientRect();
+            x2 = rect.left - containerRect.left + container.scrollLeft + rect.width / 2;
+            y2 = rect.top - containerRect.top + rect.height / 2;
           }
 
           // Handle created/deleted nodes (only exist in one brane)
-          if (change.operation === 'created') {
-            // Only in current brane - draw from edge of prev panel
-            if (!prevPos && currPos) {
-              x1 = currRect.left - containerRect.left + scrollLeft - 10;
-              y1 = y2;
-            }
-          } else if (change.operation === 'deleted') {
-            // Only in previous brane - draw to edge of current panel
-            if (prevPos && !currPos) {
-              x2 = currRect.left - containerRect.left + scrollLeft + 10;
-              y2 = y1;
-            }
+          if (change.operation === 'created' && !prevEl && currEl) {
+            // Only in current brane - draw from left edge
+            const currPanelRect = currPanel.getBoundingClientRect();
+            x1 = currPanelRect.left - containerRect.left + container.scrollLeft;
+            y1 = y2;
+          } else if (change.operation === 'deleted' && prevEl && !currEl) {
+            // Only in previous brane - draw to right edge
+            const prevPanelRect = prevPanel.getBoundingClientRect();
+            x2 = prevPanelRect.right - containerRect.left + container.scrollLeft;
+            y2 = y1;
           }
 
           if (x1 === undefined || x2 === undefined) return;
 
           // Draw curved line
           const midX = (x1 + x2) / 2;
-          const path = 'M' + x1 + ',' + y1 + ' Q' + midX + ',' + ((y1 + y2) / 2) + ' ' + x2 + ',' + y2;
+          const controlY = (y1 + y2) / 2;
+          const path = 'M' + x1 + ',' + y1 + ' Q' + midX + ',' + controlY + ' ' + x2 + ',' + y2;
 
           overlay.append('path')
             .attr('class', 'string-line ' + change.operation)

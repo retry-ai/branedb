@@ -547,13 +547,24 @@ const html = `<!DOCTYPE html>
       fill: none;
       stroke: #388bfd;
       stroke-width: 2px;
-      opacity: 0.6;
-      stroke-dasharray: 4 2;
+      opacity: 0.7;
+      stroke-dasharray: 6 4;
+      animation: string-flow 1.5s linear infinite;
     }
 
     .string-line.created { stroke: #238636; }
     .string-line.modified { stroke: #f0883e; }
     .string-line.deleted { stroke: #da3633; }
+
+    /* Flowing animation - direction controlled by animation-direction */
+    @keyframes string-flow {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: -20; }
+    }
+
+    .string-line.flow-left {
+      animation-direction: reverse;
+    }
 
     /* Side panel */
     #side-panel {
@@ -944,7 +955,7 @@ const html = `<!DOCTYPE html>
           translateZ = -80 - absOffset * 30; // Less depth, keep branes more visible (was -200 - absOffset * 50)
           rotateY = offset < 0 ? baseAngle : -baseAngle; // Tilt away from center (left tilts right, right tilts left)
           scale = 0.85 - absOffset * 0.03; // Larger scale for better visibility (was 0.75 - absOffset * 0.05)
-          opacity = Math.max(0.6, 0.9 - absOffset * 0.1); // Higher opacity (was 0.4, 0.8)
+          opacity = Math.max(0.35, 0.5 - absOffset * 0.1); // Dimmer to focus on active brane
         }
 
         panel.style.transform = \`translateX(\${translateX}px) translateZ(\${translateZ}px) rotateY(\${rotateY}deg) scale(\${scale})\`;
@@ -1220,7 +1231,31 @@ const html = `<!DOCTYPE html>
       overlay.selectAll('*').remove();
 
       const containerRect = container.getBoundingClientRect();
-      overlay.attr('width', container.scrollWidth).attr('height', container.clientHeight);
+      const svgWidth = container.scrollWidth;
+      const svgHeight = container.clientHeight;
+      overlay.attr('width', svgWidth).attr('height', svgHeight);
+
+      // Get active brane boundaries for gradient masking
+      const activePanel = document.getElementById('brane-' + branes[activeIndex].id);
+      const activePanelRect = activePanel ? activePanel.getBoundingClientRect() : null;
+      const activeLeft = activePanelRect ? activePanelRect.left - containerRect.left + container.scrollLeft : svgWidth * 0.3;
+      const activeRight = activePanelRect ? activePanelRect.right - containerRect.left + container.scrollLeft : svgWidth * 0.7;
+
+      // Create defs for gradients
+      let defs = overlay.select('defs');
+      if (defs.empty()) {
+        defs = overlay.append('defs');
+      }
+
+      // Color map for operations
+      const colors = {
+        created: '#238636',
+        modified: '#f0883e',
+        deleted: '#da3633',
+        default: '#388bfd'
+      };
+
+      let gradientId = 0;
 
       // Only draw strings for adjacent branes (active-1 to active, and active to active+1)
       const adjacentPairs = [];
@@ -1287,11 +1322,46 @@ const html = `<!DOCTYPE html>
           const arcHeight = Math.min(80, distance * 0.25); // Arc depth proportional to distance
           const controlY = midY + arcHeight; // Bow downward
 
-          const path = 'M' + x1 + ',' + y1 + ' Q' + midX + ',' + controlY + ' ' + x2 + ',' + y2;
+          const pathD = 'M' + x1 + ',' + y1 + ' Q' + midX + ',' + controlY + ' ' + x2 + ',' + y2;
+
+          // Create gradient for this string (fades outside active brane)
+          const gId = 'string-grad-' + (gradientId++);
+          const color = colors[change.operation] || colors.default;
+
+          // Calculate gradient stops based on active brane boundaries
+          const minX = Math.min(x1, x2);
+          const maxX = Math.max(x1, x2);
+          const rangeX = maxX - minX || 1;
+
+          // Where does the active brane border fall in the gradient (0-1)?
+          const fadeStart = side === 'left'
+            ? Math.max(0, Math.min(1, (activeLeft - minX) / rangeX))
+            : Math.max(0, Math.min(1, (activeRight - minX) / rangeX));
+
+          const gradient = defs.append('linearGradient')
+            .attr('id', gId)
+            .attr('x1', '0%').attr('y1', '0%')
+            .attr('x2', '100%').attr('y2', '0%');
+
+          if (side === 'left') {
+            // Fade from left (outside) to active brane border (inside)
+            gradient.append('stop').attr('offset', '0%').attr('stop-color', color).attr('stop-opacity', 0.15);
+            gradient.append('stop').attr('offset', (fadeStart * 100) + '%').attr('stop-color', color).attr('stop-opacity', 0.8);
+            gradient.append('stop').attr('offset', '100%').attr('stop-color', color).attr('stop-opacity', 0.8);
+          } else {
+            // Fade from active brane border to right (outside)
+            gradient.append('stop').attr('offset', '0%').attr('stop-color', color).attr('stop-opacity', 0.8);
+            gradient.append('stop').attr('offset', (fadeStart * 100) + '%').attr('stop-color', color).attr('stop-opacity', 0.8);
+            gradient.append('stop').attr('offset', '100%').attr('stop-color', color).attr('stop-opacity', 0.15);
+          }
+
+          // Flow direction: left side flows left (into past), right side flows right (into future)
+          const flowClass = side === 'left' ? 'flow-left' : '';
 
           overlay.append('path')
-            .attr('class', 'string-line ' + change.operation)
-            .attr('d', path);
+            .attr('class', 'string-line ' + change.operation + ' ' + flowClass)
+            .attr('d', pathD)
+            .attr('stroke', 'url(#' + gId + ')');
         });
       });
     }

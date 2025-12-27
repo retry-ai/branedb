@@ -125,11 +125,6 @@ jobs:
         working-directory: crates/node
         run: npm run build -- --target ${{ matrix.target }}
 
-      - name: Rename artifact
-        working-directory: crates/node
-        run: mv branedb.*.node ${{ matrix.name }}
-        shell: bash
-
       - name: Upload to release
         uses: softprops/action-gh-release@v2
         with:

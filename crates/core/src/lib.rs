@@ -202,7 +202,9 @@ impl Brane {
     ///
     /// Use this after external modifications to snapshot data.
     pub fn invalidate_snapshot_chains(&self, collection: &str) {
-        self.storage.cache().invalidate_collection_chains(collection);
+        self.storage
+            .cache()
+            .invalidate_collection_chains(collection);
     }
 
     // Collection operations

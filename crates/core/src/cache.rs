@@ -389,7 +389,11 @@ mod tests {
         let config = CacheConfig::default();
         let cache = CacheManager::new(&config);
 
-        let chain = vec!["snap_3".to_string(), "snap_2".to_string(), "snap_1".to_string()];
+        let chain = vec![
+            "snap_3".to_string(),
+            "snap_2".to_string(),
+            "snap_1".to_string(),
+        ];
         cache.cache_snapshot_chain("entities", "snap_3", chain.clone());
 
         let cached = cache.get_snapshot_chain("entities", "snap_3");

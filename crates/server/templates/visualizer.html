@@ -1,0 +1,450 @@
+{% extends "base.html" %}
+
+{% block nav_visualizer %}active{% endblock %}
+
+{% block title %}Graph Visualizer | BraneDB Admin{% endblock %}
+
+{% block head %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+    .graph-container {
+        background: linear-gradient(135deg, #0a0c10 0%, #161b22 50%, #0d1117 100%);
+    }
+
+    .node circle {
+        stroke: #30363d;
+        stroke-width: 2px;
+        cursor: pointer;
+        transition: stroke-width 0.2s;
+    }
+
+    .node circle:hover {
+        stroke-width: 3px;
+    }
+
+    .node.selected circle {
+        stroke: #f0883e;
+        stroke-width: 3px;
+    }
+
+    .node text {
+        font-size: 11px;
+        fill: #e6edf3;
+        pointer-events: none;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    }
+
+    .link {
+        stroke: #30363d;
+        stroke-opacity: 0.6;
+        fill: none;
+    }
+
+    .link.highlighted {
+        stroke: #f0883e;
+        stroke-opacity: 1;
+        stroke-width: 2px;
+    }
+
+    .link-label {
+        font-size: 9px;
+        fill: #8b949e;
+        pointer-events: none;
+    }
+
+    /* Temporal carousel */
+    .snapshot-card {
+        transition: all 0.3s ease;
+        transform-origin: center;
+    }
+
+    .snapshot-card.active {
+        border-color: #f0883e;
+        box-shadow: 0 0 20px rgba(240, 136, 62, 0.2);
+    }
+
+    .snapshot-card:not(.active) {
+        opacity: 0.6;
+        transform: scale(0.95);
+    }
+
+    .snapshot-card:hover:not(.active) {
+        opacity: 0.8;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="h-[calc(100vh-4rem)] flex flex-col -m-8"
+     x-data="graphVisualizer()"
+     x-init="init()">
+
+    <!-- Controls bar -->
+    <div class="bg-gray-900/80 backdrop-blur-sm border-b border-gray-800 px-6 py-3 flex items-center justify-between">
+        <div class="flex items-center gap-4">
+            <!-- Collection selector -->
+            <select x-model="collection"
+                    @change="loadGraph()"
+                    class="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-brane-500">
+                <option value="">Select collection...</option>
+                {% for c in collections %}
+                <option value="{{ c }}">{{ c }}</option>
+                {% endfor %}
+            </select>
+
+            <!-- Search -->
+            <div class="relative">
+                <input type="search"
+                       x-model="searchQuery"
+                       @input.debounce.300ms="searchNodes()"
+                       placeholder="Search nodes..."
+                       class="w-64 bg-gray-800 border border-gray-700 rounded-lg pl-10 pr-4 py-2 text-sm focus:outline-none focus:border-brane-500">
+                <svg class="w-4 h-4 text-gray-500 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+            </div>
+
+            <!-- Depth selector -->
+            <div class="flex items-center gap-2">
+                <label class="text-sm text-gray-500">Depth:</label>
+                <select x-model="depth"
+                        @change="loadGraph()"
+                        class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <span class="text-sm text-gray-500" x-show="loading">
+                <svg class="animate-spin w-4 h-4 inline mr-2" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                </svg>
+                Loading...
+            </span>
+            <span class="text-sm text-gray-500" x-text="`${nodes.length} nodes, ${edges.length} edges`"></span>
+        </div>
+    </div>
+
+    <!-- Main content -->
+    <div class="flex-1 flex">
+        <!-- Graph canvas -->
+        <div class="flex-1 graph-container relative">
+            <svg id="graph-canvas" class="w-full h-full"></svg>
+
+            <!-- Node info panel -->
+            <div x-show="selectedNode"
+                 x-transition
+                 class="absolute top-4 left-4 w-80 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 max-h-96 overflow-auto">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-semibold text-brane-500" x-text="selectedNode?.label || selectedNode?.id"></h3>
+                    <button @click="selectedNode = null" class="text-gray-500 hover:text-gray-300">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="text-xs text-gray-500 font-mono mb-3" x-text="selectedNode?.id"></div>
+                <div class="text-xs bg-gray-800 rounded-lg p-3 overflow-x-auto">
+                    <pre x-text="JSON.stringify(selectedNode?.document, null, 2)" class="text-gray-300"></pre>
+                </div>
+            </div>
+
+            <!-- Legend -->
+            <div class="absolute bottom-4 left-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4">
+                <h4 class="text-xs text-gray-500 uppercase tracking-wider mb-3">Node Types</h4>
+                <div id="legend" class="space-y-2 text-sm"></div>
+            </div>
+        </div>
+
+        <!-- Temporal sidebar (if enabled) -->
+        <div x-show="hasTemporal"
+             x-transition
+             class="w-80 bg-gray-900/50 border-l border-gray-800 p-4 overflow-y-auto">
+            <h3 class="font-semibold mb-4 flex items-center gap-2">
+                <svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                Snapshots
+            </h3>
+
+            <div class="space-y-3">
+                <template x-for="snapshot in snapshots" :key="snapshot.id">
+                    <div @click="selectSnapshot(snapshot.id)"
+                         :class="{ 'active': currentSnapshot === snapshot.id }"
+                         class="snapshot-card bg-gray-800 border border-gray-700 rounded-lg p-3 cursor-pointer">
+                        <div class="font-medium text-sm" x-text="snapshot.name || snapshot.id"></div>
+                        <div class="text-xs text-gray-500 mt-1" x-text="formatDate(snapshot.created_at)"></div>
+                        <div class="text-xs text-gray-500" x-text="`${snapshot.doc_count} docs`"></div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function graphVisualizer() {
+    return {
+        collection: '{{ current_collection_value }}',
+        depth: 1,
+        searchQuery: '',
+        loading: false,
+
+        nodes: [],
+        edges: [],
+        selectedNode: null,
+
+        hasTemporal: false,
+        snapshots: [],
+        currentSnapshot: null,
+
+        simulation: null,
+        svg: null,
+
+        init() {
+            this.svg = d3.select('#graph-canvas');
+            if (this.collection) {
+                this.loadGraph();
+            }
+        },
+
+        async loadGraph() {
+            if (!this.collection) return;
+
+            this.loading = true;
+
+            try {
+                // Check if temporal is enabled
+                const temporalRes = await fetch(`/collections/${this.collection}/temporal/status`);
+                const temporalData = await temporalRes.json();
+                this.hasTemporal = temporalData.enabled;
+
+                if (this.hasTemporal) {
+                    const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
+                    this.snapshots = await snapshotsRes.json();
+                }
+
+                // Get all documents
+                const docsRes = await fetch(`/collections/${this.collection}/documents/search?q=*&per_page=1000`);
+                const docsData = await docsRes.json();
+
+                // Build nodes
+                this.nodes = docsData.hits.map(hit => ({
+                    id: hit.id,
+                    label: hit.document.name || hit.document.label || hit.id.split(':')[1] || hit.id,
+                    type: hit.document.type || 'unknown',
+                    document: hit.document
+                }));
+
+                // Build edges from relationship fields
+                const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on'];
+                this.edges = [];
+                const nodeIds = new Set(this.nodes.map(n => n.id));
+
+                for (const node of this.nodes) {
+                    for (const field of edgeFields) {
+                        const targets = node.document[field];
+                        if (Array.isArray(targets)) {
+                            for (const target of targets) {
+                                if (nodeIds.has(target)) {
+                                    this.edges.push({
+                                        source: node.id,
+                                        target: target,
+                                        type: field
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+
+                this.renderGraph();
+
+            } catch (err) {
+                console.error('Failed to load graph:', err);
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        renderGraph() {
+            const width = this.svg.node().clientWidth;
+            const height = this.svg.node().clientHeight;
+
+            // Clear previous
+            this.svg.selectAll('*').remove();
+
+            // Color scale for types
+            const types = [...new Set(this.nodes.map(n => n.type))];
+            const color = d3.scaleOrdinal()
+                .domain(types)
+                .range(d3.schemeTableau10);
+
+            // Update legend
+            const legendDiv = document.getElementById('legend');
+            legendDiv.innerHTML = types.map(t =>
+                `<div class="flex items-center gap-2">
+                    <div class="w-3 h-3 rounded-full" style="background: ${color(t)}"></div>
+                    <span class="text-gray-400">${t}</span>
+                </div>`
+            ).join('');
+
+            // Container for zoom
+            const g = this.svg.append('g');
+
+            // Zoom behavior
+            const zoom = d3.zoom()
+                .scaleExtent([0.1, 4])
+                .on('zoom', (event) => g.attr('transform', event.transform));
+            this.svg.call(zoom);
+
+            // Arrow marker
+            this.svg.append('defs').append('marker')
+                .attr('id', 'arrowhead')
+                .attr('viewBox', '0 -5 10 10')
+                .attr('refX', 20)
+                .attr('refY', 0)
+                .attr('markerWidth', 6)
+                .attr('markerHeight', 6)
+                .attr('orient', 'auto')
+                .append('path')
+                .attr('d', 'M0,-5L10,0L0,5')
+                .attr('fill', '#30363d');
+
+            // Create simulation
+            this.simulation = d3.forceSimulation(this.nodes)
+                .force('link', d3.forceLink(this.edges).id(d => d.id).distance(100))
+                .force('charge', d3.forceManyBody().strength(-300))
+                .force('center', d3.forceCenter(width / 2, height / 2))
+                .force('collision', d3.forceCollide().radius(30));
+
+            // Draw edges
+            const link = g.append('g')
+                .selectAll('line')
+                .data(this.edges)
+                .join('line')
+                .attr('class', 'link')
+                .attr('marker-end', 'url(#arrowhead)');
+
+            // Draw nodes
+            const node = g.append('g')
+                .selectAll('g')
+                .data(this.nodes)
+                .join('g')
+                .attr('class', 'node')
+                .call(d3.drag()
+                    .on('start', (event, d) => {
+                        if (!event.active) this.simulation.alphaTarget(0.3).restart();
+                        d.fx = d.x;
+                        d.fy = d.y;
+                    })
+                    .on('drag', (event, d) => {
+                        d.fx = event.x;
+                        d.fy = event.y;
+                    })
+                    .on('end', (event, d) => {
+                        if (!event.active) this.simulation.alphaTarget(0);
+                        d.fx = null;
+                        d.fy = null;
+                    }));
+
+            node.append('circle')
+                .attr('r', 12)
+                .attr('fill', d => color(d.type));
+
+            node.append('text')
+                .attr('dx', 16)
+                .attr('dy', 4)
+                .text(d => d.label.substring(0, 20));
+
+            // Click handler
+            const self = this;
+            node.on('click', function(event, d) {
+                node.classed('selected', false);
+                d3.select(this).classed('selected', true);
+                self.selectedNode = d;
+            });
+
+            // Simulation tick
+            this.simulation.on('tick', () => {
+                link
+                    .attr('x1', d => d.source.x)
+                    .attr('y1', d => d.source.y)
+                    .attr('x2', d => d.target.x)
+                    .attr('y2', d => d.target.y);
+
+                node.attr('transform', d => `translate(${d.x},${d.y})`);
+            });
+        },
+
+        searchNodes() {
+            if (!this.searchQuery) {
+                d3.selectAll('.node').style('opacity', 1);
+                return;
+            }
+
+            const query = this.searchQuery.toLowerCase();
+            d3.selectAll('.node').style('opacity', d =>
+                d.label.toLowerCase().includes(query) || d.id.toLowerCase().includes(query) ? 1 : 0.2
+            );
+        },
+
+        async selectSnapshot(snapshotId) {
+            this.currentSnapshot = snapshotId;
+            this.loading = true;
+
+            try {
+                const res = await fetch(`/collections/${this.collection}/snapshots/${snapshotId}/documents?limit=1000`);
+                const docs = await res.json();
+
+                this.nodes = docs.map(doc => ({
+                    id: doc.id,
+                    label: doc.name || doc.label || doc.id.split(':')[1] || doc.id,
+                    type: doc.type || 'unknown',
+                    document: doc
+                }));
+
+                // Rebuild edges
+                const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on'];
+                this.edges = [];
+                const nodeIds = new Set(this.nodes.map(n => n.id));
+
+                for (const node of this.nodes) {
+                    for (const field of edgeFields) {
+                        const targets = node.document[field];
+                        if (Array.isArray(targets)) {
+                            for (const target of targets) {
+                                if (nodeIds.has(target)) {
+                                    this.edges.push({ source: node.id, target, type: field });
+                                }
+                            }
+                        }
+                    }
+                }
+
+                this.renderGraph();
+
+            } catch (err) {
+                console.error('Failed to load snapshot:', err);
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        formatDate(timestamp) {
+            return new Date(timestamp * 1000).toLocaleDateString();
+        }
+    };
+}
+</script>
+{% endblock %}

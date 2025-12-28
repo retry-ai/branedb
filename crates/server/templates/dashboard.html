@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block nav_dashboard %}active{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl">
+    <h1 class="text-3xl font-bold mb-2">Dashboard</h1>
+    <p class="text-gray-400 mb-8">Overview of your BraneDB instance</p>
+
+    <!-- Stats cards -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 hover-card">
+            <div class="text-gray-400 text-sm mb-1">Total Collections</div>
+            <div class="text-3xl font-bold text-brane-500">{{ collections.len() }}</div>
+        </div>
+
+        <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 hover-card">
+            <div class="text-gray-400 text-sm mb-1">Total Documents</div>
+            <div class="text-3xl font-bold text-blue-400">{{ total_documents }}</div>
+        </div>
+
+        <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 hover-card">
+            <div class="text-gray-400 text-sm mb-1">Temporal Collections</div>
+            <div class="text-3xl font-bold text-green-400">{{ temporal_count }}</div>
+        </div>
+    </div>
+
+    <!-- Collections list -->
+    <div class="bg-gray-900/50 border border-gray-800 rounded-xl overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
+            <h2 class="font-semibold text-lg">Collections</h2>
+            <a href="/admin/collections" class="text-sm text-brane-500 hover:text-brane-400">View all</a>
+        </div>
+
+        {% if collections.is_empty() %}
+        <div class="p-12 text-center text-gray-500">
+            <svg class="w-12 h-12 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
+            </svg>
+            <p>No collections yet</p>
+            <p class="text-sm mt-1">Create a collection via the API to get started</p>
+        </div>
+        {% else %}
+        <div class="divide-y divide-gray-800">
+            {% for collection in collections %}
+            <a href="/admin/collections/{{ collection.name }}"
+               class="flex items-center justify-between px-6 py-4 hover:bg-gray-800/50 transition-colors">
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 bg-gray-800 rounded-lg flex items-center justify-center">
+                        <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7c-2 0-3 1-3 3z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="font-medium">{{ collection.name }}</div>
+                        <div class="text-sm text-gray-500">{{ collection.document_count }} documents</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    {% if collection.has_temporal %}
+                    <span class="px-2.5 py-1 bg-green-900/50 text-green-400 text-xs rounded-full">
+                        {{ collection.snapshot_count }} snapshots
+                    </span>
+                    {% endif %}
+                    <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

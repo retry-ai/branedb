@@ -28,6 +28,49 @@ Knowledge graphs have become essential infrastructure for AI applications, enabl
 
 **BraneRAG**, the commercial companion, extends BraneDB with GitHub/GitLab integration, LLM-powered semantic reports, and native AI assistant integration via MCP (Model Context Protocol).
 
+### Conceptual Overview
+
+```
+                                    TIME →
+    ════════════════════════════════════════════════════════════════
+
+    ┌─────────────┐        ┌─────────────┐        ┌─────────────┐
+    │   BRANE 1   │        │   BRANE 2   │        │   BRANE 3   │
+    │  (t=Jan)    │        │  (t=Feb)    │        │  (t=Mar)    │
+    │             │        │             │        │             │
+    │  ┌───┐      │        │  ┌───┐      │        │  ┌───┐      │
+    │  │ A │──┐   │        │  │ A │──┐   │        │  │A' │──┐   │
+    │  └───┘  │   │        │  └───┘  │   │        │  └───┘  │   │
+    │         ▼   │        │         ▼   │        │         ▼   │
+    │       ┌───┐ │        │       ┌───┐ │        │       ┌───┐ │
+    │       │ B │ │        │       │B' │ │        │       │B' │ │
+    │       └───┘ │        │       └───┘ │        │       └───┘ │
+    │         │   │        │         │   │        │         │   │
+    │         ▼   │        │         ▼   │        │         ▼   │
+    │       ┌───┐ │        │       ┌───┐ │        │       ┌┄┄┄┐ │
+    │       │ C │ │        │       │ C │ │        │       ┆ C ┆ │ ← Ghost
+    │       └───┘ │        │       └───┘ │        │       └┄┄┄┘ │   (deleted)
+    └─────────────┘        └─────────────┘        └─────────────┘
+            │                      │
+            │    STRING 1→2        │    STRING 2→3
+            │   ┌──────────────┐   │   ┌──────────────┐
+            └──▶│ B modified   │──▶└──▶│ A modified   │
+                │ +2 fields    │       │ C deleted    │
+                │ Report: ...  │       │ Report: ...  │
+                └──────────────┘       └──────────────┘
+
+    ════════════════════════════════════════════════════════════════
+
+    SURFACE (Query Layer)           BULK (Graph Layer)
+    ─────────────────────           ──────────────────
+    • Full-text search              • BFS expansion
+    • Filtering                     • Path traversal
+    • Sorting                       • PageRank
+    • Faceting                      • Temporal overlay
+```
+
+**Branes** capture point-in-time snapshots. **Strings** capture semantic transformations between them. **Ghosts** preserve deleted entities for context. The **Surface** provides search/filter operations; the **Bulk** provides graph traversal—both work across time.
+
 ---
 
 ## Table of Contents
@@ -66,7 +109,21 @@ This matters because understanding *trajectory* is often as valuable as understa
 - **Legal compliance**: How has Section 10(b) been amended over time?
 - **Scientific literature**: How has understanding of topic X evolved across publications?
 
-### 1.2 Requirements for AI-Native Knowledge Infrastructure
+### 1.2 The Bigger Picture: Temporal Knowledge for AI Reasoning
+
+As AI systems become more capable, they increasingly need to *reason* about the world—not just retrieve facts. This has profound implications:
+
+**Grounded Reasoning**: LLMs are prone to hallucination when operating on their parametric knowledge alone. Knowledge graphs provide grounding, but static graphs force a choice: use stale facts or lose history. Temporal knowledge graphs enable grounded reasoning across time—the model can access what was true last month, understand what changed, and reason about trajectories.
+
+**Auditability and Trust**: As AI systems make consequential decisions, organizations need to understand *why* recommendations were made. A temporal knowledge graph provides a complete audit trail: what knowledge was available, what had changed recently, and how that context influenced the output. This is essential for regulated industries and high-stakes applications.
+
+**Alignment Through Context**: Aligned AI systems need to understand not just rules, but the *reasoning* behind them. When code was deprecated, why? When a policy changed, what motivated it? Temporal semantic diffs capture this reasoning, enabling AI systems to apply principles rather than blindly follow outdated patterns.
+
+**Continuous Learning Infrastructure**: AI systems that operate over time need infrastructure that evolves with them. Rather than periodic retraining on static snapshots, temporal knowledge graphs enable continuous knowledge updates with preserved context—the system always knows what it knew when.
+
+BraneDB provides this infrastructure layer, positioning temporal knowledge graphs as essential for the next generation of AI systems that reason, explain, and adapt.
+
+### 1.3 Requirements for AI-Native Knowledge Infrastructure
 
 Modern AI applications, particularly those involving large language models (LLMs), place specific demands on knowledge infrastructure:
 
@@ -78,7 +135,7 @@ Modern AI applications, particularly those involving large language models (LLMs
 
 **Security by design**: For sensitive domains like codebases, storing structure and references—not content—addresses security concerns at the architectural level.
 
-### 1.3 Contributions
+### 1.4 Contributions
 
 This paper presents BraneDB, a temporal knowledge graph database that addresses these requirements. Our contributions are:
 
@@ -335,6 +392,97 @@ When an entity is deleted, it becomes a **ghost**—soft-deleted but queryable. 
 - **Contextual queries**: "What did this entity used to reference?"
 - **Relationship integrity**: Ghost nodes explain dangling references
 - **Evolution understanding**: "What was removed and when?"
+
+### 3.6 Algorithmic Innovations
+
+BraneDB introduces several algorithmic contributions that distinguish it from existing temporal and graph database systems:
+
+**1. Copy-on-Write Chain with Bounded Reconstruction**
+
+Unlike traditional snapshot systems that either store full copies (expensive) or unbounded deltas (slow reconstruction), BraneDB uses a hybrid approach:
+
+```
+Reconstruction Cost = O(k) where k = distance to nearest materialization point
+Storage Cost = O(n) for n changes (not O(n × document_size))
+```
+
+Materialization points are strategically placed to bound k while minimizing storage overhead. The algorithm:
+- Always materializes HEAD (O(1) current-state queries)
+- Always materializes first brane (anchor for reconstruction)
+- Configurable intermediate materialization (every N branes or based on delta size)
+
+**2. Automatic Edge Extraction**
+
+Rather than requiring explicit edge creation, BraneDB infers graph structure from document content:
+
+```python
+# Pseudo-algorithm
+for field, value in document.fields():
+    if is_array(value) and all(looks_like_id(v) for v in value):
+        for target_id in value:
+            create_edge(document.id, target_id, edge_type=field)
+```
+
+This enables graph emergence from existing data without schema changes or migration.
+
+**3. Ghost Node Preservation**
+
+When entities are deleted, standard databases remove them entirely. BraneDB preserves them as queryable ghosts:
+
+```
+delete(entity) → ghost = {
+    id: entity.id,
+    last_state: entity.data,
+    deleted_at: current_brane,
+    references: find_all_references(entity.id)
+}
+```
+
+This is particularly valuable for:
+- Explaining dangling references without data corruption
+- Answering "what used to exist here?" queries
+- Providing context for architectural decisions (why was X removed?)
+
+**4. Field-Level Delta Computation**
+
+String computation goes beyond document-level diffs to provide field-level granularity:
+
+```python
+def compute_string(old_brane, new_brane):
+    for doc_id in changed_documents(old_brane, new_brane):
+        old_doc = get_at(old_brane, doc_id)
+        new_doc = get_at(new_brane, doc_id)
+
+        field_changes = {}
+        for field in union(old_doc.keys(), new_doc.keys()):
+            if old_doc.get(field) != new_doc.get(field):
+                field_changes[field] = {
+                    'old': old_doc.get(field),
+                    'new': new_doc.get(field)
+                }
+
+        yield StringChange(doc_id, field_changes)
+```
+
+This enables queries like "which entities had their `status` field changed?" without scanning full document content.
+
+**5. Temporal Graph Traversal**
+
+Graph expansion is extended to operate across time:
+
+```python
+def expand_with_history(seed_ids, brane_range, depth):
+    current_graph = expand(seed_ids, depth)  # Standard BFS
+
+    for brane in brane_range:
+        historical_graph = expand_at(seed_ids, depth, brane)
+        annotate_node_states(current_graph, historical_graph, brane)
+
+    ghosts = find_ghosts_referenced_by(current_graph)
+    return TemporalSubgraph(current_graph, ghost_overlay=ghosts)
+```
+
+This produces a graph with temporal annotations: which nodes existed at each brane, which were added/removed/modified.
 
 ---
 

@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.0.0](https://github.com/branedb/branedb/compare/branedb-v0.4.1...branedb-v1.0.0) (2025-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* This renames the temporal versioning terminology to use clearer, more intuitive names:
+
+### refactor
+
+* rename Brane/String to Snapshot/Delta for clearer API ([5eb9616](https://github.com/branedb/branedb/commit/5eb9616f5eff92d603dc71d0d1b90b4e0c597cc2))
+
+
+### Features
+
+* add BraneBuilder and runtime cache control APIs ([73780d2](https://github.com/branedb/branedb/commit/73780d2c66c85615ddf199c26e06854a0874054d))
+* add performance reporting to temporal demo import script ([6860c28](https://github.com/branedb/branedb/commit/6860c2898fc4fbabee0e49da459b9dfc72796709))
+* expose cache configuration in Node.js bindings ([991e375](https://github.com/branedb/branedb/commit/991e3750f7aaa6abeab59317cf175b234a88e356))
+* implement advanced temporal graph RAG features ([7474a94](https://github.com/branedb/branedb/commit/7474a94df5f5177a8501052fcd76d742c763527a))
+* implement advanced temporal graph RAG features ([d74260b](https://github.com/branedb/branedb/commit/d74260b75ef23972452af5eabd7809f5d739c7fc))
+* implement memory optimization strategy (Tier 1 & 2) ([e61129e](https://github.com/branedb/branedb/commit/e61129e4cb312d5416bbe9ec36c6d3257b275391))
+* implement Phase 3 in-memory acceleration ([ccb2894](https://github.com/branedb/branedb/commit/ccb289448ff539ecb8b524264e5e3ad39b2c85cb))
+* implement storage optimization with materialization points ([303a42f](https://github.com/branedb/branedb/commit/303a42f70d9af52b7a95fe36ed93b36fd7b1e4c7))
+* implement storage optimization with materialization points ([4a39350](https://github.com/branedb/branedb/commit/4a393505572a66c99ac0bcd9fa0d3cfa4e18ab13))
+
+
+### Bug Fixes
+
+* reduce function arguments to satisfy clippy too_many_arguments ([7a5099f](https://github.com/branedb/branedb/commit/7a5099f735478434aab3d968274a513319b06b07))
+* update visualizer and demo script for Snapshot/Delta API ([a170cc1](https://github.com/branedb/branedb/commit/a170cc160a9a2a111d80b8060c38b9557d53b365))
+* use entry API instead of contains_key + insert for clippy ([f3f7c7c](https://github.com/branedb/branedb/commit/f3f7c7c003a074a9d20267a8419fa3c2d029a15a))
+* use entry API instead of contains_key + insert for clippy ([48d40ac](https://github.com/branedb/branedb/commit/48d40ac2fe5d551c7fbb907a32c48d86a4456843))
+
+
+### Performance
+
+* use bulkUpsert for all company import rounds ([8ae2758](https://github.com/branedb/branedb/commit/8ae275857faca0e395da2e4662e9c6aedde1be65))
+* use bulkUpsert for all company import rounds ([637b7c2](https://github.com/branedb/branedb/commit/637b7c2b8f22cad04e921b0900306f8f61e53faf))
+
+
+### Documentation
+
+* add memory optimization design document ([89e9565](https://github.com/branedb/branedb/commit/89e95654021324c837559426792c77c43c85ea9c))
+* add memory optimization design document ([79f9801](https://github.com/branedb/branedb/commit/79f980150e2804ab4583c4b9575baa7a184bab14))
+* update memory optimization design doc with implementation status ([7b501fc](https://github.com/branedb/branedb/commit/7b501fc2052459ec28d46ad919b20d33ae464ebf))
+
 ## [0.4.1](https://github.com/branedb/branedb/compare/branedb-v0.4.0...branedb-v0.4.1) (2025-12-27)
 
 

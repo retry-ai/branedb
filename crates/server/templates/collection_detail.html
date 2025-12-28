@@ -566,9 +566,10 @@
             </div>
 
             <div class="px-6 py-4 border-t border-gray-800 flex justify-end">
-                <button @click="showSettingsModal = false" type="button"
-                        class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium">
-                    Close
+                <button @click="closeSettingsModal()" type="button"
+                        :class="settings.hasChanges ? 'bg-brane-500 hover:bg-brane-600' : 'bg-gray-700 hover:bg-gray-600'"
+                        class="px-4 py-2 text-white rounded-lg font-medium">
+                    <span x-text="settings.hasChanges ? 'Save' : 'Close'"></span>
                 </button>
             </div>
         </div>
@@ -600,7 +601,8 @@ function collectionDetail() {
             committingSnapshot: false,
             schema: null,
             error: '',
-            success: ''
+            success: '',
+            hasChanges: false
         },
         bulkImport: {
             fileName: '',
@@ -826,9 +828,12 @@ function collectionDetail() {
                     this.settings.success = this.settings.temporalEnabled
                         ? 'Temporal features enabled'
                         : 'Temporal features disabled';
+                    this.settings.hasChanges = true;
 
-                    // Refresh page after a short delay to update the UI
-                    setTimeout(() => window.location.reload(), 1000);
+                    // If enabling, set initial snapshot count
+                    if (this.settings.temporalEnabled) {
+                        this.settings.snapshotCount = 1;
+                    }
                 } else {
                     this.settings.error = result.message || 'Failed to toggle temporal';
                 }
@@ -873,9 +878,27 @@ function collectionDetail() {
             try {
                 const response = await fetch('/collections/{{ collection.name }}');
                 const data = await response.json();
-                this.settings.schema = data.schema || { fields: [] };
+                // Handle both direct schema and nested schema.fields structures
+                if (data.schema) {
+                    this.settings.schema = data.schema;
+                } else if (data.fields) {
+                    this.settings.schema = { fields: data.fields };
+                } else {
+                    this.settings.schema = { fields: [] };
+                }
+                console.log('Loaded schema:', this.settings.schema);
             } catch (e) {
                 console.error('Failed to load schema:', e);
+                this.settings.schema = { fields: [] };
+            }
+        },
+
+        closeSettingsModal() {
+            if (this.settings.hasChanges) {
+                // Reload page to apply changes
+                window.location.reload();
+            } else {
+                this.showSettingsModal = false;
             }
         },
 

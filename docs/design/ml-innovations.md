@@ -76,34 +76,19 @@ Output: Natural language summary S describing:
 
 ### 1.3 Model Architecture
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    TDS Model Architecture                    │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐  │
-│  │ Delta        │    │ Context      │    │ Historical   │  │
-│  │ Encoder      │    │ Encoder      │    │ Encoder      │  │
-│  │ (structured) │    │ (metadata)   │    │ (prev deltas)│  │
-│  └──────┬───────┘    └──────┬───────┘    └──────┬───────┘  │
-│         │                   │                   │           │
-│         └─────────┬─────────┴─────────┬─────────┘           │
-│                   │                   │                      │
-│                   ▼                   ▼                      │
-│         ┌─────────────────────────────────────┐             │
-│         │      Cross-Attention Fusion          │             │
-│         └─────────────────┬───────────────────┘             │
-│                           │                                  │
-│                           ▼                                  │
-│         ┌─────────────────────────────────────┐             │
-│         │     Decoder (Autoregressive LM)      │             │
-│         │     (Fine-tuned Mistral-7B)          │             │
-│         └─────────────────┬───────────────────┘             │
-│                           │                                  │
-│                           ▼                                  │
-│                   Summary Text S                             │
-│                                                              │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+graph TB
+    subgraph Encoders["Input Encoders"]
+        DE["Delta Encoder<br/>(structured)"]
+        CE["Context Encoder<br/>(metadata)"]
+        HE["Historical Encoder<br/>(prev deltas)"]
+    end
+
+    DE & CE & HE --> CAF["Cross-Attention Fusion"]
+    CAF --> DEC["Decoder (Autoregressive LM)<br/>Fine-tuned Mistral-7B"]
+    DEC --> OUT["Summary Text S"]
+
+    style OUT fill:#e8f5e9
 ```
 
 **Delta Encoder**: Linearizes structured delta into token sequence with special tokens:
@@ -297,47 +282,29 @@ embed_evolution("AuthService", trajectory=[b1, b2, b3, b4]) → [
 
 ### 2.3 Model Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│               Evolution-Aware Embedding Model                    │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│   Entity States Over Time:                                       │
-│   ┌─────┐   ┌─────┐   ┌─────┐   ┌─────┐                        │
-│   │ S₁  │ → │ S₂  │ → │ S₃  │ → │ S₄  │  (current)             │
-│   └──┬──┘   └──┬──┘   └──┬──┘   └──┬──┘                        │
-│      │         │         │         │                            │
-│      ▼         ▼         ▼         ▼                            │
-│   ┌─────┐   ┌─────┐   ┌─────┐   ┌─────┐                        │
-│   │ E₁  │   │ E₂  │   │ E₃  │   │ E₄  │   State Encoder        │
-│   └──┬──┘   └──┬──┘   └──┬──┘   └──┬──┘   (shared weights)     │
-│      │         │         │         │                            │
-│      └─────────┴────┬────┴─────────┘                            │
-│                     │                                            │
-│                     ▼                                            │
-│           ┌─────────────────┐                                   │
-│           │  Temporal       │                                   │
-│           │  Transformer    │   (learns evolution patterns)     │
-│           │  or LSTM        │                                   │
-│           └────────┬────────┘                                   │
-│                    │                                            │
-│         ┌─────────┴─────────┐                                  │
-│         ▼                   ▼                                   │
-│   ┌───────────┐      ┌───────────┐                             │
-│   │ Current   │      │ Trajectory│                             │
-│   │ State Emb │      │ Features  │                             │
-│   │ (768-dim) │      │ (256-dim) │                             │
-│   └─────┬─────┘      └─────┬─────┘                             │
-│         │                  │                                    │
-│         └────────┬─────────┘                                   │
-│                  ▼                                              │
-│         ┌─────────────────┐                                    │
-│         │  Evolution-Aware │                                    │
-│         │  Embedding       │                                    │
-│         │  (1024-dim)      │                                    │
-│         └─────────────────┘                                    │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+```mermaid
+graph TB
+    subgraph States["Entity States Over Time"]
+        S1["S₁"] --> S2["S₂"] --> S3["S₃"] --> S4["S₄ (current)"]
+    end
+
+    S1 --> E1["E₁"]
+    S2 --> E2["E₂"]
+    S3 --> E3["E₃"]
+    S4 --> E4["E₄"]
+
+    subgraph Encoder["State Encoder (shared weights)"]
+        E1 & E2 & E3 & E4
+    end
+
+    E1 & E2 & E3 & E4 --> TT["Temporal Transformer<br/>or LSTM"]
+
+    TT --> CSE["Current State Emb<br/>(768-dim)"]
+    TT --> TF["Trajectory Features<br/>(256-dim)"]
+
+    CSE & TF --> EAE["Evolution-Aware Embedding<br/>(1024-dim)"]
+
+    style EAE fill:#e3f2fd
 ```
 
 ### 2.4 Training Objective: Contrastive Learning
@@ -497,42 +464,33 @@ Output: Predicted delta Δ₄₅
 
 ### 3.3 Model Architecture: Temporal Graph Network
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│              Temporal Graph Prediction Network                   │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│   Brane t-2         Brane t-1         Brane t                   │
-│   ┌─────────┐       ┌─────────┐       ┌─────────┐              │
-│   │ ● ─ ●   │       │ ● ─ ●   │       │ ● ─ ●   │              │
-│   │ │   │   │       │ │   │   │       │ │   │   │              │
-│   │ ● ─ ●   │       │ ● ─ ●   │       │ ● ─ ●   │              │
-│   └────┬────┘       └────┬────┘       └────┬────┘              │
-│        │                 │                 │                    │
-│        ▼                 ▼                 ▼                    │
-│   ┌─────────┐       ┌─────────┐       ┌─────────┐              │
-│   │  GNN    │       │  GNN    │       │  GNN    │              │
-│   │ Encoder │       │ Encoder │       │ Encoder │              │
-│   │(shared) │       │(shared) │       │(shared) │              │
-│   └────┬────┘       └────┬────┘       └────┬────┘              │
-│        │                 │                 │                    │
-│        └────────────┬────┴────────────────┘                    │
-│                     │                                           │
-│                     ▼                                           │
-│            ┌─────────────────┐                                 │
-│            │    Temporal     │                                 │
-│            │   Aggregator    │                                 │
-│            │ (Transformer)   │                                 │
-│            └────────┬────────┘                                 │
-│                     │                                           │
-│         ┌───────────┼───────────┐                              │
-│         ▼           ▼           ▼                              │
-│   ┌───────────┐ ┌───────────┐ ┌───────────┐                   │
-│   │  Node     │ │  Edge     │ │  Delta    │                   │
-│   │ Predictor │ │ Predictor │ │ Predictor │                   │
-│   └───────────┘ └───────────┘ └───────────┘                   │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+```mermaid
+graph TB
+    subgraph Branes["Temporal Graph Sequence"]
+        subgraph B1["Brane t-2"]
+            G1["●─●<br/>│ │<br/>●─●"]
+        end
+        subgraph B2["Brane t-1"]
+            G2["●─●<br/>│ │<br/>●─●"]
+        end
+        subgraph B3["Brane t"]
+            G3["●─●<br/>│ │<br/>●─●"]
+        end
+    end
+
+    G1 --> GNN1["GNN Encoder<br/>(shared)"]
+    G2 --> GNN2["GNN Encoder<br/>(shared)"]
+    G3 --> GNN3["GNN Encoder<br/>(shared)"]
+
+    GNN1 & GNN2 & GNN3 --> TA["Temporal Aggregator<br/>(Transformer)"]
+
+    TA --> NP["Node<br/>Predictor"]
+    TA --> EP["Edge<br/>Predictor"]
+    TA --> DP["Delta<br/>Predictor"]
+
+    style NP fill:#fff3e0
+    style EP fill:#fff3e0
+    style DP fill:#fff3e0
 ```
 
 ### 3.4 GNN Encoder
@@ -726,50 +684,29 @@ class QueryIntentClassifier(nn.Module):
 
 ### 4.3 Ghost-Aware Retrieval Model
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                Ghost-Aware Retrieval Pipeline                    │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│   Query: "Why was TokenValidator removed?"                       │
-│                           │                                      │
-│                           ▼                                      │
-│                  ┌─────────────────┐                            │
-│                  │ Intent Classifier│                            │
-│                  │ → deletion_reason│                            │
-│                  └────────┬────────┘                            │
-│                           │                                      │
-│                           ▼                                      │
-│            ┌──────────────────────────────┐                     │
-│            │     Query Expansion          │                     │
-│            │ + "TokenValidator ghost"     │                     │
-│            │ + "TokenValidator deleted"   │                     │
-│            │ + "TokenValidator string"    │                     │
-│            └──────────────┬───────────────┘                     │
-│                           │                                      │
-│         ┌─────────────────┼─────────────────┐                   │
-│         ▼                 ▼                 ▼                   │
-│   ┌───────────┐    ┌───────────┐    ┌───────────┐              │
-│   │  Ghost    │    │  String   │    │  Current  │              │
-│   │ Retriever │    │ Retriever │    │ Retriever │              │
-│   └─────┬─────┘    └─────┬─────┘    └─────┬─────┘              │
-│         │                │                │                     │
-│         └────────────────┼────────────────┘                     │
-│                          ▼                                      │
-│               ┌─────────────────┐                               │
-│               │  Fusion Ranker  │                               │
-│               │ (ghost-aware)   │                               │
-│               └────────┬────────┘                               │
-│                        │                                        │
-│                        ▼                                        │
-│   ┌─────────────────────────────────────────────────────────┐  │
-│   │ Results:                                                 │  │
-│   │ 1. [GHOST] TokenValidator - last state before deletion  │  │
-│   │ 2. [STRING] Brane 5→6: "Removed deprecated validator..." │  │
-│   │ 3. [ENTITY] JWTValidator - the replacement              │  │
-│   └─────────────────────────────────────────────────────────┘  │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+```mermaid
+graph TB
+    Q["Query: 'Why was TokenValidator removed?'"]
+    Q --> IC["Intent Classifier<br/>→ deletion_reason"]
+
+    IC --> QE["Query Expansion<br/>+ 'TokenValidator ghost'<br/>+ 'TokenValidator deleted'<br/>+ 'TokenValidator string'"]
+
+    QE --> GR["Ghost<br/>Retriever"]
+    QE --> SR["String<br/>Retriever"]
+    QE --> CR["Current<br/>Retriever"]
+
+    GR & SR & CR --> FR["Fusion Ranker<br/>(ghost-aware)"]
+
+    FR --> R1["1. [GHOST] TokenValidator"]
+    FR --> R2["2. [STRING] Brane 5→6"]
+    FR --> R3["3. [ENTITY] JWTValidator"]
+
+    style GR fill:#ffcccc
+    style R1 fill:#ffcccc
+    style SR fill:#fff3e0
+    style R2 fill:#fff3e0
+    style CR fill:#e8f5e9
+    style R3 fill:#e8f5e9
 ```
 
 ### 4.4 Training: Contrastive with Ghost Semantics
@@ -1126,55 +1063,38 @@ class TemporalConsistencyBenchmark:
 
 ### 6.1 How the Innovations Connect
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    BraneDB ML Architecture                               │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│   ┌─────────────┐   ┌─────────────┐   ┌─────────────┐                  │
-│   │  BraneDB    │   │   Entity    │   │  Temporal   │                  │
-│   │  Core       │──▶│   States    │──▶│   Graphs    │                  │
-│   │  (SQLite)   │   │   Deltas    │   │   Branes    │                  │
-│   └──────┬──────┘   └──────┬──────┘   └──────┬──────┘                  │
-│          │                 │                 │                          │
-│          │                 │                 │                          │
-│          ▼                 ▼                 ▼                          │
-│   ┌─────────────────────────────────────────────────────────────────┐  │
-│   │                    ML Feature Store                              │  │
-│   │  • Entity embeddings (evolution-aware)                          │  │
-│   │  • Delta representations                                        │  │
-│   │  • Graph snapshots (GNN-ready)                                  │  │
-│   └───────────────────────────┬─────────────────────────────────────┘  │
-│                               │                                         │
-│         ┌─────────────────────┼─────────────────────┐                  │
-│         ▼                     ▼                     ▼                  │
-│   ┌───────────┐        ┌───────────┐        ┌───────────┐             │
-│   │ Innovation│        │ Innovation│        │ Innovation│             │
-│   │    #2     │        │    #3     │        │    #4     │             │
-│   │ Evolution │        │ Temporal  │        │  Ghost    │             │
-│   │ Embeddings│        │ Prediction│        │ Retrieval │             │
-│   └─────┬─────┘        └─────┬─────┘        └─────┬─────┘             │
-│         │                    │                    │                    │
-│         └────────────────────┼────────────────────┘                    │
-│                              │                                         │
-│                              ▼                                         │
-│   ┌─────────────────────────────────────────────────────────────────┐ │
-│   │                    Innovation #1                                 │ │
-│   │              Temporal Delta Summarization                        │ │
-│   │         (Fine-tuned LLM with Innovation #5 loss)                │ │
-│   └───────────────────────────┬─────────────────────────────────────┘ │
-│                               │                                        │
-│                               ▼                                        │
-│   ┌─────────────────────────────────────────────────────────────────┐ │
-│   │                      User-Facing APIs                            │ │
-│   │  • db.summarizeDelta()     - Uses #1                            │ │
-│   │  • db.searchByEvolution()  - Uses #2                            │ │
-│   │  • db.predictChanges()     - Uses #3                            │ │
-│   │  • db.searchWithGhosts()   - Uses #4                            │ │
-│   │  • MCP Tools               - All of the above                   │ │
-│   └─────────────────────────────────────────────────────────────────┘ │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
+```mermaid
+graph TB
+    subgraph Core["BraneDB Core"]
+        DB["BraneDB<br/>(SQLite)"] --> ES["Entity States<br/>Deltas"]
+        ES --> TG["Temporal Graphs<br/>Branes"]
+    end
+
+    DB & ES & TG --> FS["ML Feature Store<br/>• Entity embeddings<br/>• Delta representations<br/>• Graph snapshots"]
+
+    FS --> I2["#2 Evolution<br/>Embeddings"]
+    FS --> I3["#3 Temporal<br/>Prediction"]
+    FS --> I4["#4 Ghost<br/>Retrieval"]
+
+    I2 & I3 & I4 --> I1["#1 Temporal Delta Summarization<br/>(Fine-tuned LLM with #5 loss)"]
+
+    I1 --> API["User-Facing APIs"]
+
+    subgraph APIs["API Methods"]
+        A1["db.summarizeDelta()"]
+        A2["db.searchByEvolution()"]
+        A3["db.predictChanges()"]
+        A4["db.searchWithGhosts()"]
+        A5["MCP Tools"]
+    end
+
+    API --> APIs
+
+    style I1 fill:#e3f2fd
+    style I2 fill:#fff3e0
+    style I3 fill:#fff3e0
+    style I4 fill:#fff3e0
+    style FS fill:#f3e5f5
 ```
 
 ### 6.2 Model Packaging
@@ -1273,25 +1193,19 @@ tasks:
 
 ### 7.3 Data Pipeline
 
-```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   Raw Data  │────▶│  Processing │────▶│  BraneDB    │
-│   Sources   │     │  Pipeline   │     │  Import     │
-└─────────────┘     └─────────────┘     └─────────────┘
-                           │
-                           ▼
-                    ┌─────────────┐
-                    │  ML Feature │
-                    │  Extraction │
-                    └──────┬──────┘
-                           │
-         ┌─────────────────┼─────────────────┐
-         ▼                 ▼                 ▼
-   ┌───────────┐    ┌───────────┐    ┌───────────┐
-   │  Training │    │ Validation│    │   Test    │
-   │   Set     │    │    Set    │    │    Set    │
-   │  (80%)    │    │   (10%)   │    │   (10%)   │
-   └───────────┘    └───────────┘    └───────────┘
+```mermaid
+graph TB
+    RD["Raw Data<br/>Sources"] --> PP["Processing<br/>Pipeline"]
+    PP --> BI["BraneDB<br/>Import"]
+    PP --> FE["ML Feature<br/>Extraction"]
+
+    FE --> TR["Training Set<br/>(80%)"]
+    FE --> VA["Validation Set<br/>(10%)"]
+    FE --> TE["Test Set<br/>(10%)"]
+
+    style TR fill:#e8f5e9
+    style VA fill:#fff3e0
+    style TE fill:#ffcccc
 ```
 
 ---

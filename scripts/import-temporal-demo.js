@@ -31,6 +31,137 @@
 const fs = require('fs');
 const path = require('path');
 
+// ============================================================================
+// Performance Tracking Utilities
+// ============================================================================
+
+class PerfTracker {
+    constructor() {
+        this.metrics = {};
+        this.startTime = null;
+        this.phases = [];
+    }
+
+    startTotal() {
+        this.startTime = process.hrtime.bigint();
+    }
+
+    getTotalMs() {
+        if (!this.startTime) return 0;
+        const elapsed = process.hrtime.bigint() - this.startTime;
+        return Number(elapsed) / 1_000_000;
+    }
+
+    startPhase(name) {
+        return {
+            name,
+            start: process.hrtime.bigint(),
+            docs: 0,
+            queries: 0
+        };
+    }
+
+    endPhase(phase, docCount = 0) {
+        const elapsed = process.hrtime.bigint() - phase.start;
+        const ms = Number(elapsed) / 1_000_000;
+        const throughput = docCount > 0 ? (docCount / (ms / 1000)).toFixed(1) : null;
+
+        const result = {
+            name: phase.name,
+            durationMs: ms,
+            docCount,
+            throughput
+        };
+        this.phases.push(result);
+        return result;
+    }
+
+    time(name, fn) {
+        const start = process.hrtime.bigint();
+        const result = fn();
+        const elapsed = process.hrtime.bigint() - start;
+        const ms = Number(elapsed) / 1_000_000;
+        this.metrics[name] = (this.metrics[name] || 0) + ms;
+        return result;
+    }
+
+    async timeAsync(name, fn) {
+        const start = process.hrtime.bigint();
+        const result = await fn();
+        const elapsed = process.hrtime.bigint() - start;
+        const ms = Number(elapsed) / 1_000_000;
+        this.metrics[name] = (this.metrics[name] || 0) + ms;
+        return result;
+    }
+
+    getMemoryUsage() {
+        const mem = process.memoryUsage();
+        return {
+            heapUsed: (mem.heapUsed / 1024 / 1024).toFixed(1),
+            heapTotal: (mem.heapTotal / 1024 / 1024).toFixed(1),
+            rss: (mem.rss / 1024 / 1024).toFixed(1)
+        };
+    }
+
+    formatDuration(ms) {
+        if (ms < 1000) return `${ms.toFixed(1)}ms`;
+        if (ms < 60000) return `${(ms / 1000).toFixed(2)}s`;
+        return `${(ms / 60000).toFixed(2)}m`;
+    }
+
+    printSummary() {
+        console.log('\n╔════════════════════════════════════════════════════════════════╗');
+        console.log('║                  PERFORMANCE SUMMARY                           ║');
+        console.log('╚════════════════════════════════════════════════════════════════╝\n');
+
+        // Phase breakdown table
+        console.log('┌────────────────────────────────────┬──────────┬──────────┬────────────┐');
+        console.log('│ Phase                              │ Duration │   Docs   │ Throughput │');
+        console.log('├────────────────────────────────────┼──────────┼──────────┼────────────┤');
+
+        for (const phase of this.phases) {
+            const name = phase.name.padEnd(34);
+            const duration = this.formatDuration(phase.durationMs).padStart(8);
+            const docs = phase.docCount > 0 ? phase.docCount.toString().padStart(8) : '      - ';
+            const throughput = phase.throughput ? `${phase.throughput}/s`.padStart(10) : '        - ';
+            console.log(`│ ${name} │ ${duration} │ ${docs} │ ${throughput} │`);
+        }
+
+        console.log('├────────────────────────────────────┼──────────┼──────────┼────────────┤');
+
+        // Totals
+        const totalDocs = this.phases.reduce((sum, p) => sum + (p.docCount || 0), 0);
+        const totalMs = this.getTotalMs();
+        const overallThroughput = totalDocs > 0 ? (totalDocs / (totalMs / 1000)).toFixed(1) : '-';
+
+        const totalName = 'TOTAL'.padEnd(34);
+        const totalDuration = this.formatDuration(totalMs).padStart(8);
+        const totalDocsStr = totalDocs.toString().padStart(8);
+        const totalThroughput = `${overallThroughput}/s`.padStart(10);
+        console.log(`│ ${totalName} │ ${totalDuration} │ ${totalDocsStr} │ ${totalThroughput} │`);
+        console.log('└────────────────────────────────────┴──────────┴──────────┴────────────┘');
+
+        // Memory usage
+        const mem = this.getMemoryUsage();
+        console.log(`\nMemory Usage:`);
+        console.log(`  Heap Used:  ${mem.heapUsed} MB`);
+        console.log(`  Heap Total: ${mem.heapTotal} MB`);
+        console.log(`  RSS:        ${mem.rss} MB`);
+
+        // Operation breakdown if available
+        if (Object.keys(this.metrics).length > 0) {
+            console.log(`\nOperation Breakdown:`);
+            const sorted = Object.entries(this.metrics).sort((a, b) => b[1] - a[1]);
+            for (const [name, ms] of sorted) {
+                const pct = ((ms / totalMs) * 100).toFixed(1);
+                console.log(`  ${name.padEnd(25)} ${this.formatDuration(ms).padStart(10)} (${pct}%)`);
+            }
+        }
+    }
+}
+
+const perf = new PerfTracker();
+
 // Load branedb
 let Brane;
 try {
@@ -256,6 +387,9 @@ function transformCompanyForRound(company, round) {
 // ============================================================================
 
 async function main() {
+    // Start performance tracking
+    perf.startTotal();
+
     console.log('╔════════════════════════════════════════════════════════════════╗');
     console.log('║        BraneDB Temporal Demo Import                            ║');
     console.log('╚════════════════════════════════════════════════════════════════╝\n');
@@ -282,8 +416,11 @@ async function main() {
         process.exit(1);
     }
 
+    // Track file loading time
+    const loadPhase = perf.startPhase('Load JSON files');
     const tolItems = JSON.parse(fs.readFileSync(tolPath, 'utf8'));
     const companies = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+    perf.endPhase(loadPhase);
 
     const companiesToImport = limit > 0 ? companies.slice(0, limit) : companies;
 
@@ -293,9 +430,11 @@ async function main() {
     // Initialize BraneDB with performance-optimized configuration
     // This uses larger caches (50K docs, 5K snapshot chains) for better performance
     // during bulk import operations
+    const initPhase = perf.startPhase('Initialize database');
     const db = Brane.withOptions ?
         Brane.withOptions(dbPath, { preset: 'performance_optimized' }) :
         new Brane(dbPath);  // Fallback for older versions
+    perf.endPhase(initPhase);
 
     // ========================================================================
     // Phase 1: Import TOL Hierarchy
@@ -342,21 +481,25 @@ async function main() {
     const tolDocuments = transformTolItems(tolItems);
     console.log(`\nImporting ${tolDocuments.length} TOL items...`);
 
+    const tolImportPhase = perf.startPhase('TOL bulk import');
     const tolResult = db.bulkUpsert(TOL_COLLECTION, tolDocuments, {
         batch_size: 500,
         continue_on_error: true,
         return_errors: true
     });
+    const tolMetrics = perf.endPhase(tolImportPhase, tolResult.imported);
 
-    console.log(`✓ Imported: ${tolResult.imported} TOL items`);
+    console.log(`✓ Imported: ${tolResult.imported} TOL items (${perf.formatDuration(tolMetrics.durationMs)}, ${tolMetrics.throughput} docs/s)`);
     if (tolResult.failed > 0) {
         console.log(`! Failed: ${tolResult.failed}`);
     }
 
     // Compute PageRank for TOL
     console.log('\nComputing PageRank for TOL hierarchy...');
+    const tolPagerankPhase = perf.startPhase('TOL PageRank');
     try {
         db.computePagerank(TOL_COLLECTION);
+        perf.endPhase(tolPagerankPhase);
         const topTols = db.topByPagerank(TOL_COLLECTION, 5);
         console.log('Top 5 TOL categories by PageRank:');
         for (const [id, rank] of topTols) {
@@ -364,6 +507,7 @@ async function main() {
             console.log(`  - [${doc?.code}] ${doc?.name} (${rank.toFixed(4)})`);
         }
     } catch (e) {
+        perf.endPhase(tolPagerankPhase);
         console.log(`! PageRank skipped: ${e.message}`);
     }
 
@@ -445,6 +589,8 @@ async function main() {
 
         console.log(`\n  Upserting ${documents.length} companies...`);
 
+        const roundPhase = perf.startPhase(`Company Round ${roundInfo.round}: ${roundInfo.name}`);
+
         if (isFirstRound) {
             // First round: bulk import and enable temporal features
             const result = db.bulkUpsert(COMPANIES_COLLECTION, documents, {
@@ -452,7 +598,6 @@ async function main() {
                 continue_on_error: true,
                 return_errors: true
             });
-            console.log(`  ✓ Imported: ${result.imported}`);
 
             // Enable temporal features after initial import
             db.enableTemporal(COMPANIES_COLLECTION);
@@ -467,6 +612,8 @@ async function main() {
                 fieldsAdded: ['id', 'type', 'business_id', 'name']
             });
 
+            const roundMetrics = perf.endPhase(roundPhase, result.imported);
+            console.log(`  ✓ Imported: ${result.imported} (${perf.formatDuration(roundMetrics.durationMs)}, ${roundMetrics.throughput} docs/s)`);
             console.log(`  ✓ Enabled temporal features, initial snapshot: ${initialSnapshot.id.substring(0, 16)}...`);
             isFirstRound = false;
         } else {
@@ -504,7 +651,8 @@ async function main() {
                 fieldsAdded: fieldsAdded[roundInfo.round] || []
             });
 
-            console.log(`  ✓ Committed snapshot: ${snapshotId.substring(0, 16)}...`);
+            const roundMetrics = perf.endPhase(roundPhase, documents.length);
+            console.log(`  ✓ Committed snapshot: ${snapshotId.substring(0, 16)}... (${perf.formatDuration(roundMetrics.durationMs)}, ${roundMetrics.throughput} docs/s)`);
         }
 
         // Show a sample document at this stage
@@ -523,8 +671,10 @@ async function main() {
     console.log('  Computing PageRank and Showing Results');
     console.log('═══════════════════════════════════════════════════════════════════\n');
 
+    const companyPagerankPhase = perf.startPhase('Company PageRank');
     try {
         db.computePagerank(COMPANIES_COLLECTION);
+        perf.endPhase(companyPagerankPhase);
         const topCompanies = db.topByPagerank(COMPANIES_COLLECTION, 5);
         console.log('Top 5 Companies by PageRank:');
         for (const [id, rank] of topCompanies) {
@@ -532,6 +682,7 @@ async function main() {
             console.log(`  - [${doc?.business_id}] ${doc?.name} (${rank.toFixed(4)})`);
         }
     } catch (e) {
+        perf.endPhase(companyPagerankPhase);
         console.log(`! PageRank skipped: ${e.message}`);
     }
 
@@ -543,7 +694,8 @@ async function main() {
     console.log('  Temporal Information');
     console.log('═══════════════════════════════════════════════════════════════════\n');
 
-    // List snapshots
+    // List snapshots (track temporal query performance)
+    const temporalPhase = perf.startPhase('Temporal queries');
     const snapshots = db.listSnapshots(COMPANIES_COLLECTION, 'main', 20, 0);
     console.log(`Total snapshots: ${snapshots.length}\n`);
 
@@ -624,6 +776,9 @@ async function main() {
         }
     }
 
+    // End temporal queries phase
+    perf.endPhase(temporalPhase);
+
     // ========================================================================
     // Usage Examples
     // ========================================================================
@@ -673,6 +828,12 @@ db.getDocumentAt("${COMPANIES_COLLECTION}", "company:0184194-4", snapshots[3].id
         console.log(`  Snapshot chain cache:  ${stats.snapshot_chain_cache_size} entries`);
         console.log(`  Caching enabled:       ${stats.enabled}`);
     }
+
+    // ========================================================================
+    // Performance Summary
+    // ========================================================================
+
+    perf.printSummary();
 
     console.log('\n═══════════════════════════════════════════════════════════════════');
     console.log('  Import Complete');

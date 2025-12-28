@@ -99,6 +99,27 @@
     .snapshot-card:hover:not(.active) {
         opacity: 0.9;
     }
+
+    /* Node change indicators */
+    .node.created circle {
+        stroke: #22c55e;
+        stroke-width: 3px;
+        filter: drop-shadow(0 0 4px rgba(34, 197, 94, 0.5));
+    }
+
+    .node.modified circle {
+        stroke: #eab308;
+        stroke-width: 3px;
+        filter: drop-shadow(0 0 4px rgba(234, 179, 8, 0.5));
+    }
+
+    .node.deleted circle {
+        stroke: #ef4444;
+        stroke-width: 3px;
+        stroke-dasharray: 4 2;
+        opacity: 0.6;
+        filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.5));
+    }
 </style>
 {% endblock %}
 
@@ -274,25 +295,149 @@
         <!-- Temporal sidebar (if enabled) -->
         <div x-show="hasTemporal"
              x-transition
-             class="w-80 bg-gray-900/50 border-l border-gray-800 p-4 overflow-y-auto">
-            <h3 class="font-semibold mb-4 flex items-center gap-2">
-                <svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                </svg>
-                Snapshots
-            </h3>
+             class="w-96 bg-gray-900/50 border-l border-gray-800 flex flex-col overflow-hidden">
 
-            <div class="space-y-3">
-                <template x-for="snapshot in snapshots" :key="snapshot.id">
-                    <div @click="selectSnapshot(snapshot.id)"
-                         :class="{ 'active': currentSnapshot === snapshot.id }"
-                         class="snapshot-card bg-gray-800 border border-gray-700 rounded-lg p-3 cursor-pointer">
-                        <div class="font-medium text-sm" x-text="snapshot.name || snapshot.id"></div>
-                        <div class="text-xs text-gray-500 mt-1" x-text="formatDate(snapshot.created_at)"></div>
-                        <div class="text-xs text-gray-500" x-text="`${snapshot.doc_count} docs`"></div>
+            <!-- Snapshot Timeline -->
+            <div class="p-4 border-b border-gray-800">
+                <h3 class="font-semibold mb-4 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-brane-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    Snapshots
+                    <span class="text-xs text-gray-500 ml-auto" x-text="snapshots.length + ' total'"></span>
+                </h3>
+
+                <div class="space-y-2 max-h-60 overflow-y-auto">
+                    <template x-for="(snapshot, idx) in snapshots" :key="snapshot.id">
+                        <div @click="selectSnapshot(snapshot, idx)"
+                             :class="{
+                                 'border-brane-500 bg-brane-500/10': currentSnapshot === snapshot.id,
+                                 'border-gray-700 hover:border-gray-600': currentSnapshot !== snapshot.id
+                             }"
+                             class="snapshot-card bg-gray-800 border rounded-lg p-3 cursor-pointer transition-all">
+                            <div class="flex items-center justify-between">
+                                <div class="font-medium text-sm" x-text="snapshot.name || 'Snapshot ' + (snapshots.length - idx)"></div>
+                                <div class="text-xs text-gray-500" x-text="snapshot.doc_count + ' docs'"></div>
+                            </div>
+                            <div class="text-xs text-gray-500 mt-1" x-text="formatDate(snapshot.created_at)"></div>
+
+                            <!-- Delta badges (if not first snapshot) -->
+                            <div x-show="snapshotDeltas[snapshot.id]" class="flex gap-2 mt-2">
+                                <span x-show="snapshotDeltas[snapshot.id]?.summary?.created > 0"
+                                      class="text-xs px-1.5 py-0.5 rounded bg-green-900/50 text-green-400">
+                                    +<span x-text="snapshotDeltas[snapshot.id]?.summary?.created"></span>
+                                </span>
+                                <span x-show="snapshotDeltas[snapshot.id]?.summary?.modified > 0"
+                                      class="text-xs px-1.5 py-0.5 rounded bg-yellow-900/50 text-yellow-400">
+                                    ~<span x-text="snapshotDeltas[snapshot.id]?.summary?.modified"></span>
+                                </span>
+                                <span x-show="snapshotDeltas[snapshot.id]?.summary?.deleted > 0"
+                                      class="text-xs px-1.5 py-0.5 rounded bg-red-900/50 text-red-400">
+                                    -<span x-text="snapshotDeltas[snapshot.id]?.summary?.deleted"></span>
+                                </span>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Changes Panel -->
+            <div class="flex-1 p-4 overflow-y-auto" x-show="currentDelta">
+                <h4 class="text-sm font-semibold mb-3 flex items-center gap-2">
+                    <svg class="w-4 h-4 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                    </svg>
+                    Changes from Previous
+                </h4>
+
+                <!-- Summary -->
+                <div class="flex gap-3 mb-4 text-xs">
+                    <span class="text-green-400">
+                        <span class="font-bold" x-text="currentDelta?.summary?.created || 0"></span> created
+                    </span>
+                    <span class="text-yellow-400">
+                        <span class="font-bold" x-text="currentDelta?.summary?.modified || 0"></span> modified
+                    </span>
+                    <span class="text-red-400">
+                        <span class="font-bold" x-text="currentDelta?.summary?.deleted || 0"></span> deleted
+                    </span>
+                </div>
+
+                <!-- Change list -->
+                <div class="space-y-2">
+                    <template x-for="change in currentDelta?.changes || []" :key="change.doc_id">
+                        <div @click="selectChange(change)"
+                             :class="{
+                                 'border-green-700 bg-green-900/20': change.operation === 'created',
+                                 'border-yellow-700 bg-yellow-900/20': change.operation === 'modified',
+                                 'border-red-700 bg-red-900/20': change.operation === 'deleted',
+                                 'ring-2 ring-brane-500': selectedChange?.doc_id === change.doc_id
+                             }"
+                             class="p-2 rounded border cursor-pointer hover:opacity-80 transition-all">
+                            <div class="flex items-center gap-2">
+                                <span :class="{
+                                    'bg-green-500': change.operation === 'created',
+                                    'bg-yellow-500': change.operation === 'modified',
+                                    'bg-red-500': change.operation === 'deleted'
+                                }" class="w-2 h-2 rounded-full"></span>
+                                <span class="text-xs font-mono truncate flex-1" x-text="change.doc_id"></span>
+                                <span class="text-xs text-gray-500" x-text="change.operation"></span>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Diff view for selected change -->
+                <div x-show="selectedChange" class="mt-4 p-3 bg-gray-800 rounded-lg">
+                    <h5 class="text-xs font-semibold mb-2 text-gray-400">Diff View</h5>
+                    <div x-show="selectedChange?.operation === 'created'" class="text-xs">
+                        <div class="text-green-400 mb-1">+ New document</div>
+                        <pre class="text-gray-300 text-xs overflow-x-auto max-h-40" x-text="JSON.stringify(selectedChange?.new_data, null, 2)"></pre>
                     </div>
-                </template>
+                    <div x-show="selectedChange?.operation === 'deleted'" class="text-xs">
+                        <div class="text-red-400 mb-1">- Deleted document</div>
+                        <pre class="text-gray-300 text-xs overflow-x-auto max-h-40" x-text="JSON.stringify(selectedChange?.old_data, null, 2)"></pre>
+                    </div>
+                    <div x-show="selectedChange?.operation === 'modified'" class="text-xs space-y-2">
+                        <div x-show="selectedChange?.field_changes">
+                            <div class="text-yellow-400 mb-1">Changed fields:</div>
+                            <template x-for="(val, key) in selectedChange?.field_changes || {}" :key="key">
+                                <div class="ml-2 mb-1">
+                                    <span class="text-gray-400" x-text="key + ':'"></span>
+                                    <div class="ml-2">
+                                        <div class="text-red-400" x-text="'- ' + JSON.stringify(val.old)"></div>
+                                        <div class="text-green-400" x-text="'+ ' + JSON.stringify(val.new)"></div>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                        <div x-show="!selectedChange?.field_changes">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <div class="text-red-400 mb-1">Old:</div>
+                                    <pre class="text-gray-400 text-xs overflow-x-auto max-h-32" x-text="JSON.stringify(selectedChange?.old_data, null, 2)"></pre>
+                                </div>
+                                <div>
+                                    <div class="text-green-400 mb-1">New:</div>
+                                    <pre class="text-gray-300 text-xs overflow-x-auto max-h-32" x-text="JSON.stringify(selectedChange?.new_data, null, 2)"></pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Empty state when no snapshot selected -->
+            <div x-show="!currentDelta && snapshots.length > 0" class="flex-1 p-4 flex items-center justify-center">
+                <div class="text-center text-gray-500 text-sm">
+                    <svg class="w-12 h-12 mx-auto mb-2 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                              d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"/>
+                    </svg>
+                    Select a snapshot to see changes
+                </div>
             </div>
         </div>
     </div>
@@ -420,6 +565,10 @@ function graphVisualizer() {
         hasTemporal: false,
         snapshots: [],
         currentSnapshot: null,
+        snapshotDeltas: {},  // Cache of deltas indexed by to_snapshot id
+        currentDelta: null,
+        selectedChange: null,
+        nodeChangeStatus: {}, // Maps doc_id to 'created'|'modified'|'deleted'
 
         simulation: null,
         svg: null,
@@ -564,6 +713,8 @@ function graphVisualizer() {
                     if (this.hasTemporal) {
                         const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
                         this.snapshots = await snapshotsRes.json();
+                        // Preload deltas in background
+                        setTimeout(() => this.loadAllDeltas(), 100);
                     }
                 } catch (e) {
                     this.hasTemporal = false;
@@ -860,7 +1011,13 @@ function graphVisualizer() {
                 .selectAll('g')
                 .data(nodeData)
                 .join('g')
-                .attr('class', d => 'node' + (this.searchHitIds.has(d.id) ? ' search-match' : ''))
+                .attr('class', d => {
+                    let cls = 'node';
+                    if (this.searchHitIds.has(d.id)) cls += ' search-match';
+                    const changeStatus = this.nodeChangeStatus[d.id];
+                    if (changeStatus) cls += ' ' + changeStatus;
+                    return cls;
+                })
                 .call(d3.drag()
                     .on('start', (event, d) => {
                         if (!event.active) this.simulation.alphaTarget(0.3).restart();
@@ -959,11 +1116,14 @@ function graphVisualizer() {
             );
         },
 
-        async selectSnapshot(snapshotId) {
+        async selectSnapshot(snapshot, idx) {
+            const snapshotId = typeof snapshot === 'string' ? snapshot : snapshot.id;
             this.currentSnapshot = snapshotId;
+            this.selectedChange = null;
             this.loading = true;
 
             try {
+                // Load documents at this snapshot
                 const res = await fetch(`/collections/${this.collection}/snapshots/${snapshotId}/documents?limit=10000`);
                 const docs = await res.json();
 
@@ -974,6 +1134,15 @@ function graphVisualizer() {
                     document: doc,
                     pagerank: doc._pagerank || 0
                 }));
+
+                // Get delta from previous snapshot (if not first)
+                this.currentDelta = null;
+                this.nodeChangeStatus = {};
+
+                if (idx !== undefined && idx < this.snapshots.length - 1) {
+                    const prevSnapshot = this.snapshots[idx + 1]; // snapshots are in reverse order
+                    await this.loadDelta(prevSnapshot.id, snapshotId);
+                }
 
                 // Rebuild edges
                 const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
@@ -1002,6 +1171,57 @@ function graphVisualizer() {
                 console.error('Failed to load snapshot:', err);
             } finally {
                 this.loading = false;
+            }
+        },
+
+        async loadDelta(fromSnapshot, toSnapshot) {
+            try {
+                const res = await fetch(`/collections/${this.collection}/delta/${fromSnapshot}/${toSnapshot}`);
+                const delta = await res.json();
+
+                this.currentDelta = delta;
+                this.snapshotDeltas[toSnapshot] = delta;
+
+                // Build node change status map
+                this.nodeChangeStatus = {};
+                if (delta.changes) {
+                    for (const change of delta.changes) {
+                        this.nodeChangeStatus[change.doc_id] = change.operation;
+                    }
+                }
+            } catch (err) {
+                console.error('Failed to load delta:', err);
+            }
+        },
+
+        async loadAllDeltas() {
+            // Preload all deltas for the snapshot badges
+            for (let i = 0; i < this.snapshots.length - 1; i++) {
+                const toSnapshot = this.snapshots[i];
+                const fromSnapshot = this.snapshots[i + 1];
+                if (!this.snapshotDeltas[toSnapshot.id]) {
+                    try {
+                        const res = await fetch(`/collections/${this.collection}/delta/${fromSnapshot.id}/${toSnapshot.id}`);
+                        const delta = await res.json();
+                        this.snapshotDeltas[toSnapshot.id] = delta;
+                    } catch (err) {
+                        // Ignore - some deltas may not exist
+                    }
+                }
+            }
+        },
+
+        selectChange(change) {
+            this.selectedChange = change;
+
+            // Highlight the node in the graph
+            const nodeId = change.doc_id;
+            d3.selectAll('.node').classed('selected', d => d.id === nodeId);
+
+            // Find and select the node
+            const node = this.visibleNodes.find(n => n.id === nodeId);
+            if (node) {
+                this.selectedNode = node;
             }
         },
 

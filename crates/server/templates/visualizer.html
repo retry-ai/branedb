@@ -15,27 +15,36 @@
         stroke: #30363d;
         stroke-width: 2px;
         cursor: pointer;
-        transition: stroke-width 0.2s;
+        transition: all 0.2s;
     }
 
-    .node circle:hover {
-        stroke-width: 3px;
+    .node:hover circle {
+        stroke-width: 4px;
+        filter: brightness(1.2);
     }
 
     .node.selected circle {
-        stroke: #f0883e;
+        stroke: #58a6ff;
+        stroke-width: 4px;
+    }
+
+    .node.search-match circle {
+        stroke: #fbbf24;
         stroke-width: 3px;
+        filter: drop-shadow(0 0 6px currentColor);
     }
 
     .node text {
-        font-size: 11px;
+        font-size: 10px;
         fill: #e6edf3;
+        paint-order: stroke;
+        stroke: #0d1117;
+        stroke-width: 3px;
         pointer-events: none;
-        text-shadow: 0 1px 2px rgba(0,0,0,0.8);
     }
 
     .link {
-        stroke: #30363d;
+        stroke: #475569;
         stroke-opacity: 0.6;
         fill: none;
     }
@@ -44,12 +53,6 @@
         stroke: #f0883e;
         stroke-opacity: 1;
         stroke-width: 2px;
-    }
-
-    .link-label {
-        font-size: 9px;
-        fill: #8b949e;
-        pointer-events: none;
     }
 
     /* Edge creation mode */
@@ -69,18 +72,19 @@
         filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.5));
     }
 
-    .drag-line {
-        stroke: #22c55e;
-        stroke-width: 2px;
-        stroke-dasharray: 5,5;
-        fill: none;
-        pointer-events: none;
+    /* Autocomplete */
+    .autocomplete-dropdown {
+        max-height: 240px;
+        overflow-y: auto;
     }
 
-    /* Temporal carousel */
+    .autocomplete-item:hover, .autocomplete-item.selected {
+        background: #21262d;
+    }
+
+    /* Snapshot carousel */
     .snapshot-card {
         transition: all 0.3s ease;
-        transform-origin: center;
     }
 
     .snapshot-card.active {
@@ -89,12 +93,11 @@
     }
 
     .snapshot-card:not(.active) {
-        opacity: 0.6;
-        transform: scale(0.95);
+        opacity: 0.7;
     }
 
     .snapshot-card:hover:not(.active) {
-        opacity: 0.8;
+        opacity: 0.9;
     }
 </style>
 {% endblock %}
@@ -104,78 +107,154 @@
      x-data="graphVisualizer()"
      x-init="init()">
 
-    <!-- Controls bar -->
-    <div class="bg-gray-900/80 backdrop-blur-sm border-b border-gray-800 px-6 py-3 flex items-center justify-between">
-        <div class="flex items-center gap-4">
-            <!-- Collection selector -->
-            <select x-model="collection"
-                    @change="loadGraph()"
-                    class="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-brane-500">
-                <option value="">Select collection...</option>
-                {% for c in collections %}
-                <option value="{{ c }}">{{ c }}</option>
-                {% endfor %}
-            </select>
-
-            <!-- Search -->
-            <div class="relative">
-                <input type="search"
-                       x-model="searchQuery"
-                       @input.debounce.300ms="searchNodes()"
-                       placeholder="Search nodes..."
-                       class="w-64 bg-gray-800 border border-gray-700 rounded-lg pl-10 pr-4 py-2 text-sm focus:outline-none focus:border-brane-500">
-                <svg class="w-4 h-4 text-gray-500 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                </svg>
-            </div>
-
-            <!-- Depth selector -->
-            <div class="flex items-center gap-2">
-                <label class="text-sm text-gray-500">Depth:</label>
-                <select x-model="depth"
-                        @change="loadGraph()"
-                        class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
-                    <option value="1">1</option>
-                    <option value="2">2</option>
-                    <option value="3">3</option>
-                </select>
-            </div>
-
-            <!-- Edge creation mode toggle -->
-            <button @click="toggleEdgeMode()"
-                    :class="edgeMode ? 'bg-green-600 hover:bg-green-700 text-white' : 'bg-gray-800 hover:bg-gray-700 text-gray-300'"
-                    class="px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
-                </svg>
-                <span x-text="edgeMode ? 'Exit Edge Mode' : 'Create Edge'"></span>
-            </button>
-        </div>
-
-        <div class="flex items-center gap-3">
-            <span class="text-sm text-gray-500" x-show="loading">
-                <svg class="animate-spin w-4 h-4 inline mr-2" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                </svg>
-                Loading...
-            </span>
-            <span class="text-sm text-gray-500" x-text="`${nodes.length} nodes, ${edges.length} edges`"></span>
-        </div>
-    </div>
-
     <!-- Main content -->
-    <div class="flex-1 flex">
+    <div class="flex-1 flex relative">
         <!-- Graph canvas -->
         <div class="flex-1 graph-container relative">
             <svg id="graph-canvas" class="w-full h-full"></svg>
 
-            <!-- Node info panel -->
+            <!-- Welcome message -->
+            <div x-show="!collection || nodes.length === 0"
+                 x-transition
+                 class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <div class="text-center">
+                    <svg class="w-20 h-20 mx-auto mb-4 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                              d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"/>
+                    </svg>
+                    <h2 class="text-xl font-semibold text-gray-500 mb-2">BraneDB Graph Explorer</h2>
+                    <p class="text-gray-600 max-w-md" x-show="!collection">Select a collection from the dropdown above to visualize its graph</p>
+                    <p class="text-gray-600 max-w-md" x-show="collection && nodes.length === 0">No documents found. Add documents to see the graph.</p>
+                </div>
+            </div>
+
+            <!-- Controls panel (bottom left) -->
+            <div class="absolute bottom-4 left-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 min-w-80">
+                <!-- Collection selector -->
+                <div class="mb-4">
+                    <label class="block text-xs text-gray-500 mb-2">Collection</label>
+                    <select x-model="collection"
+                            @change="loadGraph()"
+                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                        <option value="">Select collection...</option>
+                        {% for c in collections %}
+                        <option value="{{ c }}">{{ c }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Search with autocomplete -->
+                <div class="mb-4 relative">
+                    <label class="block text-xs text-gray-500 mb-2">Search (name, ID, or code)</label>
+                    <input type="text"
+                           x-model="searchQuery"
+                           @input="updateAutocomplete(); debouncedSearch()"
+                           @keydown.down.prevent="autocompleteIndex = Math.min(autocompleteIndex + 1, autocompleteMatches.length - 1)"
+                           @keydown.up.prevent="autocompleteIndex = Math.max(autocompleteIndex - 1, -1)"
+                           @keydown.enter.prevent="selectAutocomplete()"
+                           @keydown.escape="showAutocomplete = false"
+                           @focus="showAutocomplete = searchQuery.length > 0"
+                           @blur="setTimeout(() => showAutocomplete = false, 200)"
+                           placeholder="Start typing..."
+                           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+
+                    <!-- Autocomplete dropdown -->
+                    <div x-show="showAutocomplete && autocompleteMatches.length > 0"
+                         x-transition
+                         class="absolute top-full left-0 right-0 mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl z-50 autocomplete-dropdown">
+                        <template x-for="(match, idx) in autocompleteMatches" :key="match.id">
+                            <div @click="selectAutocompleteItem(match)"
+                                 :class="{ 'selected': idx === autocompleteIndex }"
+                                 class="autocomplete-item px-3 py-2 cursor-pointer flex justify-between items-center border-b border-gray-700 last:border-0">
+                                <span class="text-sm">
+                                    <span x-text="match.label"></span>
+                                    <span class="text-gray-500 text-xs ml-1" x-text="'(' + match.id + ')'"></span>
+                                </span>
+                                <span class="text-xs bg-gray-700 px-2 py-0.5 rounded" x-text="match.type"></span>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="text-xs text-brane-400 mt-2" x-show="matchCount > 0" x-text="matchCount + ' match' + (matchCount !== 1 ? 'es' : '')"></div>
+                </div>
+
+                <!-- Options row -->
+                <div class="flex gap-3 mb-4">
+                    <div class="flex-1">
+                        <label class="block text-xs text-gray-500 mb-2">Expansion depth</label>
+                        <select x-model="depth"
+                                @change="if (searchQuery) performSearch()"
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                            <option value="0">Direct only</option>
+                            <option value="1">1 hop</option>
+                            <option value="2">2 hops</option>
+                            <option value="3">3 hops</option>
+                            <option value="999">Unlimited</option>
+                        </select>
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-xs text-gray-500 mb-2">Node size</label>
+                        <select x-model="nodeSize"
+                                @change="renderGraph()"
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                            <option value="fixed">Fixed</option>
+                            <option value="connections">By connections</option>
+                            <option value="pagerank">By PageRank</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Action buttons -->
+                <div class="flex gap-2">
+                    <button @click="performSearch()"
+                            class="flex-1 px-3 py-2 bg-brane-500 hover:bg-brane-600 text-white rounded-lg text-sm font-medium transition-colors">
+                        Search
+                    </button>
+                    <button @click="clearGraph()"
+                            class="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg text-sm font-medium transition-colors">
+                        Clear
+                    </button>
+                    <button @click="showAll()"
+                            class="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg text-sm font-medium transition-colors">
+                        Show All
+                    </button>
+                </div>
+
+                <!-- Edge creation toggle -->
+                <div class="mt-4 pt-4 border-t border-gray-800">
+                    <button @click="toggleEdgeMode()"
+                            :class="edgeMode ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-700 hover:bg-gray-600'"
+                            class="w-full px-3 py-2 text-white rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                        </svg>
+                        <span x-text="edgeMode ? 'Exit Edge Mode' : 'Create Edge'"></span>
+                    </button>
+                    <p x-show="edgeMode" class="text-xs text-green-400 mt-2">Click source node, then target node</p>
+                    <p x-show="edgeMode && edgeSource" class="text-xs text-green-300 mt-1">Source: <span x-text="edgeSource?.label" class="font-mono"></span></p>
+                </div>
+            </div>
+
+            <!-- Stats and legend (top right) -->
+            <div class="absolute top-4 right-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4">
+                <div class="flex items-center gap-4 text-sm mb-3">
+                    <span class="text-gray-400"><strong class="text-white" x-text="visibleNodes.length"></strong> nodes</span>
+                    <span class="text-gray-400"><strong class="text-white" x-text="visibleEdges.length"></strong> edges</span>
+                    <span x-show="loading" class="text-brane-400">
+                        <svg class="w-4 h-4 inline animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                        </svg>
+                    </span>
+                </div>
+                <div id="legend" class="space-y-1.5"></div>
+            </div>
+
+            <!-- Node info panel (top left) -->
             <div x-show="selectedNode"
                  x-transition
-                 class="absolute top-4 left-4 w-80 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 max-h-96 overflow-auto">
+                 class="absolute top-4 left-4 w-80 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 max-h-[50vh] overflow-auto">
                 <div class="flex items-center justify-between mb-3">
                     <h3 class="font-semibold text-brane-500" x-text="selectedNode?.label || selectedNode?.id"></h3>
                     <button @click="selectedNode = null" class="text-gray-500 hover:text-gray-300">
@@ -185,31 +264,9 @@
                     </button>
                 </div>
                 <div class="text-xs text-gray-500 font-mono mb-3" x-text="selectedNode?.id"></div>
+                <div x-show="selectedNode?.pagerank" class="text-xs text-gray-500 mb-2">PageRank: <span x-text="(selectedNode?.pagerank || 0).toFixed(6)"></span></div>
                 <div class="text-xs bg-gray-800 rounded-lg p-3 overflow-x-auto">
                     <pre x-text="JSON.stringify(selectedNode?.document, null, 2)" class="text-gray-300"></pre>
-                </div>
-            </div>
-
-            <!-- Legend -->
-            <div class="absolute bottom-4 left-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4">
-                <h4 class="text-xs text-gray-500 uppercase tracking-wider mb-3">Node Types</h4>
-                <div id="legend" class="space-y-2 text-sm"></div>
-            </div>
-
-            <!-- Edge mode instructions -->
-            <div x-show="edgeMode"
-                 x-transition
-                 class="absolute top-4 right-4 bg-green-900/90 backdrop-blur-sm border border-green-700 rounded-xl p-4 w-72">
-                <div class="flex items-center gap-2 mb-2">
-                    <svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                              d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
-                    </svg>
-                    <h4 class="font-semibold text-green-400">Edge Creation Mode</h4>
-                </div>
-                <p class="text-sm text-green-200/80">Click a source node, then click a target node to create an edge between them.</p>
-                <div class="mt-3 text-xs text-green-300/60" x-show="edgeSource">
-                    Source: <span class="font-mono" x-text="edgeSource?.label"></span>
                 </div>
             </div>
         </div>
@@ -267,8 +324,8 @@
                 <div class="flex items-center justify-center gap-4 mb-6 p-4 bg-gray-800/50 rounded-lg">
                     <div class="text-center">
                         <div class="w-10 h-10 bg-green-600 rounded-full flex items-center justify-center mb-2 mx-auto">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <circle cx="12" cy="12" r="3" fill="currentColor"/>
+                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="4"/>
                             </svg>
                         </div>
                         <div class="text-xs text-gray-400 truncate max-w-24" x-text="edgeSource?.label"></div>
@@ -278,8 +335,8 @@
                     </svg>
                     <div class="text-center">
                         <div class="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center mb-2 mx-auto">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <circle cx="12" cy="12" r="3" fill="currentColor"/>
+                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="4"/>
                             </svg>
                         </div>
                         <div class="text-xs text-gray-400 truncate max-w-24" x-text="edgeTarget?.label"></div>
@@ -342,12 +399,22 @@
 function graphVisualizer() {
     return {
         collection: '{{ current_collection_value }}',
-        depth: 1,
+        depth: 3,
         searchQuery: '',
         loading: false,
+        nodeSize: 'fixed',
 
+        // All data
         nodes: [],
         edges: [],
+        adjacency: {},
+
+        // Visible (filtered) data
+        visibleNodes: [],
+        visibleEdges: [],
+        searchHitIds: new Set(),
+        matchCount: 0,
+
         selectedNode: null,
 
         hasTemporal: false,
@@ -356,6 +423,11 @@ function graphVisualizer() {
 
         simulation: null,
         svg: null,
+
+        // Autocomplete
+        showAutocomplete: false,
+        autocompleteMatches: [],
+        autocompleteIndex: -1,
 
         // Edge creation state
         edgeMode: false,
@@ -367,45 +439,64 @@ function graphVisualizer() {
         creatingEdge: false,
         edgeError: '',
 
+        // Type colors
+        typeColors: {
+            company: '#4ecca3',
+            domain: '#a78bfa',
+            dns: '#fb923c',
+            tol: '#f87171',
+            function: '#4ecca3',
+            class: '#60a5fa',
+            type: '#fbbf24',
+            unknown: '#6b7280'
+        },
+
         init() {
             this.svg = d3.select('#graph-canvas');
             if (this.collection) {
                 this.loadGraph();
             }
+            // Debounced search
+            this.debouncedSearch = this.debounce(() => this.performSearch(), 300);
+        },
+
+        debounce(fn, delay) {
+            let timeout;
+            return (...args) => {
+                clearTimeout(timeout);
+                timeout = setTimeout(() => fn(...args), delay);
+            };
+        },
+
+        getColor(type) {
+            return this.typeColors[type] || d3.schemeTableau10[
+                [...new Set(this.nodes.map(n => n.type))].indexOf(type) % 10
+            ] || '#6b7280';
         },
 
         toggleEdgeMode() {
             this.edgeMode = !this.edgeMode;
             this.edgeSource = null;
             this.edgeTarget = null;
-
-            // Update visual state
             d3.selectAll('.node').classed('edge-source', false);
             const svgEl = document.getElementById('graph-canvas');
-            if (this.edgeMode) {
-                svgEl.classList.add('edge-mode');
-            } else {
-                svgEl.classList.remove('edge-mode');
-            }
+            svgEl.classList.toggle('edge-mode', this.edgeMode);
         },
 
         handleEdgeNodeClick(node) {
             if (!this.edgeMode) return false;
 
             if (!this.edgeSource) {
-                // First click - select source
                 this.edgeSource = node;
                 d3.selectAll('.node').classed('edge-source', d => d.id === node.id);
             } else if (this.edgeSource.id !== node.id) {
-                // Second click - select target and show modal
                 this.edgeTarget = node;
                 this.showEdgeModal = true;
                 this.edgeRelationship = 'related_to';
                 this.customRelationship = '';
                 this.edgeError = '';
             }
-
-            return true; // Consumed the click
+            return true;
         },
 
         cancelEdge() {
@@ -421,7 +512,6 @@ function graphVisualizer() {
 
             this.creatingEdge = true;
             this.edgeError = '';
-
             const relationship = this.customRelationship || this.edgeRelationship;
 
             try {
@@ -438,17 +528,13 @@ function graphVisualizer() {
                 const data = await response.json();
 
                 if (data.ok) {
-                    // Add edge to local state
                     this.edges.push({
                         source: this.edgeSource.id,
                         target: this.edgeTarget.id,
                         type: relationship
                     });
-
-                    // Re-render graph
-                    this.renderGraph();
-
-                    // Close modal and reset
+                    this.buildAdjacency();
+                    this.performSearch();
                     this.showEdgeModal = false;
                     this.edgeSource = null;
                     this.edgeTarget = null;
@@ -470,30 +556,36 @@ function graphVisualizer() {
 
             try {
                 // Check if temporal is enabled
-                const temporalRes = await fetch(`/collections/${this.collection}/temporal/status`);
-                const temporalData = await temporalRes.json();
-                this.hasTemporal = temporalData.enabled;
+                try {
+                    const temporalRes = await fetch(`/collections/${this.collection}/temporal/status`);
+                    const temporalData = await temporalRes.json();
+                    this.hasTemporal = temporalData.enabled;
 
-                if (this.hasTemporal) {
-                    const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
-                    this.snapshots = await snapshotsRes.json();
+                    if (this.hasTemporal) {
+                        const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
+                        this.snapshots = await snapshotsRes.json();
+                    }
+                } catch (e) {
+                    this.hasTemporal = false;
                 }
 
                 // Get all documents
-                const docsRes = await fetch(`/collections/${this.collection}/documents/search?q=*&per_page=1000`);
+                const docsRes = await fetch(`/collections/${this.collection}/documents/search?q=*&per_page=10000`);
                 const docsData = await docsRes.json();
 
                 // Build nodes
                 this.nodes = docsData.hits.map(hit => ({
                     id: hit.id,
-                    label: hit.document.name || hit.document.label || hit.id.split(':')[1] || hit.id,
+                    label: hit.document.name || hit.document.label || hit.document.code || hit.id.split(':')[1] || hit.id,
                     type: hit.document.type || 'unknown',
-                    document: hit.document
+                    document: hit.document,
+                    pagerank: hit.document._pagerank || 0
                 }));
 
                 // Build edges from relationship fields
                 const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to',
+                                   'owns', 'has_dns', 'classified_as', 'contributes_to', 'depended_by', 'top_contributors'];
                 this.edges = [];
                 const nodeIds = new Set(this.nodes.map(n => n.id));
 
@@ -514,6 +606,11 @@ function graphVisualizer() {
                     }
                 }
 
+                this.buildAdjacency();
+
+                // Show welcome state initially (empty until search or Show All)
+                this.visibleNodes = [];
+                this.visibleEdges = [];
                 this.renderGraph();
 
             } catch (err) {
@@ -523,34 +620,186 @@ function graphVisualizer() {
             }
         },
 
+        buildAdjacency() {
+            this.adjacency = {};
+            this.edges.forEach(e => {
+                if (!this.adjacency[e.source]) this.adjacency[e.source] = [];
+                if (!this.adjacency[e.target]) this.adjacency[e.target] = [];
+                this.adjacency[e.source].push({ node: e.target, edge: e });
+                this.adjacency[e.target].push({ node: e.source, edge: e });
+            });
+        },
+
+        updateAutocomplete() {
+            if (!this.searchQuery || this.searchQuery.length < 1) {
+                this.showAutocomplete = false;
+                this.autocompleteMatches = [];
+                return;
+            }
+
+            const q = this.searchQuery.toLowerCase();
+            this.autocompleteMatches = this.nodes.filter(n =>
+                n.label.toLowerCase().includes(q) ||
+                n.id.toLowerCase().includes(q) ||
+                (n.document?.code && n.document.code.toLowerCase().includes(q))
+            ).slice(0, 15);
+
+            this.showAutocomplete = this.autocompleteMatches.length > 0;
+            this.autocompleteIndex = -1;
+        },
+
+        selectAutocomplete() {
+            if (this.autocompleteIndex >= 0 && this.autocompleteMatches[this.autocompleteIndex]) {
+                this.searchQuery = this.autocompleteMatches[this.autocompleteIndex].label;
+            }
+            this.showAutocomplete = false;
+            this.performSearch();
+        },
+
+        selectAutocompleteItem(match) {
+            this.searchQuery = match.label;
+            this.showAutocomplete = false;
+            this.performSearch();
+        },
+
+        findMatches(query) {
+            if (!query) return [];
+            const q = query.toLowerCase();
+            return this.nodes.filter(n =>
+                n.label.toLowerCase().includes(q) ||
+                n.id.toLowerCase().includes(q) ||
+                (n.document?.code && n.document.code.toLowerCase().includes(q)) ||
+                (n.document?.name && n.document.name.toLowerCase().includes(q))
+            );
+        },
+
+        expandFromSeeds(seedIds, maxDepth) {
+            const visited = new Set();
+            const edgeSet = new Set();
+            let frontier = new Set(seedIds.filter(id => this.nodes.find(n => n.id === id)));
+
+            for (let depth = 0; depth <= maxDepth && frontier.size > 0; depth++) {
+                const nextFrontier = new Set();
+                frontier.forEach(nodeId => {
+                    if (visited.has(nodeId)) return;
+                    visited.add(nodeId);
+                    const adj = this.adjacency[nodeId] || [];
+                    adj.forEach(({ node, edge }) => {
+                        edgeSet.add(JSON.stringify(edge));
+                        if (!visited.has(node)) {
+                            nextFrontier.add(node);
+                        }
+                    });
+                });
+                frontier = nextFrontier;
+            }
+
+            return {
+                nodeIds: [...visited],
+                edges: [...edgeSet].map(e => JSON.parse(e))
+            };
+        },
+
+        performSearch() {
+            this.showAutocomplete = false;
+
+            if (!this.searchQuery) {
+                this.matchCount = 0;
+                this.searchHitIds = new Set();
+                this.visibleNodes = [];
+                this.visibleEdges = [];
+                this.renderGraph();
+                return;
+            }
+
+            const matches = this.findMatches(this.searchQuery);
+            this.matchCount = matches.length;
+
+            if (matches.length === 0) {
+                this.searchHitIds = new Set();
+                this.visibleNodes = [];
+                this.visibleEdges = [];
+                this.renderGraph();
+                return;
+            }
+
+            this.searchHitIds = new Set(matches.map(m => m.id));
+            const depth = parseInt(this.depth);
+            const { nodeIds, edges } = this.expandFromSeeds([...this.searchHitIds], depth);
+
+            const nodeIdSet = new Set(nodeIds);
+            this.visibleNodes = nodeIds.map(id => this.nodes.find(n => n.id === id)).filter(Boolean);
+            this.visibleEdges = edges.filter(e => nodeIdSet.has(e.source) && nodeIdSet.has(e.target));
+
+            this.renderGraph();
+        },
+
+        showAll() {
+            this.searchQuery = '';
+            this.matchCount = this.nodes.length;
+            this.searchHitIds = new Set();
+            this.visibleNodes = [...this.nodes];
+            this.visibleEdges = [...this.edges];
+            this.renderGraph();
+        },
+
+        clearGraph() {
+            this.searchQuery = '';
+            this.matchCount = 0;
+            this.searchHitIds = new Set();
+            this.visibleNodes = [];
+            this.visibleEdges = [];
+            this.selectedNode = null;
+            this.renderGraph();
+        },
+
         renderGraph() {
-            const width = this.svg.node().clientWidth;
-            const height = this.svg.node().clientHeight;
+            const width = this.svg.node()?.clientWidth || 800;
+            const height = this.svg.node()?.clientHeight || 600;
 
             // Clear previous
             this.svg.selectAll('*').remove();
 
-            // Color scale for types
-            const types = [...new Set(this.nodes.map(n => n.type))];
-            const color = d3.scaleOrdinal()
-                .domain(types)
-                .range(d3.schemeTableau10);
-
             // Update legend
+            const types = [...new Set(this.visibleNodes.map(n => n.type))];
             const legendDiv = document.getElementById('legend');
             legendDiv.innerHTML = types.map(t =>
                 `<div class="flex items-center gap-2">
-                    <div class="w-3 h-3 rounded-full" style="background: ${color(t)}"></div>
-                    <span class="text-gray-400">${t}</span>
+                    <div class="w-3 h-3 rounded-full" style="background: ${this.getColor(t)}"></div>
+                    <span class="text-gray-400 text-xs">${t}</span>
                 </div>`
             ).join('');
+
+            if (this.visibleNodes.length === 0) return;
+
+            // Calculate connection counts for node sizing
+            const connectionCounts = {};
+            this.visibleEdges.forEach(e => {
+                const sourceId = typeof e.source === 'object' ? e.source.id : e.source;
+                const targetId = typeof e.target === 'object' ? e.target.id : e.target;
+                connectionCounts[sourceId] = (connectionCounts[sourceId] || 0) + 1;
+                connectionCounts[targetId] = (connectionCounts[targetId] || 0) + 1;
+            });
+            const maxConnections = Math.max(1, ...Object.values(connectionCounts));
+            const maxPagerank = Math.max(0.0001, ...this.visibleNodes.map(n => n.pagerank || 0));
+
+            const getNodeSize = (node) => {
+                if (this.nodeSize === 'connections') {
+                    const count = connectionCounts[node.id] || 0;
+                    return 6 + (count / maxConnections) * 18;
+                } else if (this.nodeSize === 'pagerank') {
+                    const rank = node.pagerank || 0;
+                    return 6 + (rank / maxPagerank) * 18;
+                }
+                return 10;
+            };
 
             // Container for zoom
             const g = this.svg.append('g');
 
             // Zoom behavior
             const zoom = d3.zoom()
-                .scaleExtent([0.1, 4])
+                .scaleExtent([0.02, 4])
                 .on('zoom', (event) => g.attr('transform', event.transform));
             this.svg.call(zoom);
 
@@ -558,36 +807,52 @@ function graphVisualizer() {
             this.svg.append('defs').append('marker')
                 .attr('id', 'arrowhead')
                 .attr('viewBox', '0 -5 10 10')
-                .attr('refX', 20)
+                .attr('refX', 10)
                 .attr('refY', 0)
                 .attr('markerWidth', 6)
                 .attr('markerHeight', 6)
                 .attr('orient', 'auto')
                 .append('path')
                 .attr('d', 'M0,-5L10,0L0,5')
-                .attr('fill', '#30363d');
+                .attr('fill', '#475569');
+
+            // Initialize node positions
+            const nodeData = this.visibleNodes.map((n, i) => {
+                const angle = (2 * Math.PI * i) / this.visibleNodes.length;
+                const radius = Math.min(width, height) * 0.35;
+                return {
+                    ...n,
+                    x: width / 2 + radius * Math.cos(angle),
+                    y: height / 2 + radius * Math.sin(angle)
+                };
+            });
+
+            const edgeData = this.visibleEdges.map(e => ({ ...e }));
 
             // Create simulation
-            this.simulation = d3.forceSimulation(this.nodes)
-                .force('link', d3.forceLink(this.edges).id(d => d.id).distance(100))
-                .force('charge', d3.forceManyBody().strength(-300))
+            this.simulation = d3.forceSimulation(nodeData)
+                .force('link', d3.forceLink(edgeData).id(d => d.id).distance(80).strength(0.5))
+                .force('charge', d3.forceManyBody().strength(-200))
                 .force('center', d3.forceCenter(width / 2, height / 2))
-                .force('collision', d3.forceCollide().radius(30));
+                .force('collision', d3.forceCollide().radius(d => getNodeSize(d) + 15));
 
             // Draw edges
             const link = g.append('g')
-                .selectAll('line')
-                .data(this.edges)
-                .join('line')
+                .selectAll('path')
+                .data(edgeData)
+                .join('path')
                 .attr('class', 'link')
+                .attr('stroke', '#475569')
+                .attr('stroke-width', 1)
                 .attr('marker-end', 'url(#arrowhead)');
 
             // Draw nodes
+            const self = this;
             const node = g.append('g')
                 .selectAll('g')
-                .data(this.nodes)
+                .data(nodeData)
                 .join('g')
-                .attr('class', 'node')
+                .attr('class', d => 'node' + (this.searchHitIds.has(d.id) ? ' search-match' : ''))
                 .call(d3.drag()
                     .on('start', (event, d) => {
                         if (!event.active) this.simulation.alphaTarget(0.3).restart();
@@ -605,24 +870,19 @@ function graphVisualizer() {
                     }));
 
             node.append('circle')
-                .attr('r', 12)
-                .attr('fill', d => color(d.type));
+                .attr('r', d => getNodeSize(d))
+                .attr('fill', d => this.getColor(d.type));
 
             node.append('text')
-                .attr('dx', 16)
-                .attr('dy', 4)
-                .text(d => d.label.substring(0, 20));
+                .attr('dy', d => getNodeSize(d) + 12)
+                .attr('text-anchor', 'middle')
+                .text(d => d.label.length > 20 ? d.label.substring(0, 18) + '...' : d.label);
 
             // Click handler
-            const self = this;
             node.on('click', function(event, d) {
-                // Handle edge mode clicks
-                if (self.handleEdgeNodeClick(d)) {
-                    event.stopPropagation();
-                    return;
-                }
+                event.stopPropagation();
+                if (self.handleEdgeNodeClick(d)) return;
 
-                // Normal selection
                 node.classed('selected', false);
                 d3.select(this).classed('selected', true);
                 self.selectedNode = d;
@@ -635,31 +895,59 @@ function graphVisualizer() {
                 }
             });
 
-            node.on('mouseleave', function(event, d) {
+            node.on('mouseleave', function() {
                 d3.select(this).classed('edge-target-hover', false);
+            });
+
+            // Clear selection on background click
+            this.svg.on('click', () => {
+                this.selectedNode = null;
+                node.classed('selected', false);
             });
 
             // Simulation tick
             this.simulation.on('tick', () => {
-                link
-                    .attr('x1', d => d.source.x)
-                    .attr('y1', d => d.source.y)
-                    .attr('x2', d => d.target.x)
-                    .attr('y2', d => d.target.y);
+                link.attr('d', d => {
+                    const dx = d.target.x - d.source.x;
+                    const dy = d.target.y - d.source.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist === 0) return `M${d.source.x},${d.source.y}L${d.target.x},${d.target.y}`;
+                    const targetRadius = getNodeSize(d.target) + 6;
+                    const ratio = (dist - targetRadius) / dist;
+                    const endX = d.source.x + dx * ratio;
+                    const endY = d.source.y + dy * ratio;
+                    return `M${d.source.x},${d.source.y}L${endX},${endY}`;
+                });
 
                 node.attr('transform', d => `translate(${d.x},${d.y})`);
             });
+
+            // Fit view after settling
+            setTimeout(() => this.fitView(nodeData, zoom), 800);
         },
 
-        searchNodes() {
-            if (!this.searchQuery) {
-                d3.selectAll('.node').style('opacity', 1);
-                return;
-            }
+        fitView(nodeData, zoom) {
+            if (!nodeData || nodeData.length === 0) return;
+            const width = this.svg.node()?.clientWidth || 800;
+            const height = this.svg.node()?.clientHeight || 600;
+            const padding = 100;
 
-            const query = this.searchQuery.toLowerCase();
-            d3.selectAll('.node').style('opacity', d =>
-                d.label.toLowerCase().includes(query) || d.id.toLowerCase().includes(query) ? 1 : 0.2
+            const bounds = {
+                minX: d3.min(nodeData, d => d.x) - padding,
+                maxX: d3.max(nodeData, d => d.x) + padding,
+                minY: d3.min(nodeData, d => d.y) - padding,
+                maxY: d3.max(nodeData, d => d.y) + padding
+            };
+
+            const graphWidth = bounds.maxX - bounds.minX;
+            const graphHeight = bounds.maxY - bounds.minY;
+            const scale = Math.min(width / graphWidth, height / graphHeight, 2) * 0.9;
+            const centerX = (bounds.minX + bounds.maxX) / 2;
+            const centerY = (bounds.minY + bounds.maxY) / 2;
+
+            this.svg.transition().duration(500).call(
+                zoom.transform,
+                d3.zoomIdentity.translate(width / 2, height / 2).scale(scale).translate(-centerX, -centerY)
             );
         },
 
@@ -668,19 +956,21 @@ function graphVisualizer() {
             this.loading = true;
 
             try {
-                const res = await fetch(`/collections/${this.collection}/snapshots/${snapshotId}/documents?limit=1000`);
+                const res = await fetch(`/collections/${this.collection}/snapshots/${snapshotId}/documents?limit=10000`);
                 const docs = await res.json();
 
                 this.nodes = docs.map(doc => ({
                     id: doc.id,
-                    label: doc.name || doc.label || doc.id.split(':')[1] || doc.id,
+                    label: doc.name || doc.label || doc.code || doc.id.split(':')[1] || doc.id,
                     type: doc.type || 'unknown',
-                    document: doc
+                    document: doc,
+                    pagerank: doc._pagerank || 0
                 }));
 
                 // Rebuild edges
                 const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to',
+                                   'owns', 'has_dns', 'classified_as'];
                 this.edges = [];
                 const nodeIds = new Set(this.nodes.map(n => n.id));
 
@@ -697,7 +987,8 @@ function graphVisualizer() {
                     }
                 }
 
-                this.renderGraph();
+                this.buildAdjacency();
+                this.showAll();
 
             } catch (err) {
                 console.error('Failed to load snapshot:', err);

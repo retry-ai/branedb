@@ -617,11 +617,12 @@ async function main() {
             console.log(`  ✓ Enabled temporal features, initial snapshot: ${initialSnapshot.id.substring(0, 16)}...`);
             isFirstRound = false;
         } else {
-            // Subsequent rounds: upsert and commit snapshot
-            for (const doc of documents) {
-                const { id, ...data } = doc;
-                db.upsert(COMPANIES_COLLECTION, id, data);
-            }
+            // Subsequent rounds: bulk upsert and commit snapshot
+            const result = db.bulkUpsert(COMPANIES_COLLECTION, documents, {
+                batch_size: 500,
+                continue_on_error: true,
+                return_errors: true
+            });
 
             // Commit snapshot for this round
             const snapshotId = db.commitSnapshot(COMPANIES_COLLECTION, {
@@ -651,8 +652,8 @@ async function main() {
                 fieldsAdded: fieldsAdded[roundInfo.round] || []
             });
 
-            const roundMetrics = perf.endPhase(roundPhase, documents.length);
-            console.log(`  ✓ Committed snapshot: ${snapshotId.substring(0, 16)}... (${perf.formatDuration(roundMetrics.durationMs)}, ${roundMetrics.throughput} docs/s)`);
+            const roundMetrics = perf.endPhase(roundPhase, result.imported);
+            console.log(`  ✓ Updated: ${result.imported}, snapshot: ${snapshotId.substring(0, 16)}... (${perf.formatDuration(roundMetrics.durationMs)}, ${roundMetrics.throughput} docs/s)`);
         }
 
         // Show a sample document at this stage

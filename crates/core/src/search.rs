@@ -155,7 +155,13 @@ impl Storage {
             self.search_with_rust_pagination(collection, query, &filter, &sort_spec, pagination)
         } else {
             // OPTIMIZATION: Use SQL-side pagination with LEFT JOIN for PageRank
-            self.search_with_sql_pagination(collection, query, sort_type, sort_descending, pagination)
+            self.search_with_sql_pagination(
+                collection,
+                query,
+                sort_type,
+                sort_descending,
+                pagination,
+            )
         }
     }
 

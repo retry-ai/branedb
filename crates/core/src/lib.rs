@@ -3,6 +3,7 @@
 //! "Query the surface. Access the bulk."
 
 pub mod bulk;
+pub mod cache;
 pub mod collection;
 pub mod document;
 pub mod error;
@@ -16,6 +17,7 @@ pub mod storage;
 pub mod temporal;
 
 pub use bulk::{BulkImportError, BulkImportOptions, BulkImportResult};
+pub use cache::{CacheConfig, CacheStats};
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
 pub use error::{Error, Result};
@@ -23,6 +25,7 @@ pub use facet::{FacetCount, FacetResult};
 pub use graph::{Edge, ExpandOptions, GraphNode, Subgraph};
 pub use path::{PathNode, PathPattern, PathResult};
 pub use search::{SearchHit, SearchOptions, SearchResult};
+pub use storage::StorageConfig;
 pub use temporal::{
     CommitSnapshotOptions, Delta, DeltaChange, DeltaOperation, DeltaSummary, DeltaSummaryEntry,
     ExpandWithHistoryOptions, GhostNode, Report, Snapshot, SnapshotNodeState, TemporalConfig,

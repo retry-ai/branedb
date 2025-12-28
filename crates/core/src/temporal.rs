@@ -457,6 +457,9 @@ impl Storage {
             self.snapshot_changed_documents(collection, &parent_id, &snapshot_id)?;
         }
 
+        // OPTIMIZATION: Invalidate snapshot chain cache since we created a new snapshot
+        self.cache().invalidate_collection_chains(collection);
+
         Ok(snapshot_id)
     }
 
@@ -981,11 +984,16 @@ impl Storage {
         Ok(None)
     }
 
-    /// OPTIMIZATION: Get snapshot chain using recursive CTE
+    /// OPTIMIZATION: Get snapshot chain using recursive CTE with caching
     /// Returns the chain from snapshot_id up to the first materialization point (or root)
-    /// in a single database query
+    /// Uses cache for repeated lookups, falls back to single database query
     fn get_snapshot_chain(&self, collection: &str, snapshot_id: &str) -> Result<Vec<String>> {
-        // Use recursive CTE to get entire chain in one query
+        // OPTIMIZATION: Check cache first
+        if let Some(chain) = self.cache().get_snapshot_chain(collection, snapshot_id) {
+            return Ok(chain);
+        }
+
+        // Cache miss - use recursive CTE to get entire chain in one query
         // Stops at materialization points since they have complete state
         let sql = r#"
             WITH RECURSIVE chain(snapshot_id, parent_id, depth, is_materialized) AS (
@@ -1013,6 +1021,10 @@ impl Storage {
             let snap_id: String = row.get(0)?;
             chain.push(snap_id);
         }
+
+        // Cache the chain for future lookups
+        self.cache()
+            .cache_snapshot_chain(collection, snapshot_id, chain.clone());
 
         Ok(chain)
     }

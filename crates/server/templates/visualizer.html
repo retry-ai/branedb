@@ -280,13 +280,119 @@
     .change-badge.created { background: rgba(34, 197, 94, 0.2); color: #22c55e; }
     .change-badge.modified { background: rgba(234, 179, 8, 0.2); color: #eab308; }
     .change-badge.deleted { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
+
+    /* Edit mode styles */
+    .edit-mode .graph-container {
+        cursor: crosshair;
+        background:
+            linear-gradient(135deg, #0a0c10 0%, #161b22 50%, #0d1117 100%),
+            repeating-linear-gradient(0deg, transparent, transparent 49px, rgba(88, 166, 255, 0.03) 50px),
+            repeating-linear-gradient(90deg, transparent, transparent 49px, rgba(88, 166, 255, 0.03) 50px);
+    }
+
+    .edit-mode .node {
+        cursor: grab;
+    }
+
+    .edit-mode .node:active {
+        cursor: grabbing;
+    }
+
+    .edit-mode .node circle {
+        stroke-width: 3px;
+    }
+
+    .edit-mode .node:hover circle {
+        filter: brightness(1.3) drop-shadow(0 0 8px currentColor);
+    }
+
+    .edit-mode .node.connect-source circle {
+        stroke: #22c55e;
+        stroke-width: 4px;
+        filter: drop-shadow(0 0 10px rgba(34, 197, 94, 0.6));
+    }
+
+    .edit-mode .node.connect-target circle {
+        stroke: #58a6ff;
+        stroke-width: 4px;
+        filter: drop-shadow(0 0 10px rgba(88, 166, 255, 0.6));
+    }
+
+    /* Connection line while dragging */
+    .connection-line {
+        stroke: #58a6ff;
+        stroke-width: 2;
+        stroke-dasharray: 5 5;
+        fill: none;
+        pointer-events: none;
+        opacity: 0.8;
+    }
+
+    /* Context menu */
+    .context-menu {
+        position: fixed;
+        background: rgba(22, 27, 34, 0.98);
+        border: 1px solid #30363d;
+        border-radius: 8px;
+        padding: 4px 0;
+        min-width: 160px;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        z-index: 1000;
+    }
+
+    .context-menu-item {
+        padding: 8px 16px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        transition: background 0.15s;
+    }
+
+    .context-menu-item:hover {
+        background: rgba(88, 166, 255, 0.15);
+    }
+
+    .context-menu-item.danger:hover {
+        background: rgba(239, 68, 68, 0.15);
+        color: #ef4444;
+    }
+
+    .context-menu-divider {
+        height: 1px;
+        background: #30363d;
+        margin: 4px 0;
+    }
+
+    /* Edit mode indicator */
+    .edit-mode-badge {
+        background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+        color: white;
+        padding: 4px 12px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        animation: pulse-glow 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-glow {
+        0%, 100% { box-shadow: 0 0 10px rgba(34, 197, 94, 0.3); }
+        50% { box-shadow: 0 0 20px rgba(34, 197, 94, 0.5); }
+    }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="h-[calc(100vh-4rem)] flex flex-col -m-8"
      x-data="graphVisualizer()"
-     x-init="init()">
+     x-init="init()"
+     :class="{ 'edit-mode': editMode }"
+     @click.away="closeContextMenu()"
+     @keydown.escape.window="editMode ? (showAddNodeModal = false, showAddRelationModal = false, closeContextMenu()) : null">
 
     <!-- Top bar with collection selector -->
     <div class="bg-gray-900/80 backdrop-blur border-b border-gray-800 px-6 py-3 flex items-center gap-4 z-50">
@@ -299,10 +405,30 @@
             {% endfor %}
         </select>
 
+        <!-- Edit mode toggle -->
+        <button @click="toggleEditMode()"
+                :disabled="!collection"
+                :class="editMode ? 'bg-green-600 hover:bg-green-700 text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'"
+                class="px-3 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+            </svg>
+            <span x-text="editMode ? 'Exit Edit' : 'Edit Mode'"></span>
+        </button>
+
+        <!-- Edit mode indicator -->
+        <div x-show="editMode" class="edit-mode-badge">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+            </svg>
+            EDITING
+        </div>
+
         <div class="flex-1"></div>
 
         <!-- Mode toggle -->
-        <div class="flex items-center gap-2 bg-gray-800 rounded-lg p-1">
+        <div class="flex items-center gap-2 bg-gray-800 rounded-lg p-1" x-show="!editMode">
             <button @click="viewMode = 'current'"
                     :class="viewMode === 'current' ? 'bg-brane-500 text-white' : 'text-gray-400 hover:text-white'"
                     class="px-3 py-1.5 rounded text-sm font-medium transition-colors">
@@ -548,6 +674,232 @@
                      x-text="JSON.stringify(selectedChange?.field_changes || selectedChange?.new_data || selectedChange?.old_data, null, 2)"></pre>
             </div>
         </div>
+
+        <!-- Edit panel (shown in edit mode when node selected) -->
+        <div x-show="editMode && selectedNode"
+             class="w-80 bg-gray-900/95 border-l border-gray-800 p-4 overflow-y-auto flex-shrink-0">
+            <h3 class="font-semibold mb-4 flex items-center gap-2">
+                <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                Node Properties
+            </h3>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">ID</label>
+                    <div class="text-sm font-mono bg-gray-800 px-3 py-2 rounded" x-text="selectedNode?.id"></div>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">Type</label>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full" :style="'background:' + getColor(selectedNode?.type)"></div>
+                        <span class="text-sm" x-text="selectedNode?.type || 'unknown'"></span>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">Label</label>
+                    <div class="text-sm" x-text="selectedNode?.label"></div>
+                </div>
+
+                <!-- Relationships -->
+                <div>
+                    <label class="block text-xs text-gray-400 mb-2">Relationships</label>
+                    <div class="space-y-1 max-h-40 overflow-y-auto">
+                        <template x-for="rel in getNodeRelationships(selectedNode?.id)" :key="rel.target + rel.type">
+                            <div class="flex items-center gap-2 text-xs bg-gray-800 px-2 py-1.5 rounded">
+                                <span class="text-gray-500" x-text="rel.direction === 'out' ? '→' : '←'"></span>
+                                <span class="text-blue-400" x-text="rel.type"></span>
+                                <span class="text-gray-400 truncate flex-1" x-text="rel.target"></span>
+                                <button @click="deleteRelationship(rel)" class="text-red-400 hover:text-red-300">
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                    </svg>
+                                </button>
+                            </div>
+                        </template>
+                        <div x-show="getNodeRelationships(selectedNode?.id).length === 0" class="text-xs text-gray-500 italic">
+                            No relationships
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="pt-4 border-t border-gray-700 space-y-2">
+                    <button @click="startConnection(selectedNode)"
+                            class="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                        </svg>
+                        Add Relationship
+                    </button>
+                    <button @click="editNodeJson(selectedNode)"
+                            class="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded text-sm font-medium">
+                        Edit JSON
+                    </button>
+                    <button @click="deleteNode(selectedNode)"
+                            class="w-full px-3 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded text-sm font-medium">
+                        Delete Node
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Context Menu -->
+    <div x-show="contextMenu.show"
+         x-transition:enter="transition ease-out duration-100"
+         x-transition:enter-start="opacity-0 scale-95"
+         x-transition:enter-end="opacity-100 scale-100"
+         x-transition:leave="transition ease-in duration-75"
+         x-transition:leave-start="opacity-100 scale-100"
+         x-transition:leave-end="opacity-0 scale-95"
+         :style="'left:' + contextMenu.x + 'px; top:' + contextMenu.y + 'px'"
+         class="context-menu"
+         @click.stop>
+        <template x-if="contextMenu.type === 'node'">
+            <div>
+                <div class="context-menu-item" @click="editNodeJson(contextMenu.node); closeContextMenu()">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                    </svg>
+                    Edit Node
+                </div>
+                <div class="context-menu-item" @click="startConnection(contextMenu.node); closeContextMenu()">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                    </svg>
+                    Add Relationship
+                </div>
+                <div class="context-menu-divider"></div>
+                <div class="context-menu-item danger" @click="deleteNode(contextMenu.node); closeContextMenu()">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                    Delete Node
+                </div>
+            </div>
+        </template>
+        <template x-if="contextMenu.type === 'canvas'">
+            <div>
+                <div class="context-menu-item" @click="addNodeAt(contextMenu.graphX, contextMenu.graphY); closeContextMenu()">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+                    </svg>
+                    Add Node Here
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- Add Node Modal -->
+    <div x-show="showAddNodeModal"
+         class="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
+         x-transition>
+        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-lg mx-4 shadow-2xl" @click.stop>
+            <div class="px-6 py-4 border-b border-gray-800">
+                <h3 class="text-lg font-semibold">Add New Node</h3>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">Document ID</label>
+                    <input type="text" x-model="newNode.id"
+                           placeholder="e.g., function:myFunc or user:123"
+                           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                </div>
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">Type</label>
+                    <input type="text" x-model="newNode.type"
+                           placeholder="e.g., function, class, user"
+                           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                </div>
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">JSON Data</label>
+                    <textarea x-model="newNode.json"
+                              rows="6"
+                              placeholder='{"name": "My Node", "description": "..."}'
+                              class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-brane-500"></textarea>
+                </div>
+                <div x-show="newNode.error" class="text-red-400 text-sm" x-text="newNode.error"></div>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3">
+                <button @click="showAddNodeModal = false" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">Cancel</button>
+                <button @click="saveNewNode()" class="px-4 py-2 bg-brane-500 hover:bg-brane-600 rounded-lg text-sm font-medium">Create Node</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Relationship Modal -->
+    <div x-show="showAddRelationModal"
+         class="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
+         x-transition>
+        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-lg mx-4 shadow-2xl" @click.stop>
+            <div class="px-6 py-4 border-b border-gray-800">
+                <h3 class="text-lg font-semibold">Add Relationship</h3>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">From Node</label>
+                    <div class="bg-gray-800 px-3 py-2 rounded-lg text-sm font-mono" x-text="newRelation.source"></div>
+                </div>
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">Relationship Type</label>
+                    <select x-model="newRelation.type"
+                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                        <option value="">Select type...</option>
+                        <option value="calls">calls</option>
+                        <option value="uses">uses</option>
+                        <option value="imports">imports</option>
+                        <option value="extends">extends</option>
+                        <option value="implements">implements</option>
+                        <option value="child_of">child_of</option>
+                        <option value="belongs_to">belongs_to</option>
+                        <option value="authored_by">authored_by</option>
+                        <option value="depends_on">depends_on</option>
+                        <option value="related_to">related_to</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">To Node</label>
+                    <select x-model="newRelation.target"
+                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                        <option value="">Select target node...</option>
+                        <template x-for="node in nodes.filter(n => n.id !== newRelation.source)" :key="node.id">
+                            <option :value="node.id" x-text="node.label + ' (' + node.id + ')'"></option>
+                        </template>
+                    </select>
+                </div>
+                <div x-show="newRelation.error" class="text-red-400 text-sm" x-text="newRelation.error"></div>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3">
+                <button @click="cancelConnection()" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">Cancel</button>
+                <button @click="saveRelationship()" class="px-4 py-2 bg-brane-500 hover:bg-brane-600 rounded-lg text-sm font-medium">Create Relationship</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Node JSON Modal -->
+    <div x-show="showEditNodeModal"
+         class="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
+         x-transition>
+        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-2xl mx-4 shadow-2xl" @click.stop>
+            <div class="px-6 py-4 border-b border-gray-800">
+                <h3 class="text-lg font-semibold">Edit Node: <span class="text-brane-400" x-text="editingNode?.id"></span></h3>
+            </div>
+            <div class="p-6">
+                <textarea x-model="editingNodeJson"
+                          rows="15"
+                          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-brane-500"></textarea>
+                <div x-show="editNodeError" class="text-red-400 text-sm mt-2" x-text="editNodeError"></div>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3">
+                <button @click="showEditNodeModal = false" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">Cancel</button>
+                <button @click="saveEditedNode()" class="px-4 py-2 bg-brane-500 hover:bg-brane-600 rounded-lg text-sm font-medium">Save Changes</button>
+            </div>
+        </div>
     </div>
 </div>
 {% endblock %}
@@ -573,6 +925,20 @@ function graphVisualizer() {
         nodeSize: 'fixed',
         selectedNode: null,
 
+        // Edit mode state
+        editMode: false,
+        contextMenu: { show: false, x: 0, y: 0, type: null, node: null, graphX: 0, graphY: 0 },
+        showAddNodeModal: false,
+        showAddRelationModal: false,
+        showEditNodeModal: false,
+        newNode: { id: '', type: '', json: '{}', error: '', x: 0, y: 0 },
+        newRelation: { source: '', target: '', type: '', error: '' },
+        editingNode: null,
+        editingNodeJson: '',
+        editNodeError: '',
+        connecting: false,
+        connectSource: null,
+
         // Temporal state
         hasTemporal: false,
         braneData: [],
@@ -585,6 +951,7 @@ function graphVisualizer() {
 
         simulation: null,
         svg: null,
+        currentZoom: null,
 
         typeColors: {
             function: '#4ecca3',
@@ -1224,9 +1591,45 @@ function graphVisualizer() {
                 .text(d => d.label.length > 20 ? d.label.substring(0, 18) + '...' : d.label);
 
             node.on('click', function(event, d) {
+                event.stopPropagation();
                 node.classed('selected', false);
                 d3.select(this).classed('selected', true);
                 self.selectedNode = d;
+                self.closeContextMenu();
+            });
+
+            // Right-click context menu on nodes
+            node.on('contextmenu', function(event, d) {
+                if (!self.editMode) return;
+                event.preventDefault();
+                event.stopPropagation();
+                self.showContextMenu(event, 'node', d);
+            });
+
+            // Canvas double-click to add node
+            this.svg.on('dblclick', (event) => {
+                if (!this.editMode) return;
+                const transform = d3.zoomTransform(this.svg.node());
+                const [x, y] = transform.invert([event.offsetX, event.offsetY]);
+                this.addNodeAt(x, y);
+            });
+
+            // Canvas right-click for context menu
+            this.svg.on('contextmenu', (event) => {
+                if (!this.editMode) return;
+                event.preventDefault();
+                const transform = d3.zoomTransform(this.svg.node());
+                const [graphX, graphY] = transform.invert([event.offsetX, event.offsetY]);
+                this.showContextMenu(event, 'canvas', null, graphX, graphY);
+            });
+
+            // Click on canvas to deselect
+            this.svg.on('click', () => {
+                if (this.editMode) {
+                    this.selectedNode = null;
+                    node.classed('selected', false);
+                }
+                this.closeContextMenu();
             });
 
             this.simulation.on('tick', () => {
@@ -1264,6 +1667,266 @@ function graphVisualizer() {
 
         formatDate(timestamp) {
             return new Date(timestamp * 1000).toLocaleDateString();
+        },
+
+        // Edit mode functions
+        toggleEditMode() {
+            this.editMode = !this.editMode;
+            if (this.editMode) {
+                this.viewMode = 'current';
+            }
+            this.closeContextMenu();
+            this.selectedNode = null;
+        },
+
+        closeContextMenu() {
+            this.contextMenu.show = false;
+        },
+
+        showContextMenu(event, type, node = null, graphX = 0, graphY = 0) {
+            if (!this.editMode) return;
+            event.preventDefault();
+            this.contextMenu = {
+                show: true,
+                x: event.clientX,
+                y: event.clientY,
+                type: type,
+                node: node,
+                graphX: graphX,
+                graphY: graphY
+            };
+        },
+
+        addNodeAt(x, y) {
+            this.newNode = { id: '', type: '', json: '{}', error: '', x: x, y: y };
+            this.showAddNodeModal = true;
+        },
+
+        async saveNewNode() {
+            this.newNode.error = '';
+
+            if (!this.newNode.id) {
+                this.newNode.error = 'Document ID is required';
+                return;
+            }
+
+            let data;
+            try {
+                data = JSON.parse(this.newNode.json || '{}');
+            } catch (e) {
+                this.newNode.error = 'Invalid JSON: ' + e.message;
+                return;
+            }
+
+            // Add type if specified
+            if (this.newNode.type) {
+                data.type = this.newNode.type;
+            }
+
+            try {
+                const response = await fetch(`/collections/${this.collection}/documents/${encodeURIComponent(this.newNode.id)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+                if (result.ok) {
+                    this.showAddNodeModal = false;
+                    await this.loadGraph();
+                } else {
+                    this.newNode.error = result.message || 'Failed to create node';
+                }
+            } catch (e) {
+                this.newNode.error = 'Network error: ' + e.message;
+            }
+        },
+
+        startConnection(node) {
+            this.connectSource = node;
+            this.newRelation = { source: node.id, target: '', type: '', error: '' };
+            this.showAddRelationModal = true;
+        },
+
+        cancelConnection() {
+            this.connecting = false;
+            this.connectSource = null;
+            this.showAddRelationModal = false;
+        },
+
+        async saveRelationship() {
+            this.newRelation.error = '';
+
+            if (!this.newRelation.type) {
+                this.newRelation.error = 'Relationship type is required';
+                return;
+            }
+            if (!this.newRelation.target) {
+                this.newRelation.error = 'Target node is required';
+                return;
+            }
+
+            // Get source document
+            const sourceNode = this.nodes.find(n => n.id === this.newRelation.source);
+            if (!sourceNode) {
+                this.newRelation.error = 'Source node not found';
+                return;
+            }
+
+            const doc = { ...sourceNode.document };
+            const relType = this.newRelation.type;
+
+            // Add relationship to the array field
+            if (!doc[relType]) {
+                doc[relType] = [];
+            }
+            if (!doc[relType].includes(this.newRelation.target)) {
+                doc[relType].push(this.newRelation.target);
+            }
+
+            try {
+                const response = await fetch(`/collections/${this.collection}/documents/${encodeURIComponent(this.newRelation.source)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(doc)
+                });
+
+                const result = await response.json();
+                if (result.ok) {
+                    this.showAddRelationModal = false;
+                    this.connectSource = null;
+                    await this.loadGraph();
+                } else {
+                    this.newRelation.error = result.message || 'Failed to create relationship';
+                }
+            } catch (e) {
+                this.newRelation.error = 'Network error: ' + e.message;
+            }
+        },
+
+        async deleteRelationship(rel) {
+            if (!confirm(`Delete relationship "${rel.type}" to "${rel.target}"?`)) return;
+
+            const sourceId = rel.direction === 'out' ? this.selectedNode.id : rel.target;
+            const targetId = rel.direction === 'out' ? rel.target : this.selectedNode.id;
+            const sourceNode = this.nodes.find(n => n.id === sourceId);
+
+            if (!sourceNode) return;
+
+            const doc = { ...sourceNode.document };
+            if (doc[rel.type] && Array.isArray(doc[rel.type])) {
+                doc[rel.type] = doc[rel.type].filter(t => t !== targetId);
+            }
+
+            try {
+                const response = await fetch(`/collections/${this.collection}/documents/${encodeURIComponent(sourceId)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(doc)
+                });
+
+                const result = await response.json();
+                if (result.ok) {
+                    await this.loadGraph();
+                }
+            } catch (e) {
+                console.error('Failed to delete relationship:', e);
+            }
+        },
+
+        editNodeJson(node) {
+            this.editingNode = node;
+            this.editingNodeJson = JSON.stringify(node.document, null, 2);
+            this.editNodeError = '';
+            this.showEditNodeModal = true;
+        },
+
+        async saveEditedNode() {
+            this.editNodeError = '';
+
+            let data;
+            try {
+                data = JSON.parse(this.editingNodeJson);
+            } catch (e) {
+                this.editNodeError = 'Invalid JSON: ' + e.message;
+                return;
+            }
+
+            try {
+                const response = await fetch(`/collections/${this.collection}/documents/${encodeURIComponent(this.editingNode.id)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+                if (result.ok) {
+                    this.showEditNodeModal = false;
+                    await this.loadGraph();
+                } else {
+                    this.editNodeError = result.message || 'Failed to save changes';
+                }
+            } catch (e) {
+                this.editNodeError = 'Network error: ' + e.message;
+            }
+        },
+
+        async deleteNode(node) {
+            if (!confirm(`Delete node "${node.id}"? This cannot be undone.`)) return;
+
+            try {
+                const response = await fetch(`/collections/${this.collection}/documents/${encodeURIComponent(node.id)}`, {
+                    method: 'DELETE'
+                });
+
+                const result = await response.json();
+                if (result.ok) {
+                    this.selectedNode = null;
+                    await this.loadGraph();
+                } else {
+                    alert('Failed to delete: ' + (result.message || 'Unknown error'));
+                }
+            } catch (e) {
+                alert('Network error: ' + e.message);
+            }
+        },
+
+        getNodeRelationships(nodeId) {
+            if (!nodeId) return [];
+
+            const relationships = [];
+            const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
+                               'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
+
+            // Outgoing relationships
+            for (const edge of this.edges) {
+                if (edge.source === nodeId || edge.source?.id === nodeId) {
+                    const target = typeof edge.target === 'string' ? edge.target : edge.target?.id;
+                    relationships.push({
+                        type: edge.type,
+                        target: target,
+                        direction: 'out',
+                        sourceId: nodeId,
+                        targetId: target
+                    });
+                }
+            }
+
+            // Incoming relationships
+            for (const edge of this.edges) {
+                const source = typeof edge.source === 'string' ? edge.source : edge.source?.id;
+                if ((edge.target === nodeId || edge.target?.id === nodeId) && source !== nodeId) {
+                    relationships.push({
+                        type: edge.type,
+                        target: source,
+                        direction: 'in',
+                        sourceId: source,
+                        targetId: nodeId
+                    });
+                }
+            }
+
+            return relationships;
         }
     };
 }

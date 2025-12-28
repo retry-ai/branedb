@@ -1,0 +1,25 @@
+<div class="space-y-4">
+    <div class="flex items-center justify-between">
+        <span class="px-2.5 py-1 bg-brane-500/20 text-brane-400 text-xs rounded-full">
+            {{ doc_type }}
+        </span>
+    </div>
+
+    <div>
+        <div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Document ID</div>
+        <div class="font-mono text-sm text-gray-300 break-all">{{ id }}</div>
+    </div>
+
+    <div>
+        <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">Data</div>
+        <pre class="bg-gray-800 rounded-lg p-4 text-xs overflow-x-auto max-h-80 text-gray-300">{{ json }}</pre>
+    </div>
+
+    <div class="flex gap-2 pt-2">
+        <a href="/collections/{{ collection }}/documents/{{ id }}"
+           target="_blank"
+           class="flex-1 text-center px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm transition-colors">
+            View API
+        </a>
+    </div>
+</div>

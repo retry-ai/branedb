@@ -1,6 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
+    middleware,
     response::Json,
     routing::{get, post},
     Router,
@@ -11,10 +12,21 @@ use branedb_core::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tower_http::cors::CorsLayer;
 
-type AppState = Arc<Mutex<Brane>>;
+mod admin;
+mod auth;
+
+use auth::AuthState;
+
+/// Shared application state
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Arc<Mutex<Brane>>,
+    pub auth: AuthState,
+}
 
 #[tokio::main]
 async fn main() {
@@ -22,11 +34,35 @@ async fn main() {
     let db_path = args.get(1).map(|s| s.as_str()).unwrap_or(":memory:");
     let port: u16 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8108);
 
+    // Check for admin token in environment or args
+    let admin_token = std::env::var("BRANEDB_ADMIN_TOKEN").ok().or_else(|| {
+        args.iter()
+            .find(|a| a.starts_with("--admin-token="))
+            .map(|a| a.trim_start_matches("--admin-token=").to_string())
+    });
+
+    // Check if admin UI is enabled (default: true)
+    let admin_ui_enabled = std::env::var("BRANEDB_ADMIN_UI")
+        .map(|v| v != "false" && v != "0")
+        .unwrap_or(true);
+
+    // Check if binding to localhost only
+    let bind_addr = std::env::var("BRANEDB_BIND")
+        .unwrap_or_else(|_| "0.0.0.0".to_string());
+    let localhost_only = bind_addr == "127.0.0.1" || bind_addr == "localhost";
+
     println!("Opening database: {}", db_path);
     let db = Brane::open(db_path).expect("Failed to open database");
-    let state: AppState = Arc::new(Mutex::new(db));
 
-    let app = Router::new()
+    // Create app state
+    let auth_state = AuthState::new(admin_token.clone(), localhost_only);
+    let state = AppState {
+        db: Arc::new(Mutex::new(db)),
+        auth: auth_state.clone(),
+    };
+
+    // Build API routes
+    let api_routes = Router::new()
         // Health
         .route("/health", get(health))
         // Collections
@@ -131,15 +167,43 @@ async fn main() {
         .route(
             "/collections/:collection/graph/expand-with-history",
             post(expand_with_history),
-        )
+        );
+
+    // Build full app with optional admin UI
+    let mut app = api_routes;
+
+    if admin_ui_enabled {
+        app = app.nest("/admin", admin::router());
+        println!("Admin UI enabled at /admin");
+    }
+
+    // Apply middleware and state
+    let app = app
+        .layer(middleware::from_fn_with_state(
+            auth_state,
+            auth::auth_layer,
+        ))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
-    let addr = format!("0.0.0.0:{}", port);
+    let addr = format!("{}:{}", bind_addr, port);
     println!("BraneDB server listening on http://{}", addr);
 
+    if admin_token.is_some() {
+        println!("Authentication: Admin token required");
+    } else if localhost_only {
+        println!("Authentication: Localhost only (no token required)");
+    } else {
+        println!("Authentication: Open access (no token configured)");
+    }
+
     let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .unwrap();
 }
 
 // Error handling
@@ -168,36 +232,36 @@ async fn health() -> Json<Value> {
 }
 
 // Collections
-async fn list_collections(State(db): State<AppState>) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+async fn list_collections(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
     let collections = db.list_collections()?;
     Ok(Json(json!(collections)))
 }
 
 async fn create_collection(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Json(schema): Json<CollectionSchema>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let name = schema.name.clone();
     db.create_collection(schema)?;
     Ok(Json(json!({ "ok": true, "name": name })))
 }
 
 async fn get_collection(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let info = db.get_collection(&name)?;
     Ok(Json(json!(info)))
 }
 
 async fn delete_collection(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     db.delete_collection(&name)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -211,11 +275,11 @@ struct CreateDocumentBody {
 }
 
 async fn create_document(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Json(body): Json<CreateDocumentBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let doc = Document {
         id: body.id.clone(),
         data: body.data,
@@ -225,20 +289,20 @@ async fn create_document(
 }
 
 async fn get_document(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let doc = db.get_document(&collection, &id)?;
     Ok(Json(json!(doc)))
 }
 
 async fn update_document(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
     Json(data): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let doc = Document {
         id: id.clone(),
         data,
@@ -248,10 +312,10 @@ async fn update_document(
 }
 
 async fn delete_document(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     db.delete_document(&collection, &id)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -269,11 +333,11 @@ struct ImportBody {
 }
 
 async fn import_documents(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Json(body): Json<ImportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
 
     // Convert documents to the internal format
     let documents: Vec<Document> = body
@@ -328,11 +392,11 @@ struct SearchQuery {
 }
 
 async fn search_documents(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
 
     let page = query.page.unwrap_or(1);
     let limit = query.limit.unwrap_or(20);
@@ -369,11 +433,11 @@ struct ExpandBody {
 }
 
 async fn graph_expand(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Json(body): Json<ExpandBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let options = ExpandOptions {
         depth: body.depth.unwrap_or(1),
         edge_types: body.edge_types,
@@ -391,11 +455,11 @@ struct TraverseBody {
 }
 
 async fn graph_traverse(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Json(body): Json<TraverseBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let result = db.traverse(&collection, &body.seeds, &body.pattern, body.max_results)?;
     Ok(Json(json!(result)))
 }
@@ -407,11 +471,11 @@ struct PagerankBody {
 }
 
 async fn compute_pagerank(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Json(body): Json<PagerankBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     db.compute_pagerank(&collection, body.damping, body.iterations)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -422,11 +486,11 @@ struct PagerankQuery {
 }
 
 async fn get_top_pagerank(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Query(query): Query<PagerankQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let results = db.top_by_pagerank(&collection, query.limit.unwrap_or(10))?;
     Ok(Json(json!({
         "results": results.iter().map(|(id, rank)| json!({ "id": id, "rank": rank })).collect::<Vec<_>>()
@@ -441,11 +505,11 @@ struct FacetQuery {
 }
 
 async fn get_facets(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Query(query): Query<FacetQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let fields: Vec<String> = query
         .fields
         .split(',')
@@ -461,10 +525,10 @@ async fn get_facets(
 
 // Enable temporal features
 async fn enable_temporal(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     db.enable_temporal(&collection)?;
     Ok(Json(
         json!({ "ok": true, "message": "Temporal features enabled" }),
@@ -473,10 +537,10 @@ async fn enable_temporal(
 
 // Disable temporal features
 async fn disable_temporal(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     db.disable_temporal(&collection)?;
     Ok(Json(
         json!({ "ok": true, "message": "Temporal features disabled" }),
@@ -485,10 +549,10 @@ async fn disable_temporal(
 
 // Check temporal status
 async fn get_temporal_status(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let enabled = db.has_temporal(&collection)?;
     Ok(Json(json!({ "enabled": enabled })))
 }
@@ -502,11 +566,11 @@ struct CommitSnapshotBody {
 }
 
 async fn commit_snapshot(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Json(body): Json<CommitSnapshotBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let options = CommitSnapshotOptions {
         name: body.name,
         description: body.description,
@@ -525,11 +589,11 @@ struct ListSnapshotsQuery {
 }
 
 async fn list_snapshots(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Query(query): Query<ListSnapshotsQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let snapshots = db.list_snapshots(
         &collection,
         query.branch.as_deref(),
@@ -541,10 +605,10 @@ async fn list_snapshots(
 
 // Get snapshot by ID
 async fn get_snapshot(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let snapshot = db.get_snapshot(&collection, &snapshot_id)?;
     Ok(Json(json!(snapshot)))
 }
@@ -556,11 +620,11 @@ struct AtTimeQuery {
 }
 
 async fn get_snapshot_at_time(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Query(query): Query<AtTimeQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let snapshot = db.get_snapshot_at_time(&collection, query.timestamp)?;
     Ok(Json(json!(snapshot)))
 }
@@ -573,11 +637,11 @@ struct PaginationQuery {
 }
 
 async fn list_documents_at(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let docs = db.list_documents_at(
         &collection,
         &snapshot_id,
@@ -589,10 +653,10 @@ async fn list_documents_at(
 
 // Get document at snapshot
 async fn get_document_at(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id, doc_id)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let doc = db.get_document_at(&collection, &doc_id, &snapshot_id)?;
     match doc {
         Some(d) => Ok(Json(json!({ "id": doc_id, "data": d }))),
@@ -605,11 +669,11 @@ async fn get_document_at(
 
 // Search at snapshot
 async fn search_at(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
 
     let page = query.page.unwrap_or(1);
     let limit = query.limit.unwrap_or(20);
@@ -638,11 +702,11 @@ async fn search_at(
 
 // Expand at snapshot
 async fn expand_at(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
     Json(body): Json<ExpandBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let options = ExpandOptions {
         depth: body.depth.unwrap_or(1),
         edge_types: body.edge_types,
@@ -654,10 +718,10 @@ async fn expand_at(
 
 // Get delta between snapshots
 async fn get_delta(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let delta = db.get_delta(&collection, &from_snapshot, &to_snapshot)?;
     Ok(Json(json!(delta)))
 }
@@ -669,11 +733,11 @@ struct TimelineQuery {
 }
 
 async fn get_timeline(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, doc_id)): Path<(String, String)>,
     Query(query): Query<TimelineQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let timeline = db.get_timeline(&collection, &doc_id, query.include_data.unwrap_or(false))?;
     Ok(Json(json!(timeline)))
 }
@@ -685,11 +749,11 @@ struct GhostQuery {
 }
 
 async fn get_ghost_nodes(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Query(query): Query<GhostQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
 
     let ghosts = if let Some(seeds_str) = query.seeds {
         let seed_ids: Vec<String> = seeds_str.split(',').map(|s| s.trim().to_string()).collect();
@@ -714,11 +778,11 @@ struct ExpandWithHistoryBody {
 }
 
 async fn expand_with_history(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path(collection): Path<String>,
     Json(body): Json<ExpandWithHistoryBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let options = ExpandWithHistoryOptions {
         depth: body.depth.unwrap_or(1),
         edge_types: body.edge_types,
@@ -739,20 +803,20 @@ struct SetReportBody {
 }
 
 async fn set_snapshot_report(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
     Json(body): Json<SetReportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     db.set_snapshot_report(&collection, &snapshot_id, &body.report_type, &body.content)?;
     Ok(Json(json!({ "ok": true })))
 }
 
 async fn get_snapshot_report(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id, report_type)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let report = db.get_snapshot_report(&collection, &snapshot_id, &report_type)?;
     match report {
         Some(r) => Ok(Json(json!(r))),
@@ -764,21 +828,21 @@ async fn get_snapshot_report(
 }
 
 async fn list_snapshot_reports(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let reports = db.list_snapshot_reports(&collection, &snapshot_id)?;
     Ok(Json(json!(reports)))
 }
 
 // Delta reports
 async fn set_delta_report(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
     Json(body): Json<SetReportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     db.set_delta_report(
         &collection,
         &from_snapshot,
@@ -790,7 +854,7 @@ async fn set_delta_report(
 }
 
 async fn get_delta_report(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, from_snapshot, to_snapshot, report_type)): Path<(
         String,
         String,
@@ -798,7 +862,7 @@ async fn get_delta_report(
         String,
     )>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let report = db.get_delta_report(&collection, &from_snapshot, &to_snapshot, &report_type)?;
     match report {
         Some(r) => Ok(Json(json!(r))),
@@ -810,10 +874,10 @@ async fn get_delta_report(
 }
 
 async fn list_delta_reports(
-    State(db): State<AppState>,
+    State(state): State<AppState>,
     Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = db.lock().unwrap();
+    let db = state.db.lock().unwrap();
     let reports = db.list_delta_reports(&collection, &from_snapshot, &to_snapshot)?;
     Ok(Json(json!(reports)))
 }

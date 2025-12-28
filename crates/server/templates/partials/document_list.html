@@ -1,0 +1,24 @@
+{% for doc in documents %}
+<div
+    class="px-6 py-4 hover:bg-gray-800/50 cursor-pointer transition-colors"
+    hx-get="/admin/partials/documents/{{ collection }}/{{ doc.id }}"
+    hx-target="#detail-panel"
+    hx-swap="innerHTML"
+>
+    <div class="flex items-center justify-between">
+        <div>
+            <div class="font-medium">{{ doc.label }}</div>
+            <div class="text-sm text-gray-500 font-mono">{{ doc.id }}</div>
+        </div>
+        <span class="px-2.5 py-1 bg-gray-800 text-gray-400 text-xs rounded-full">
+            {{ doc.doc_type }}
+        </span>
+    </div>
+</div>
+{% endfor %}
+
+{% if documents.is_empty() %}
+<div class="p-12 text-center text-gray-500">
+    No documents found
+</div>
+{% endif %}

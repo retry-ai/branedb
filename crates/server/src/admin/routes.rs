@@ -38,6 +38,8 @@ pub fn router() -> Router<AppState> {
         // Document management API
         .route("/api/collections/:name/documents", post(create_document))
         .route("/api/collections/:name/documents/:id", delete(delete_document))
+        // Edge management API
+        .route("/api/collections/:name/edges", post(create_edge))
         // Token management API
         .route("/api/tokens", get(list_tokens).post(create_token))
         .route("/api/tokens/:id", delete(revoke_token))
@@ -572,6 +574,76 @@ async fn delete_document(
     let db = state.db.lock().unwrap();
     match db.delete_document(&collection, &id) {
         Ok(_) => Json(json!({ "ok": true })),
+        Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
+    }
+}
+
+// === Edge Management API ===
+
+#[derive(Deserialize)]
+struct CreateEdgeRequest {
+    source_id: String,
+    target_id: String,
+    relationship: String,
+}
+
+async fn create_edge(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(req): Json<CreateEdgeRequest>,
+) -> impl IntoResponse {
+    use branedb_core::Document;
+
+    let db = state.db.lock().unwrap();
+
+    // Get the source document
+    let source_doc = match db.get_document(&collection, &req.source_id) {
+        Ok(doc) => doc,
+        Err(e) => return Json(json!({ "ok": false, "message": format!("Source document not found: {}", e) })),
+    };
+
+    // Verify target document exists
+    if db.get_document(&collection, &req.target_id).is_err() {
+        return Json(json!({ "ok": false, "message": "Target document not found" }));
+    }
+
+    // Update the source document to add the edge
+    let mut data = source_doc.data.clone();
+    if let Some(obj) = data.as_object_mut() {
+        let field = &req.relationship;
+        let existing = obj.get(field).cloned();
+
+        match existing {
+            Some(serde_json::Value::Array(mut arr)) => {
+                // Add to existing array if not already present
+                let target_val = serde_json::Value::String(req.target_id.clone());
+                if !arr.contains(&target_val) {
+                    arr.push(target_val);
+                    obj.insert(field.clone(), serde_json::Value::Array(arr));
+                }
+            }
+            Some(_) => {
+                return Json(json!({ "ok": false, "message": format!("Field '{}' exists but is not an array", field) }));
+            }
+            None => {
+                // Create new array with the target
+                obj.insert(field.clone(), serde_json::json!([req.target_id.clone()]));
+            }
+        }
+    }
+
+    let updated_doc = Document {
+        id: req.source_id.clone(),
+        data,
+    };
+
+    match db.upsert_document(&collection, updated_doc) {
+        Ok(_) => Json(json!({
+            "ok": true,
+            "source": req.source_id,
+            "target": req.target_id,
+            "relationship": req.relationship
+        })),
         Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
     }
 }

@@ -52,6 +52,31 @@
         pointer-events: none;
     }
 
+    /* Edge creation mode */
+    .edge-mode .node circle {
+        cursor: crosshair;
+    }
+
+    .node.edge-source circle {
+        stroke: #22c55e;
+        stroke-width: 4px;
+        filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.5));
+    }
+
+    .node.edge-target-hover circle {
+        stroke: #3b82f6;
+        stroke-width: 4px;
+        filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.5));
+    }
+
+    .drag-line {
+        stroke: #22c55e;
+        stroke-width: 2px;
+        stroke-dasharray: 5,5;
+        fill: none;
+        pointer-events: none;
+    }
+
     /* Temporal carousel */
     .snapshot-card {
         transition: all 0.3s ease;
@@ -116,6 +141,17 @@
                     <option value="3">3</option>
                 </select>
             </div>
+
+            <!-- Edge creation mode toggle -->
+            <button @click="toggleEdgeMode()"
+                    :class="edgeMode ? 'bg-green-600 hover:bg-green-700 text-white' : 'bg-gray-800 hover:bg-gray-700 text-gray-300'"
+                    class="px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                </svg>
+                <span x-text="edgeMode ? 'Exit Edge Mode' : 'Create Edge'"></span>
+            </button>
         </div>
 
         <div class="flex items-center gap-3">
@@ -159,6 +195,23 @@
                 <h4 class="text-xs text-gray-500 uppercase tracking-wider mb-3">Node Types</h4>
                 <div id="legend" class="space-y-2 text-sm"></div>
             </div>
+
+            <!-- Edge mode instructions -->
+            <div x-show="edgeMode"
+                 x-transition
+                 class="absolute top-4 right-4 bg-green-900/90 backdrop-blur-sm border border-green-700 rounded-xl p-4 w-72">
+                <div class="flex items-center gap-2 mb-2">
+                    <svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                    </svg>
+                    <h4 class="font-semibold text-green-400">Edge Creation Mode</h4>
+                </div>
+                <p class="text-sm text-green-200/80">Click a source node, then click a target node to create an edge between them.</p>
+                <div class="mt-3 text-xs text-green-300/60" x-show="edgeSource">
+                    Source: <span class="font-mono" x-text="edgeSource?.label"></span>
+                </div>
+            </div>
         </div>
 
         <!-- Temporal sidebar (if enabled) -->
@@ -186,6 +239,101 @@
             </div>
         </div>
     </div>
+
+    <!-- Edge Relationship Modal -->
+    <div x-show="showEdgeModal"
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70"
+         @click.self="cancelEdge()"
+         style="display: none;">
+
+        <div class="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md" @click.stop>
+            <div class="px-6 py-4 border-b border-gray-800 flex items-center justify-between">
+                <h2 class="text-lg font-semibold">Create Edge</h2>
+                <button @click="cancelEdge()" class="text-gray-500 hover:text-gray-300">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-6">
+                <!-- Visual representation -->
+                <div class="flex items-center justify-center gap-4 mb-6 p-4 bg-gray-800/50 rounded-lg">
+                    <div class="text-center">
+                        <div class="w-10 h-10 bg-green-600 rounded-full flex items-center justify-center mb-2 mx-auto">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="3" fill="currentColor"/>
+                            </svg>
+                        </div>
+                        <div class="text-xs text-gray-400 truncate max-w-24" x-text="edgeSource?.label"></div>
+                    </div>
+                    <svg class="w-8 h-8 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/>
+                    </svg>
+                    <div class="text-center">
+                        <div class="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center mb-2 mx-auto">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="3" fill="currentColor"/>
+                            </svg>
+                        </div>
+                        <div class="text-xs text-gray-400 truncate max-w-24" x-text="edgeTarget?.label"></div>
+                    </div>
+                </div>
+
+                <!-- Relationship type -->
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Relationship Type</label>
+                    <select x-model="edgeRelationship"
+                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-brane-500">
+                        <option value="calls">calls</option>
+                        <option value="uses">uses</option>
+                        <option value="imports">imports</option>
+                        <option value="extends">extends</option>
+                        <option value="implements">implements</option>
+                        <option value="child_of">child_of</option>
+                        <option value="belongs_to">belongs_to</option>
+                        <option value="authored_by">authored_by</option>
+                        <option value="depends_on">depends_on</option>
+                        <option value="related_to">related_to</option>
+                    </select>
+                </div>
+
+                <!-- Custom relationship -->
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Or enter custom</label>
+                    <input type="text" x-model="customRelationship"
+                           placeholder="custom_relationship"
+                           @input="if (customRelationship) edgeRelationship = customRelationship"
+                           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-brane-500">
+                </div>
+
+                <!-- Error message -->
+                <div x-show="edgeError" x-text="edgeError"
+                     class="mb-4 p-3 bg-red-900/50 border border-red-800 rounded-lg text-red-400 text-sm"></div>
+            </div>
+
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3">
+                <button @click="cancelEdge()" type="button"
+                        class="px-4 py-2 text-gray-400 hover:text-gray-200 font-medium">
+                    Cancel
+                </button>
+                <button @click="confirmEdge()" :disabled="creatingEdge"
+                        class="px-6 py-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors flex items-center gap-2">
+                    <svg x-show="creatingEdge" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                    </svg>
+                    <span x-text="creatingEdge ? 'Creating...' : 'Create Edge'"></span>
+                </button>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}
 
@@ -209,10 +357,109 @@ function graphVisualizer() {
         simulation: null,
         svg: null,
 
+        // Edge creation state
+        edgeMode: false,
+        edgeSource: null,
+        edgeTarget: null,
+        showEdgeModal: false,
+        edgeRelationship: 'related_to',
+        customRelationship: '',
+        creatingEdge: false,
+        edgeError: '',
+
         init() {
             this.svg = d3.select('#graph-canvas');
             if (this.collection) {
                 this.loadGraph();
+            }
+        },
+
+        toggleEdgeMode() {
+            this.edgeMode = !this.edgeMode;
+            this.edgeSource = null;
+            this.edgeTarget = null;
+
+            // Update visual state
+            d3.selectAll('.node').classed('edge-source', false);
+            const svgEl = document.getElementById('graph-canvas');
+            if (this.edgeMode) {
+                svgEl.classList.add('edge-mode');
+            } else {
+                svgEl.classList.remove('edge-mode');
+            }
+        },
+
+        handleEdgeNodeClick(node) {
+            if (!this.edgeMode) return false;
+
+            if (!this.edgeSource) {
+                // First click - select source
+                this.edgeSource = node;
+                d3.selectAll('.node').classed('edge-source', d => d.id === node.id);
+            } else if (this.edgeSource.id !== node.id) {
+                // Second click - select target and show modal
+                this.edgeTarget = node;
+                this.showEdgeModal = true;
+                this.edgeRelationship = 'related_to';
+                this.customRelationship = '';
+                this.edgeError = '';
+            }
+
+            return true; // Consumed the click
+        },
+
+        cancelEdge() {
+            this.showEdgeModal = false;
+            this.edgeSource = null;
+            this.edgeTarget = null;
+            this.edgeError = '';
+            d3.selectAll('.node').classed('edge-source', false);
+        },
+
+        async confirmEdge() {
+            if (!this.edgeSource || !this.edgeTarget) return;
+
+            this.creatingEdge = true;
+            this.edgeError = '';
+
+            const relationship = this.customRelationship || this.edgeRelationship;
+
+            try {
+                const response = await fetch(`/admin/api/collections/${this.collection}/edges`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        source_id: this.edgeSource.id,
+                        target_id: this.edgeTarget.id,
+                        relationship: relationship
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.ok) {
+                    // Add edge to local state
+                    this.edges.push({
+                        source: this.edgeSource.id,
+                        target: this.edgeTarget.id,
+                        type: relationship
+                    });
+
+                    // Re-render graph
+                    this.renderGraph();
+
+                    // Close modal and reset
+                    this.showEdgeModal = false;
+                    this.edgeSource = null;
+                    this.edgeTarget = null;
+                    d3.selectAll('.node').classed('edge-source', false);
+                } else {
+                    this.edgeError = data.message || 'Failed to create edge';
+                }
+            } catch (e) {
+                this.edgeError = 'Network error: ' + e.message;
+            } finally {
+                this.creatingEdge = false;
             }
         },
 
@@ -246,7 +493,7 @@ function graphVisualizer() {
 
                 // Build edges from relationship fields
                 const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on'];
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
                 this.edges = [];
                 const nodeIds = new Set(this.nodes.map(n => n.id));
 
@@ -369,9 +616,27 @@ function graphVisualizer() {
             // Click handler
             const self = this;
             node.on('click', function(event, d) {
+                // Handle edge mode clicks
+                if (self.handleEdgeNodeClick(d)) {
+                    event.stopPropagation();
+                    return;
+                }
+
+                // Normal selection
                 node.classed('selected', false);
                 d3.select(this).classed('selected', true);
                 self.selectedNode = d;
+            });
+
+            // Hover effect for edge mode
+            node.on('mouseenter', function(event, d) {
+                if (self.edgeMode && self.edgeSource && self.edgeSource.id !== d.id) {
+                    d3.select(this).classed('edge-target-hover', true);
+                }
+            });
+
+            node.on('mouseleave', function(event, d) {
+                d3.select(this).classed('edge-target-hover', false);
             });
 
             // Simulation tick
@@ -415,7 +680,7 @@ function graphVisualizer() {
 
                 // Rebuild edges
                 const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on'];
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
                 this.edges = [];
                 const nodeIds = new Set(this.nodes.map(n => n.id));
 

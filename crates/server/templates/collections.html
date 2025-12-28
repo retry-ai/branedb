@@ -216,7 +216,8 @@ function collectionManager() {
         },
 
         get sortableFields() {
-            return this.newCollection.fields.filter(f => f.sort);
+            // Return all fields that have a name - any field can be a default sorting field
+            return this.newCollection.fields.filter(f => f.name && f.name.trim() !== '');
         },
 
         addField() {

@@ -250,6 +250,8 @@ interface Ghost {
 }
 ```
 
+> **Implementation Note**: In the API, Branes are implemented as `snapshot` and Strings as `delta` to avoid reserved word conflicts in programming languages. The conceptual terms remain useful for documentation and mental models; the practical terms appear in code.
+
 ### 3.3 The Surface/Bulk Architecture
 
 BraneDB implements a dual-interface architecture:
@@ -949,37 +951,68 @@ Current structure:
 
 ## 8. Related Work
 
-### 8.1 Graph Databases
+The temporal graph and RAG space is emerging but fragmented. No existing solution combines full temporal versioning with LLM-powered semantic analysis. This section provides a comprehensive analysis of the competitive landscape.
 
-**Neo4j** [3] is the market-leading graph database, with mature tooling and enterprise adoption. However, it offers no native temporal versioning—users must manually model time through properties or version nodes. BraneDB differs by making time a first-class dimension with automatic snapshot management.
+### 8.1 Comprehensive Comparison
+
+| Solution | Temporal Features | LLM/RAG | Target Use Cases | Business Model |
+|----------|-------------------|---------|------------------|----------------|
+| **Microsoft GraphRAG** | None (static) | Strong | Document Q&A | Open-source research |
+| **Fluree** | Time-travel, immutable ledger | Partial | Enterprise KG, compliance | Open-core + enterprise |
+| **TerminusDB** | Git-like versioning | None | Data collaboration | Open-source + cloud |
+| **XTDB** | Bitemporal | None | Audit logs, compliance | Open-source |
+| **Zep/Graphiti** | Temporal KG | Strong | LLM agent memory | Commercial SaaS |
+| **Memgraph** | None | Adding | Real-time analytics | Commercial + community |
+| **Neo4j** | Manual modeling | External | General-purpose graph | Open-core + cloud |
+| **WhyHow** | LLM-filtered | Strong | Low-code KG for RAG | Startup (beta) |
+| **BraneDB** | **Branes + Strings** | **Strong** | **Temporal RAG** | **OSS + Commercial** |
+
+### 8.2 Graph Databases
+
+**Neo4j** [3] is the market-leading graph database with extensive enterprise adoption. However, it offers no native temporal versioning. The official documentation provides guidelines for modeling temporal data through design patterns—adding timestamped nodes, maintaining version chains, or implementing validFrom/validTo properties [11]—but this requires significant manual effort. Users have expressed the need for tracking graph changes over time [12], but Neo4j's solution remains manual modeling or third-party tools. BraneDB differs by making time a first-class dimension with automatic snapshot management.
 
 **Dgraph** [4] provides a distributed graph database with native GraphQL support. Like Neo4j, it lacks temporal features. BraneDB's embedded architecture also contrasts with Dgraph's distributed-first design.
 
-**Amazon Neptune** offers managed graph infrastructure but similarly lacks temporal primitives.
+**Memgraph** focuses on real-time graph analytics with streaming data. Memgraph 3.0 added community detection (Leiden algorithm) and vector embedding indexes specifically to support GraphRAG patterns [13]. While it can ingest timestamped streaming data, any temporal aspect must be modeled by the user. The push into RAG is recent, with community demonstrations of "Hierarchical GraphRAG" integration [14].
 
-### 8.2 Knowledge Graphs for AI
+### 8.3 Knowledge Graphs for AI
 
-**Microsoft GraphRAG** [1] demonstrates the power of combining knowledge graphs with LLMs for improved question-answering. GraphRAG builds community hierarchies and generates semantic reports, achieving significant improvements over naive RAG. However, it treats knowledge as static—there's no mechanism to track evolution.
-
-BraneDB can be seen as providing the temporal infrastructure that GraphRAG lacks: the ability to create branes, compute strings, and query historical states.
+**Microsoft GraphRAG** [1] demonstrates the power of combining knowledge graphs with LLMs. The technique uses an LLM to extract entities and relationships from text, builds community hierarchies, and generates semantic reports. It achieves significant improvements in question-answering quality over naive RAG approaches [15]. However, GraphRAG fundamentally treats knowledge as frozen—it builds a static snapshot with no mechanism to track how the graph evolves over time. This is the core limitation BraneDB addresses.
 
 **LightRAG** [5] offers a lighter-weight alternative to GraphRAG with focus on efficiency. Like GraphRAG, it operates on static snapshots.
 
-### 8.3 Temporal & Immutable Databases
+**WhyHow** [16] is an emerging platform for rapid knowledge graph construction. Rather than maintaining full version history, WhyHow includes timestamps in the graph and relies on the LLM at query time to filter and reason about temporal aspects. For example, their medical transcript case study stored date information with events, and queries like "What was the patient's condition before 2018?" were handled by retrieving relevant nodes and using an LLM to assemble the timeline [17]. This approach avoids complex temporal schema but requires LLM reasoning for every temporal query.
 
-**Fluree** [6] provides time-travel queries and an immutable ledger, targeting enterprise knowledge graphs with audit requirements. Fluree excels at "what was the state at time T?" queries but lacks semantic diff understanding—it can tell you *that* something changed, not *what it means*.
+### 8.4 Temporal & Immutable Databases
+
+**Fluree** [6] provides time-travel queries and a blockchain-like immutable ledger. Marketed as "Secure Knowledge Graph for Trusted AI," Fluree treats time as a first-class citizen—every change is immutable and queryable in a historical timeline [18]. It supports "block queries" (state at a given time) and "history queries" (full change log of an entity) [19]. Fluree was named a Gartner Cool Vendor 2024 in Data Management for GenAI [20] and has been deployed in government projects including U.S. Department of Defense data-sharing platforms [21]. However, Fluree excels at structural queries ("what was the state at time T?") but leaves interpretation of changes to the user—it cannot summarize *what* a change means, only that it occurred.
 
 **Datomic** [7] pioneered immutable database design with its "database as a value" philosophy. Datomic provides excellent temporal queries but is focused on transactional data, not knowledge graphs.
 
-**XTDB** (formerly Crux) [8] offers bitemporal queries for compliance use cases. Like Fluree, it provides structural time-travel but not semantic analysis.
+**XTDB** (formerly Crux) [8] offers fully bitemporal queries—each fact has both transaction time (when the DB learned it) and valid time (when it's true in the domain). This enables "AS OF" queries and temporal joins across time ranges, all without separate snapshots [22]. XTDB is popular in industries requiring perfect auditability (finance, compliance) but lacks AI/LLM integration.
 
-**TerminusDB** [9] provides git-like version control for data with branching and merging. It focuses on data collaboration but lacks AI/LLM integration.
+**TerminusDB** [9] provides git-like version control for data with branching and merging. It stores a full commit history of the graph, supporting diffing of JSON/graph data with immutable history [23]. While excellent for data collaboration, it lacks any native AI/RAG capabilities.
 
-### 8.4 LLM Memory Systems
+### 8.5 LLM Memory Systems
 
-**Zep/Graphiti** [10] builds temporal knowledge graphs specifically for LLM agent memory. It's the closest system to BraneDB in combining temporal + LLM capabilities. However, Graphiti focuses on conversation memory (facts extracted from chat), while BraneDB targets knowledge base evolution (structured domain knowledge).
+**Zep/Graphiti** [10] is the closest system to BraneDB in combining temporal and LLM capabilities. Zep acts as a "memory layer" for LLM agents, building a temporally-aware knowledge graph that continuously ingests dialogue and data while preserving historical context [24]. The system enables time-travel in memory (an agent can recall what was true last week vs. now) and has demonstrated state-of-the-art results on LLM memory benchmarks [25]. However, Graphiti focuses specifically on **conversation memory** (facts extracted from chat history), while BraneDB targets **knowledge base evolution** (structured domain knowledge like codebases, legal documents, or scientific literature). This represents a fundamental difference in scope.
 
-### 8.5 Positioning
+### 8.6 The Semantic Diff Innovation
+
+BraneDB's "String" concept represents a novel contribution not present in any competing system. While Fluree and TerminusDB can tell you *that* something changed, and Zep tracks conversation evolution, none provide **semantic understanding of changes**.
+
+Consider the difference:
+
+| System | Change Representation |
+|--------|----------------------|
+| Fluree | "Triple (entity, attribute, value) was added at block 42" |
+| TerminusDB | "JSON diff between commit A and commit B" |
+| Neo4j (manual) | "Compare two snapshot subgraphs manually" |
+| **BraneDB** | "AuthService refactored to use OIDC per security audit; OAuth2Provider deprecated and replaced with OIDCProvider" |
+
+Instead of just listing changed triples, a String can summarize *why* a community split or an entity was deprecated. This "evolution narrative" capability enables LLMs to reason about architectural decisions, understand deprecation rationale, and avoid repeating past mistakes.
+
+### 8.7 Market Positioning
 
 ```
                      Temporal Versioning
@@ -1000,49 +1033,143 @@ BraneDB can be seen as providing the temporal infrastructure that GraphRAG lacks
                             │
                             ▼
                      Static/No Versioning
-                     (Neo4j, GraphRAG)
+                     (Neo4j, Memgraph, GraphRAG)
 ```
 
-BraneDB occupies a unique position: full temporal versioning with semantic understanding of changes and LLM integration for knowledge base (not just chat) evolution.
+BraneDB occupies a unique position: full temporal versioning with semantic understanding of changes and LLM integration for knowledge base (not just chat) evolution. No existing system combines these capabilities.
 
 ---
 
 ## 9. Applications & Future Directions
 
-### 9.1 Target Domains
+Beyond software codebases and competitive intelligence, temporal knowledge graphs unlock value in any domain where knowledge evolves. The common thread: understanding *trajectory* is as valuable as understanding *state*.
 
-**Software Development**
+### 9.1 Vertical Opportunities
+
+| Vertical | Evolving Knowledge | Temporal RAG Value |
+|----------|-------------------|-------------------|
+| **Software Development** | Architecture, dependencies, decisions | Evolution tracking, decision archaeology, onboarding |
+| **Legal** | Statutes, contracts, case law | Amendment tracking, version comparison, audit trails |
+| **Medical/Clinical** | Patient records, treatment guidelines | Patient timelines, guideline evolution, outcome prediction |
+| **Financial** | Regulatory filings, compliance rules | Regulatory change tracking, report diffs, audit |
+| **Scientific** | Research consensus, publications | Trend analysis, consensus shifts, literature evolution |
+
+### 9.2 Software Development (Primary Focus)
 
 Understanding codebases through temporal knowledge graphs enables:
-- Architecture evolution tracking
-- Decision archaeology ("why is it structured this way?")
-- Impact analysis ("what depends on this, historically?")
-- Onboarding ("how did this module evolve?")
 
-**Competitive Intelligence**
+- **Architecture evolution tracking**: How did the auth module evolve from basic login to OAuth to OIDC?
+- **Decision archaeology**: Why is the code structured this way? What was tried before?
+- **Impact analysis**: What depends on this component, and how has that changed?
+- **Onboarding acceleration**: New developers understand not just *what* exists, but *how* it got there
 
-Tracking market changes over time:
-- SEO ranking evolution
-- Competitor feature additions
-- Market positioning shifts
-- Content strategy changes
+### 9.3 Legal & Regulatory
 
-**Legal & Regulatory**
+**Market Validation**: Thomson Reuters built Westlaw's "Statutes Compare"—a custom tool for diffing law versions [26]. This validates significant demand for temporal legal analysis.
 
-Tracking document evolution:
-- Statute amendments over time
-- Contract revision tracking
-- Regulatory compliance history
-- Audit trail maintenance
+**Pain Points**:
+- Lawyers spend hours manually comparing law versions across amendments
+- Contract revisions require careful tracking through negotiation cycles
+- Regulatory compliance requires querying historical state ("what was the rule on date X?")
 
-**Scientific Knowledge**
+**BraneDB Solution**:
+```
+Query: "Show changes to Section 10(b) between 2018 and 2021"
 
-Tracking research evolution:
-- How has understanding of topic X evolved?
-- When did consensus shift?
-- What were the key papers in each phase?
+Response:
+- Brane 2018-01: Original text [link to source]
+- String 2019-06: Amendment added clause (c) [link to legislation]
+- String 2021-03: Penalty amounts updated [link to legislation]
+- Summary: "Two amendments strengthened enforcement provisions..."
+```
 
-### 9.2 Roadmap
+A temporal knowledge graph represents each version of a statute as a Brane and each amendment as a String, enabling queries that took hours to execute in seconds—with semantic summaries explaining *what* changed.
+
+### 9.4 Medical & Clinical
+
+**Research Validation**: Studies demonstrate that temporal knowledge graphs improve disorder prediction by modeling patient history as snapshot series [27]. WhyHow demonstrated medical transcript → temporal graph conversion for complex patient queries [17].
+
+**Pain Points**:
+- Patient history scattered across systems with no unified timeline
+- Treatment guidelines change; difficult to track what was recommended when
+- Clinical decision support needs temporal context for outcome analysis
+
+**BraneDB Solution**:
+```
+Query: "What interventions preceded improvement in patient's blood pressure?"
+
+Response:
+- Timeline of patient states (Branes) with vital measurements
+- Medication changes (Strings with dates and dosages)
+- Correlation analysis with outcomes
+- Links to relevant guidelines at each point in time
+```
+
+**Consideration**: HIPAA compliance and data sensitivity require enterprise/on-premises deployment with the metadata-only architecture providing additional security benefits.
+
+### 9.5 Financial & Regulatory
+
+**Use Cases**:
+- Tracking regulatory changes across jurisdictions
+- Comparing annual report disclosures year-over-year
+- Maintaining audit trails for compliance
+- Analyzing how risk factor disclosures evolved
+
+**BraneDB Solution**:
+```
+Query: "What changed in Company X's risk disclosures between 2021 and 2023?"
+
+Response:
+- Semantic diff of risk factor sections
+- New risks added, removed risks, modified language
+- Summary explaining the evolution
+- Links to original SEC filings
+```
+
+Knowledge graphs are already recognized as valuable for tracking regulatory changes [28]. Adding temporal RAG means a system could explain those changes in plain language with citations.
+
+### 9.6 Scientific Literature
+
+**Use Cases**:
+- Tracking how scientific consensus evolves over time
+- Understanding when and why theories gain or lose support
+- Monitoring rapidly evolving fields (e.g., COVID-19 understanding during the pandemic)
+- Identifying key papers that shifted consensus
+
+**BraneDB Solution**:
+```
+Query: "How has the consensus on [treatment X] evolved in the last 5 years?"
+
+Response:
+- Timeline of key findings (Branes representing literature snapshots)
+- Strings showing when new evidence emerged
+- Semantic summary of consensus shifts
+- Links to primary publications
+```
+
+Some initiatives already model evolving scientific knowledge [29]. Adding RAG enables conversational exploration of those changes.
+
+### 9.7 Vertical Expansion Strategy
+
+```
+Phase 1: Software Development (current focus)
+         ↓
+Phase 2: Competitive Intelligence / SEO
+         ↓
+Phase 3: Legal (proven demand, high value per user)
+         ↓
+Phase 4: Financial / Regulatory
+         ↓
+Phase 5: Medical (high value but complex compliance)
+```
+
+Each vertical can be served by the same core BraneDB infrastructure with domain-specific:
+- **Parsers/connectors**: Law databases, medical records, financial filings
+- **Community detection rules**: Domain-appropriate entity clustering
+- **Report templates**: Industry-standard output formats
+- **Compliance features**: HIPAA, SOC2, regulatory requirements
+
+### 9.8 Roadmap
 
 **Branching** (Future)
 
@@ -1065,7 +1192,7 @@ For live applications:
 - Real-time visualization updates
 - Streaming RAG context
 
-### 9.3 Open Questions
+### 9.9 Open Questions
 
 Several research questions remain:
 
@@ -1118,6 +1245,48 @@ BraneDB is available as open source at [TODO: GitHub URL]. BraneRAG is available
 [9] TerminusDB. "TerminusDB: Revision control for data." https://terminusdb.com
 
 [10] Zep. "Graphiti: Build Real-Time Knowledge Graphs for AI Agents." https://github.com/getzep/graphiti
+
+[11] Neo4j Documentation. "Versioning - Getting Started." https://neo4j.com/docs/getting-started/data-modeling/versioning/
+
+[12] Neo4j Community. Discussions on graph versioning and temporal modeling requirements.
+
+[13] Memgraph Blog. "How Would Microsoft GraphRAG Work Alongside a Graph Database?" https://memgraph.com/blog/how-microsoft-graphrag-works-with-graph-databases
+
+[14] Memgraph. "Hierarchical GraphRAG" demonstrations and community integrations, 2025.
+
+[15] Microsoft Research. "Project GraphRAG Overview." https://www.microsoft.com/en-us/research/project/graphrag/
+
+[16] WhyHow. "KG Studio Platform for RAG-Native Graphs." https://github.com/whyhow-ai/knowledge-graph-studio
+
+[17] WhyHow Case Study. "Turning Doctor Transcripts into Temporal Medical Record Knowledge Graphs." Medium, 2024. https://medium.com/enterprise-rag/case-study-turning-doctor-transcripts-into-temporal-medical-record-knowledge-graphs
+
+[18] Fluree. "Secure Knowledge Graph for Trusted AI." https://flur.ee/fluree-home-new/
+
+[19] Fluree Blog. "Time Traveling with Fluree." https://flur.ee/fluree-blog/time-traveling-with-fluree/
+
+[20] Gartner. "Cool Vendors in Data Management for GenAI, 2024."
+
+[21] Fluree. Case studies including U.S. Department of Defense data-sharing platform and supply chain traceability.
+
+[22] XTDB GitHub. "An immutable SQL database for time-travel reporting and data compliance." https://github.com/xtdb/xtdb
+
+[23] TerminusDB. "Git-for-Data: Immutable history with branching and merging." https://terminusdb.org/
+
+[24] Zep Blog. "Zep: A Temporal Knowledge Graph Architecture for Agent Memory." https://blog.getzep.com/zep-a-temporal-knowledge-graph-architecture-for-agent-memory/
+
+[25] Zep. Benchmark results demonstrating state-of-the-art performance on LLM memory tasks.
+
+[26] Thomson Reuters. "Westlaw Edge: Statutes Compare - Seeing how statutes change over time." https://legal.thomsonreuters.com/blog/westlaw-edge-tip-accessing-historical-versions-of-statutes/
+
+[27] Postiglione, A., et al. "Predicting Future Disorders via Temporal Knowledge Graphs and Medical Ontologies." PubMed, 2024. https://pubmed.ncbi.nlm.nih.gov/38635388/
+
+[28] Quinnox. "Knowledge Graph For Financial Modeling and Regulatory Compliance." https://www.meegle.com/en_us/topics/knowledge-graphs/knowledge-graph-for-financial-modeling
+
+[29] Frontiers in Research Metrics and Analytics. "Analysis of the evolution of COVID-19 disease understanding through knowledge graphs." 2023. https://www.frontiersin.org/journals/research-metrics-and-analytics/articles/10.3389/frma.2023.1204801/full
+
+[30] Alcaraz, A. "How Temporal Knowledge Graphs Can Augment RAG System Reasoning." Medium/CodeX. https://medium.com/codex/how-temporal-knowledge-graphs-can-augment-rag-system-reasoning
+
+[31] Xcential. "Version Control for Law: Tracking Changes in the U.S. Congress." https://www.xcential.com/resources/version-control-for-law-tracking-changes-in-the-u-s-congress
 
 ---
 

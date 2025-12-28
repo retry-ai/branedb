@@ -75,7 +75,7 @@ async fn main() {
             get(get_collection).delete(delete_collection),
         )
         // Documents
-        .route("/collections/:collection/documents", post(create_document))
+        .route("/collections/:collection/documents", get(list_documents).post(create_document))
         .route(
             "/collections/:collection/documents/search",
             get(search_documents),
@@ -272,6 +272,21 @@ struct CreateDocumentBody {
     id: String,
     #[serde(flatten)]
     data: Value,
+}
+
+async fn list_documents(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Query(query): Query<PaginationQuery>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    let limit = query.limit.unwrap_or(1000) as usize;
+    let offset = query.offset.unwrap_or(0) as usize;
+    let docs = db.list_documents(&collection, limit, offset)?;
+    Ok(Json(json!({
+        "documents": docs,
+        "count": docs.len()
+    })))
 }
 
 async fn create_document(

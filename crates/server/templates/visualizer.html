@@ -570,16 +570,24 @@ function graphVisualizer() {
                 }
 
                 // Get all documents
-                const docsRes = await fetch(`/collections/${this.collection}/documents/search?q=*&per_page=10000`);
+                const docsRes = await fetch(`/collections/${this.collection}/documents?limit=10000`);
                 const docsData = await docsRes.json();
 
+                if (!docsData.documents) {
+                    console.error('Failed to load documents:', docsData);
+                    this.nodes = [];
+                    this.edges = [];
+                    this.renderGraph();
+                    return;
+                }
+
                 // Build nodes
-                this.nodes = docsData.hits.map(hit => ({
-                    id: hit.id,
-                    label: hit.document.name || hit.document.label || hit.document.code || hit.id.split(':')[1] || hit.id,
-                    type: hit.document.type || 'unknown',
-                    document: hit.document,
-                    pagerank: hit.document._pagerank || 0
+                this.nodes = docsData.documents.map(doc => ({
+                    id: doc.id,
+                    label: doc.name || doc.label || doc.code || doc.id.split(':')[1] || doc.id,
+                    type: doc.type || 'unknown',
+                    document: doc,
+                    pagerank: doc._pagerank || 0
                 }));
 
                 // Build edges from relationship fields

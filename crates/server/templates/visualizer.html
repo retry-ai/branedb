@@ -49,57 +49,6 @@
         fill: none;
     }
 
-    .link.highlighted {
-        stroke: #f0883e;
-        stroke-opacity: 1;
-        stroke-width: 2px;
-    }
-
-    /* Edge creation mode */
-    .edge-mode .node circle {
-        cursor: crosshair;
-    }
-
-    .node.edge-source circle {
-        stroke: #22c55e;
-        stroke-width: 4px;
-        filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.5));
-    }
-
-    .node.edge-target-hover circle {
-        stroke: #3b82f6;
-        stroke-width: 4px;
-        filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.5));
-    }
-
-    /* Autocomplete */
-    .autocomplete-dropdown {
-        max-height: 240px;
-        overflow-y: auto;
-    }
-
-    .autocomplete-item:hover, .autocomplete-item.selected {
-        background: #21262d;
-    }
-
-    /* Snapshot carousel */
-    .snapshot-card {
-        transition: all 0.3s ease;
-    }
-
-    .snapshot-card.active {
-        border-color: #f0883e;
-        box-shadow: 0 0 20px rgba(240, 136, 62, 0.2);
-    }
-
-    .snapshot-card:not(.active) {
-        opacity: 0.7;
-    }
-
-    .snapshot-card:hover:not(.active) {
-        opacity: 0.9;
-    }
-
     /* Node change indicators */
     .node.created circle {
         stroke: #22c55e;
@@ -120,6 +69,200 @@
         opacity: 0.6;
         filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.5));
     }
+
+    /* Carousel styles */
+    .carousel-container {
+        perspective: 1200px;
+        perspective-origin: center center;
+    }
+
+    .brane-panel {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        border: 2px solid #30363d;
+        border-radius: 12px;
+        background: linear-gradient(145deg, #161b22 0%, #0d1117 100%);
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+        transform-style: preserve-3d;
+        transition: all 0.5s ease;
+        overflow: hidden;
+    }
+
+    .brane-panel.active {
+        border-color: #f0883e;
+        box-shadow: 0 15px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(240, 136, 62, 0.15);
+        z-index: 100;
+    }
+
+    .brane-panel.prev {
+        transform: translateX(-85%) scale(0.85) rotateY(25deg);
+        opacity: 0.6;
+        z-index: 50;
+    }
+
+    .brane-panel.next {
+        transform: translateX(85%) scale(0.85) rotateY(-25deg);
+        opacity: 0.6;
+        z-index: 50;
+    }
+
+    .brane-panel.far-prev {
+        transform: translateX(-150%) scale(0.7) rotateY(35deg);
+        opacity: 0.3;
+        z-index: 25;
+    }
+
+    .brane-panel.far-next {
+        transform: translateX(150%) scale(0.7) rotateY(-35deg);
+        opacity: 0.3;
+        z-index: 25;
+    }
+
+    .brane-panel.hidden {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .brane-header {
+        padding: 12px 16px;
+        background: linear-gradient(180deg, #1c2128 0%, #161b22 100%);
+        border-bottom: 1px solid #30363d;
+    }
+
+    .brane-panel.active .brane-header {
+        border-bottom-color: #f0883e;
+        background: linear-gradient(180deg, #252d38 0%, #1c2128 100%);
+    }
+
+    /* Nav arrows */
+    .nav-arrow {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 50px;
+        height: 50px;
+        background: rgba(48, 54, 61, 0.9);
+        border: 1px solid #484f58;
+        border-radius: 50%;
+        color: #e6edf3;
+        font-size: 20px;
+        cursor: pointer;
+        z-index: 200;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.2s;
+    }
+
+    .nav-arrow:hover:not(:disabled) {
+        background: rgba(88, 166, 255, 0.3);
+        border-color: #58a6ff;
+    }
+
+    .nav-arrow:disabled {
+        opacity: 0.3;
+        cursor: not-allowed;
+    }
+
+    .nav-arrow.prev { left: 20px; }
+    .nav-arrow.next { right: 20px; }
+
+    /* Timeline */
+    .timeline-indicator {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 8px;
+        z-index: 200;
+        background: rgba(22, 27, 34, 0.95);
+        padding: 10px 20px;
+        border-radius: 24px;
+        border: 1px solid #30363d;
+    }
+
+    /* String connections between branes */
+    .string-connections {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 10;
+    }
+
+    .brane-string {
+        fill: none;
+        stroke: url(#string-gradient);
+        stroke-width: 2;
+        opacity: 0.6;
+        filter: drop-shadow(0 0 6px rgba(240, 136, 62, 0.4));
+    }
+
+    .brane-string.active {
+        stroke-width: 3;
+        opacity: 0.9;
+        animation: string-pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes string-pulse {
+        0%, 100% { opacity: 0.7; filter: drop-shadow(0 0 6px rgba(240, 136, 62, 0.4)); }
+        50% { opacity: 1; filter: drop-shadow(0 0 12px rgba(240, 136, 62, 0.8)); }
+    }
+
+    .string-node {
+        fill: #f0883e;
+        filter: drop-shadow(0 0 4px rgba(240, 136, 62, 0.6));
+    }
+
+    .string-delta-label {
+        font-size: 10px;
+        fill: #e6edf3;
+        text-anchor: middle;
+        dominant-baseline: middle;
+        pointer-events: none;
+    }
+
+    .string-delta-badge {
+        fill: rgba(22, 27, 34, 0.9);
+        stroke: #30363d;
+        stroke-width: 1;
+        rx: 8;
+    }
+
+    .timeline-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #30363d;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .timeline-dot:hover {
+        background: #484f58;
+        transform: scale(1.2);
+    }
+
+    .timeline-dot.active {
+        background: #f0883e;
+        box-shadow: 0 0 10px rgba(240, 136, 62, 0.6);
+    }
+
+    /* Change badges */
+    .change-badge {
+        font-size: 10px;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-weight: 600;
+    }
+
+    .change-badge.created { background: rgba(34, 197, 94, 0.2); color: #22c55e; }
+    .change-badge.modified { background: rgba(234, 179, 8, 0.2); color: #eab308; }
+    .change-badge.deleted { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
 </style>
 {% endblock %}
 
@@ -128,411 +271,240 @@
      x-data="graphVisualizer()"
      x-init="init()">
 
-    <!-- Main content -->
-    <div class="flex-1 flex relative">
-        <!-- Graph canvas -->
-        <div class="flex-1 graph-container relative">
-            <svg id="graph-canvas" class="w-full h-full"></svg>
+    <!-- Top bar with collection selector -->
+    <div class="bg-gray-900/80 backdrop-blur border-b border-gray-800 px-6 py-3 flex items-center gap-4 z-50">
+        <select x-model="collection"
+                @change="loadGraph()"
+                class="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-brane-500">
+            <option value="">Select collection...</option>
+            {% for c in collections %}
+            <option value="{{ c }}">{{ c }}</option>
+            {% endfor %}
+        </select>
 
-            <!-- Welcome message -->
-            <div x-show="!collection || nodes.length === 0"
-                 x-transition
-                 class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div class="text-center">
-                    <svg class="w-20 h-20 mx-auto mb-4 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                              d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"/>
-                    </svg>
-                    <h2 class="text-xl font-semibold text-gray-500 mb-2">BraneDB Graph Explorer</h2>
-                    <p class="text-gray-600 max-w-md" x-show="!collection">Select a collection from the dropdown above to visualize its graph</p>
-                    <p class="text-gray-600 max-w-md" x-show="collection && nodes.length === 0">No documents found. Add documents to see the graph.</p>
+        <div class="flex-1"></div>
+
+        <!-- Mode toggle -->
+        <div class="flex items-center gap-2 bg-gray-800 rounded-lg p-1">
+            <button @click="viewMode = 'current'"
+                    :class="viewMode === 'current' ? 'bg-brane-500 text-white' : 'text-gray-400 hover:text-white'"
+                    class="px-3 py-1.5 rounded text-sm font-medium transition-colors">
+                Current
+            </button>
+            <button @click="viewMode = 'temporal'; loadTemporalData()"
+                    :class="viewMode === 'temporal' ? 'bg-brane-500 text-white' : 'text-gray-400 hover:text-white'"
+                    :disabled="!hasTemporal"
+                    class="px-3 py-1.5 rounded text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                Temporal
+            </button>
+        </div>
+
+        <div class="text-sm text-gray-500">
+            <span x-text="visibleNodes.length"></span> nodes,
+            <span x-text="visibleEdges.length"></span> edges
+        </div>
+    </div>
+
+    <!-- Main content area -->
+    <div class="flex-1 flex relative overflow-hidden">
+        <!-- Current view (regular graph) -->
+        <div x-show="viewMode === 'current'" class="flex-1 flex">
+            <!-- Graph canvas -->
+            <div class="flex-1 graph-container relative">
+                <svg id="graph-canvas" class="w-full h-full"></svg>
+
+                <!-- Welcome message -->
+                <div x-show="!collection || nodes.length === 0"
+                     class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div class="text-center">
+                        <svg class="w-20 h-20 mx-auto mb-4 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                  d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"/>
+                        </svg>
+                        <h2 class="text-xl font-semibold text-gray-500 mb-2">BraneDB Graph Explorer</h2>
+                        <p class="text-gray-600 max-w-md" x-show="!collection">Select a collection to visualize</p>
+                        <p class="text-gray-600 max-w-md" x-show="collection && nodes.length === 0">No documents. Add some documents first.</p>
+                    </div>
                 </div>
-            </div>
 
-            <!-- Controls panel (bottom left) -->
-            <div class="absolute bottom-4 left-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 min-w-80">
-                <!-- Collection selector -->
-                <div class="mb-4">
-                    <label class="block text-xs text-gray-500 mb-2">Collection</label>
-                    <select x-model="collection"
-                            @change="loadGraph()"
-                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
-                        <option value="">Select collection...</option>
-                        {% for c in collections %}
-                        <option value="{{ c }}">{{ c }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-
-                <!-- Search with autocomplete -->
-                <div class="mb-4 relative">
-                    <label class="block text-xs text-gray-500 mb-2">Search (name, ID, or code)</label>
-                    <input type="text"
-                           x-model="searchQuery"
-                           @input="updateAutocomplete(); debouncedSearch()"
-                           @keydown.down.prevent="autocompleteIndex = Math.min(autocompleteIndex + 1, autocompleteMatches.length - 1)"
-                           @keydown.up.prevent="autocompleteIndex = Math.max(autocompleteIndex - 1, -1)"
-                           @keydown.enter.prevent="selectAutocomplete()"
-                           @keydown.escape="showAutocomplete = false"
-                           @focus="showAutocomplete = searchQuery.length > 0"
-                           @blur="setTimeout(() => showAutocomplete = false, 200)"
-                           placeholder="Start typing..."
-                           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
-
-                    <!-- Autocomplete dropdown -->
-                    <div x-show="showAutocomplete && autocompleteMatches.length > 0"
-                         x-transition
-                         class="absolute top-full left-0 right-0 mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl z-50 autocomplete-dropdown">
-                        <template x-for="(match, idx) in autocompleteMatches" :key="match.id">
-                            <div @click="selectAutocompleteItem(match)"
-                                 :class="{ 'selected': idx === autocompleteIndex }"
-                                 class="autocomplete-item px-3 py-2 cursor-pointer flex justify-between items-center border-b border-gray-700 last:border-0">
-                                <span class="text-sm">
-                                    <span x-text="match.label"></span>
-                                    <span class="text-gray-500 text-xs ml-1" x-text="'(' + match.id + ')'"></span>
-                                </span>
-                                <span class="text-xs bg-gray-700 px-2 py-0.5 rounded" x-text="match.type"></span>
-                            </div>
-                        </template>
+                <!-- Controls panel -->
+                <div class="absolute bottom-4 left-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 w-72">
+                    <!-- Search -->
+                    <div class="mb-3">
+                        <input type="text" x-model="searchQuery" @input="debouncedSearch()"
+                               placeholder="Search nodes..."
+                               class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                        <div class="text-xs text-brane-400 mt-1" x-show="matchCount > 0" x-text="matchCount + ' matches'"></div>
                     </div>
 
-                    <div class="text-xs text-brane-400 mt-2" x-show="matchCount > 0" x-text="matchCount + ' match' + (matchCount !== 1 ? 'es' : '')"></div>
-                </div>
-
-                <!-- Options row -->
-                <div class="flex gap-3 mb-4">
-                    <div class="flex-1">
-                        <label class="block text-xs text-gray-500 mb-2">Expansion depth</label>
-                        <select x-model="depth"
-                                @change="if (searchQuery) performSearch()"
-                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                    <!-- Options -->
+                    <div class="grid grid-cols-2 gap-2 mb-3">
+                        <select x-model="depth" @change="performSearch()"
+                                class="bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-xs">
                             <option value="0">Direct only</option>
                             <option value="1">1 hop</option>
                             <option value="2">2 hops</option>
                             <option value="3">3 hops</option>
-                            <option value="999">Unlimited</option>
                         </select>
-                    </div>
-                    <div class="flex-1">
-                        <label class="block text-xs text-gray-500 mb-2">Node size</label>
-                        <select x-model="nodeSize"
-                                @change="renderGraph()"
-                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
-                            <option value="fixed">Fixed</option>
+                        <select x-model="nodeSize" @change="renderGraph()"
+                                class="bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-xs">
+                            <option value="fixed">Fixed size</option>
                             <option value="connections">By connections</option>
-                            <option value="pagerank">By PageRank</option>
                         </select>
+                    </div>
+
+                    <div class="flex gap-2">
+                        <button @click="showAll()" class="flex-1 px-3 py-1.5 bg-brane-500 hover:bg-brane-600 text-white rounded text-xs font-medium">Show All</button>
+                        <button @click="clearGraph()" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white rounded text-xs font-medium">Clear</button>
                     </div>
                 </div>
 
-                <!-- Action buttons -->
-                <div class="flex gap-2">
-                    <button @click="performSearch()"
-                            class="flex-1 px-3 py-2 bg-brane-500 hover:bg-brane-600 text-white rounded-lg text-sm font-medium transition-colors">
-                        Search
-                    </button>
-                    <button @click="clearGraph()"
-                            class="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg text-sm font-medium transition-colors">
-                        Clear
-                    </button>
-                    <button @click="showAll()"
-                            class="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg text-sm font-medium transition-colors">
-                        Show All
-                    </button>
-                </div>
-
-                <!-- Edge creation toggle -->
-                <div class="mt-4 pt-4 border-t border-gray-800">
-                    <button @click="toggleEdgeMode()"
-                            :class="edgeMode ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-700 hover:bg-gray-600'"
-                            class="w-full px-3 py-2 text-white rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                  d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
-                        </svg>
-                        <span x-text="edgeMode ? 'Exit Edge Mode' : 'Create Edge'"></span>
-                    </button>
-                    <p x-show="edgeMode" class="text-xs text-green-400 mt-2">Click source node, then target node</p>
-                    <p x-show="edgeMode && edgeSource" class="text-xs text-green-300 mt-1">Source: <span x-text="edgeSource?.label" class="font-mono"></span></p>
-                </div>
-            </div>
-
-            <!-- Stats and legend (top right) -->
-            <div class="absolute top-4 right-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4">
-                <div class="flex items-center gap-4 text-sm mb-3">
-                    <span class="text-gray-400"><strong class="text-white" x-text="visibleNodes.length"></strong> nodes</span>
-                    <span class="text-gray-400"><strong class="text-white" x-text="visibleEdges.length"></strong> edges</span>
-                    <span x-show="loading" class="text-brane-400">
-                        <svg class="w-4 h-4 inline animate-spin" fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                        </svg>
-                    </span>
-                </div>
-                <div id="legend" class="space-y-1.5"></div>
-            </div>
-
-            <!-- Node info panel (top left) -->
-            <div x-show="selectedNode"
-                 x-transition
-                 class="absolute top-4 left-4 w-80 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 max-h-[50vh] overflow-auto">
-                <div class="flex items-center justify-between mb-3">
-                    <h3 class="font-semibold text-brane-500" x-text="selectedNode?.label || selectedNode?.id"></h3>
-                    <button @click="selectedNode = null" class="text-gray-500 hover:text-gray-300">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                        </svg>
-                    </button>
-                </div>
-                <div class="text-xs text-gray-500 font-mono mb-3" x-text="selectedNode?.id"></div>
-                <div x-show="selectedNode?.pagerank" class="text-xs text-gray-500 mb-2">PageRank: <span x-text="(selectedNode?.pagerank || 0).toFixed(6)"></span></div>
-                <div class="text-xs bg-gray-800 rounded-lg p-3 overflow-x-auto">
-                    <pre x-text="JSON.stringify(selectedNode?.document, null, 2)" class="text-gray-300"></pre>
+                <!-- Legend -->
+                <div class="absolute top-4 right-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4">
+                    <div id="legend" class="space-y-1.5 text-xs"></div>
                 </div>
             </div>
         </div>
 
-        <!-- Temporal sidebar (if enabled) -->
-        <div x-show="hasTemporal"
-             x-transition
-             class="w-96 bg-gray-900/50 border-l border-gray-800 flex flex-col overflow-hidden">
+        <!-- Temporal view (carousel) -->
+        <div x-show="viewMode === 'temporal'" class="flex-1 relative carousel-container">
+            <!-- String connections SVG overlay -->
+            <svg class="string-connections" id="string-svg">
+                <defs>
+                    <linearGradient id="string-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" style="stop-color:#f0883e;stop-opacity:0.8" />
+                        <stop offset="50%" style="stop-color:#58a6ff;stop-opacity:1" />
+                        <stop offset="100%" style="stop-color:#f0883e;stop-opacity:0.8" />
+                    </linearGradient>
+                    <marker id="string-arrow" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
+                        <path d="M0,0 L6,3 L0,6 Z" fill="#58a6ff" opacity="0.8"/>
+                    </marker>
+                </defs>
+                <g id="strings-group"></g>
+            </svg>
 
-            <!-- Snapshot Timeline -->
-            <div class="p-4 border-b border-gray-800">
-                <h3 class="font-semibold mb-4 flex items-center gap-2">
-                    <svg class="w-5 h-5 text-brane-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            <!-- Brane panels -->
+            <template x-for="(brane, idx) in braneData" :key="brane.id">
+                <div class="brane-panel"
+                     :class="getBraneClass(idx)"
+                     @click="if (idx !== currentBraneIndex) navigateToBrane(idx)">
+                    <!-- Header -->
+                    <div class="brane-header">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <div class="text-lg font-semibold" :class="idx === currentBraneIndex ? 'text-brane-400' : 'text-blue-400'"
+                                     x-text="brane.name || ('Snapshot ' + (braneData.length - idx))"></div>
+                                <div class="text-xs text-gray-500 mt-0.5" x-text="formatDate(brane.created_at)"></div>
+                            </div>
+                            <div class="text-sm text-gray-400" x-text="(brane.docCount || '?') + ' docs'"></div>
+                        </div>
+                        <!-- Change badges -->
+                        <div x-show="brane.delta" class="flex gap-2 mt-2">
+                            <span x-show="brane.delta?.summary?.created > 0" class="change-badge created">
+                                +<span x-text="brane.delta?.summary?.created"></span>
+                            </span>
+                            <span x-show="brane.delta?.summary?.modified > 0" class="change-badge modified">
+                                ~<span x-text="brane.delta?.summary?.modified"></span>
+                            </span>
+                            <span x-show="brane.delta?.summary?.deleted > 0" class="change-badge deleted">
+                                -<span x-text="brane.delta?.summary?.deleted"></span>
+                            </span>
+                        </div>
+                    </div>
+                    <!-- Graph canvas for this brane -->
+                    <div class="flex-1 relative bg-gray-900/50">
+                        <svg :id="'brane-svg-' + idx" class="w-full h-full"></svg>
+                    </div>
+                </div>
+            </template>
+
+            <!-- Navigation arrows -->
+            <button class="nav-arrow prev" @click="navigatePrev()" :disabled="currentBraneIndex === 0">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </button>
+            <button class="nav-arrow next" @click="navigateNext()" :disabled="currentBraneIndex >= braneData.length - 1">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                </svg>
+            </button>
+
+            <!-- Timeline -->
+            <div class="timeline-indicator" x-show="braneData.length > 0">
+                <template x-for="(brane, idx) in braneData" :key="'dot-' + brane.id">
+                    <div class="timeline-dot"
+                         :class="{ 'active': idx === currentBraneIndex }"
+                         @click="navigateToBrane(idx)"
+                         :title="brane.name || 'Snapshot ' + (braneData.length - idx)"></div>
+                </template>
+            </div>
+
+            <!-- Empty state -->
+            <div x-show="braneData.length === 0" class="absolute inset-0 flex items-center justify-center">
+                <div class="text-center text-gray-500">
+                    <svg class="w-16 h-16 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                               d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
                     </svg>
-                    Snapshots
-                    <span class="text-xs text-gray-500 ml-auto" x-text="snapshots.length + ' total'"></span>
-                </h3>
-
-                <div class="space-y-2 max-h-60 overflow-y-auto">
-                    <template x-for="(snapshot, idx) in snapshots" :key="snapshot.id">
-                        <div @click="selectSnapshot(snapshot, idx)"
-                             :class="{
-                                 'border-brane-500 bg-brane-500/10': currentSnapshot === snapshot.id,
-                                 'border-gray-700 hover:border-gray-600': currentSnapshot !== snapshot.id
-                             }"
-                             class="snapshot-card bg-gray-800 border rounded-lg p-3 cursor-pointer transition-all">
-                            <div class="flex items-center justify-between">
-                                <div class="font-medium text-sm" x-text="snapshot.name || 'Snapshot ' + (snapshots.length - idx)"></div>
-                                <div class="text-xs text-gray-500" x-text="snapshot.doc_count + ' docs'"></div>
-                            </div>
-                            <div class="text-xs text-gray-500 mt-1" x-text="formatDate(snapshot.created_at)"></div>
-
-                            <!-- Delta badges (if not first snapshot) -->
-                            <div x-show="snapshotDeltas[snapshot.id]" class="flex gap-2 mt-2">
-                                <span x-show="snapshotDeltas[snapshot.id]?.summary?.created > 0"
-                                      class="text-xs px-1.5 py-0.5 rounded bg-green-900/50 text-green-400">
-                                    +<span x-text="snapshotDeltas[snapshot.id]?.summary?.created"></span>
-                                </span>
-                                <span x-show="snapshotDeltas[snapshot.id]?.summary?.modified > 0"
-                                      class="text-xs px-1.5 py-0.5 rounded bg-yellow-900/50 text-yellow-400">
-                                    ~<span x-text="snapshotDeltas[snapshot.id]?.summary?.modified"></span>
-                                </span>
-                                <span x-show="snapshotDeltas[snapshot.id]?.summary?.deleted > 0"
-                                      class="text-xs px-1.5 py-0.5 rounded bg-red-900/50 text-red-400">
-                                    -<span x-text="snapshotDeltas[snapshot.id]?.summary?.deleted"></span>
-                                </span>
-                            </div>
-                        </div>
-                    </template>
-                </div>
-            </div>
-
-            <!-- Changes Panel -->
-            <div class="flex-1 p-4 overflow-y-auto" x-show="currentDelta">
-                <h4 class="text-sm font-semibold mb-3 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                              d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
-                    </svg>
-                    Changes from Previous
-                </h4>
-
-                <!-- Summary -->
-                <div class="flex gap-3 mb-4 text-xs">
-                    <span class="text-green-400">
-                        <span class="font-bold" x-text="currentDelta?.summary?.created || 0"></span> created
-                    </span>
-                    <span class="text-yellow-400">
-                        <span class="font-bold" x-text="currentDelta?.summary?.modified || 0"></span> modified
-                    </span>
-                    <span class="text-red-400">
-                        <span class="font-bold" x-text="currentDelta?.summary?.deleted || 0"></span> deleted
-                    </span>
-                </div>
-
-                <!-- Change list -->
-                <div class="space-y-2">
-                    <template x-for="change in currentDelta?.changes || []" :key="change.doc_id">
-                        <div @click="selectChange(change)"
-                             :class="{
-                                 'border-green-700 bg-green-900/20': change.operation === 'created',
-                                 'border-yellow-700 bg-yellow-900/20': change.operation === 'modified',
-                                 'border-red-700 bg-red-900/20': change.operation === 'deleted',
-                                 'ring-2 ring-brane-500': selectedChange?.doc_id === change.doc_id
-                             }"
-                             class="p-2 rounded border cursor-pointer hover:opacity-80 transition-all">
-                            <div class="flex items-center gap-2">
-                                <span :class="{
-                                    'bg-green-500': change.operation === 'created',
-                                    'bg-yellow-500': change.operation === 'modified',
-                                    'bg-red-500': change.operation === 'deleted'
-                                }" class="w-2 h-2 rounded-full"></span>
-                                <span class="text-xs font-mono truncate flex-1" x-text="change.doc_id"></span>
-                                <span class="text-xs text-gray-500" x-text="change.operation"></span>
-                            </div>
-                        </div>
-                    </template>
-                </div>
-
-                <!-- Diff view for selected change -->
-                <div x-show="selectedChange" class="mt-4 p-3 bg-gray-800 rounded-lg">
-                    <h5 class="text-xs font-semibold mb-2 text-gray-400">Diff View</h5>
-                    <div x-show="selectedChange?.operation === 'created'" class="text-xs">
-                        <div class="text-green-400 mb-1">+ New document</div>
-                        <pre class="text-gray-300 text-xs overflow-x-auto max-h-40" x-text="JSON.stringify(selectedChange?.new_data, null, 2)"></pre>
-                    </div>
-                    <div x-show="selectedChange?.operation === 'deleted'" class="text-xs">
-                        <div class="text-red-400 mb-1">- Deleted document</div>
-                        <pre class="text-gray-300 text-xs overflow-x-auto max-h-40" x-text="JSON.stringify(selectedChange?.old_data, null, 2)"></pre>
-                    </div>
-                    <div x-show="selectedChange?.operation === 'modified'" class="text-xs space-y-2">
-                        <div x-show="selectedChange?.field_changes">
-                            <div class="text-yellow-400 mb-1">Changed fields:</div>
-                            <template x-for="(val, key) in selectedChange?.field_changes || {}" :key="key">
-                                <div class="ml-2 mb-1">
-                                    <span class="text-gray-400" x-text="key + ':'"></span>
-                                    <div class="ml-2">
-                                        <div class="text-red-400" x-text="'- ' + JSON.stringify(val.old)"></div>
-                                        <div class="text-green-400" x-text="'+ ' + JSON.stringify(val.new)"></div>
-                                    </div>
-                                </div>
-                            </template>
-                        </div>
-                        <div x-show="!selectedChange?.field_changes">
-                            <div class="grid grid-cols-2 gap-2">
-                                <div>
-                                    <div class="text-red-400 mb-1">Old:</div>
-                                    <pre class="text-gray-400 text-xs overflow-x-auto max-h-32" x-text="JSON.stringify(selectedChange?.old_data, null, 2)"></pre>
-                                </div>
-                                <div>
-                                    <div class="text-green-400 mb-1">New:</div>
-                                    <pre class="text-gray-300 text-xs overflow-x-auto max-h-32" x-text="JSON.stringify(selectedChange?.new_data, null, 2)"></pre>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Empty state when no snapshot selected -->
-            <div x-show="!currentDelta && snapshots.length > 0" class="flex-1 p-4 flex items-center justify-center">
-                <div class="text-center text-gray-500 text-sm">
-                    <svg class="w-12 h-12 mx-auto mb-2 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                              d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"/>
-                    </svg>
-                    Select a snapshot to see changes
+                    <p>No snapshots available</p>
+                    <p class="text-sm mt-2">Enable temporal features and commit snapshots to view history</p>
                 </div>
             </div>
         </div>
-    </div>
 
-    <!-- Edge Relationship Modal -->
-    <div x-show="showEdgeModal"
-         x-transition:enter="transition ease-out duration-200"
-         x-transition:enter-start="opacity-0"
-         x-transition:enter-end="opacity-100"
-         x-transition:leave="transition ease-in duration-150"
-         x-transition:leave-start="opacity-100"
-         x-transition:leave-end="opacity-0"
-         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70"
-         @click.self="cancelEdge()"
-         style="display: none;">
+        <!-- Side panel for changes (temporal mode) -->
+        <div x-show="viewMode === 'temporal' && currentBrane?.delta"
+             class="w-80 bg-gray-900/95 border-l border-gray-800 p-4 overflow-y-auto">
+            <h3 class="font-semibold mb-4 flex items-center gap-2">
+                <svg class="w-5 h-5 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                </svg>
+                Changes
+            </h3>
 
-        <div class="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md" @click.stop>
-            <div class="px-6 py-4 border-b border-gray-800 flex items-center justify-between">
-                <h2 class="text-lg font-semibold">Create Edge</h2>
-                <button @click="cancelEdge()" class="text-gray-500 hover:text-gray-300">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                    </svg>
-                </button>
+            <!-- Summary -->
+            <div class="flex gap-3 mb-4 text-xs">
+                <span class="text-green-400">
+                    <strong x-text="currentBrane?.delta?.summary?.created || 0"></strong> created
+                </span>
+                <span class="text-yellow-400">
+                    <strong x-text="currentBrane?.delta?.summary?.modified || 0"></strong> modified
+                </span>
+                <span class="text-red-400">
+                    <strong x-text="currentBrane?.delta?.summary?.deleted || 0"></strong> deleted
+                </span>
             </div>
 
-            <div class="p-6">
-                <!-- Visual representation -->
-                <div class="flex items-center justify-center gap-4 mb-6 p-4 bg-gray-800/50 rounded-lg">
-                    <div class="text-center">
-                        <div class="w-10 h-10 bg-green-600 rounded-full flex items-center justify-center mb-2 mx-auto">
-                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                                <circle cx="12" cy="12" r="4"/>
-                            </svg>
+            <!-- Change list -->
+            <div class="space-y-2">
+                <template x-for="change in currentBrane?.delta?.changes || []" :key="change.doc_id">
+                    <div @click="selectedChange = change"
+                         :class="{
+                             'border-green-700 bg-green-900/20': change.operation === 'created',
+                             'border-yellow-700 bg-yellow-900/20': change.operation === 'modified',
+                             'border-red-700 bg-red-900/20': change.operation === 'deleted',
+                             'ring-2 ring-brane-500': selectedChange?.doc_id === change.doc_id
+                         }"
+                         class="p-2 rounded border cursor-pointer hover:opacity-80 transition-all">
+                        <div class="flex items-center gap-2">
+                            <span :class="{
+                                'bg-green-500': change.operation === 'created',
+                                'bg-yellow-500': change.operation === 'modified',
+                                'bg-red-500': change.operation === 'deleted'
+                            }" class="w-2 h-2 rounded-full"></span>
+                            <span class="text-xs font-mono truncate flex-1" x-text="change.doc_id"></span>
                         </div>
-                        <div class="text-xs text-gray-400 truncate max-w-24" x-text="edgeSource?.label"></div>
                     </div>
-                    <svg class="w-8 h-8 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/>
-                    </svg>
-                    <div class="text-center">
-                        <div class="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center mb-2 mx-auto">
-                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                                <circle cx="12" cy="12" r="4"/>
-                            </svg>
-                        </div>
-                        <div class="text-xs text-gray-400 truncate max-w-24" x-text="edgeTarget?.label"></div>
-                    </div>
-                </div>
-
-                <!-- Relationship type -->
-                <div class="mb-4">
-                    <label class="block text-sm font-medium text-gray-300 mb-2">Relationship Type</label>
-                    <select x-model="edgeRelationship"
-                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-brane-500">
-                        <option value="calls">calls</option>
-                        <option value="uses">uses</option>
-                        <option value="imports">imports</option>
-                        <option value="extends">extends</option>
-                        <option value="implements">implements</option>
-                        <option value="child_of">child_of</option>
-                        <option value="belongs_to">belongs_to</option>
-                        <option value="authored_by">authored_by</option>
-                        <option value="depends_on">depends_on</option>
-                        <option value="related_to">related_to</option>
-                    </select>
-                </div>
-
-                <!-- Custom relationship -->
-                <div class="mb-4">
-                    <label class="block text-sm font-medium text-gray-300 mb-2">Or enter custom</label>
-                    <input type="text" x-model="customRelationship"
-                           placeholder="custom_relationship"
-                           @input="if (customRelationship) edgeRelationship = customRelationship"
-                           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-brane-500">
-                </div>
-
-                <!-- Error message -->
-                <div x-show="edgeError" x-text="edgeError"
-                     class="mb-4 p-3 bg-red-900/50 border border-red-800 rounded-lg text-red-400 text-sm"></div>
+                </template>
             </div>
 
-            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3">
-                <button @click="cancelEdge()" type="button"
-                        class="px-4 py-2 text-gray-400 hover:text-gray-200 font-medium">
-                    Cancel
-                </button>
-                <button @click="confirmEdge()" :disabled="creatingEdge"
-                        class="px-6 py-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors flex items-center gap-2">
-                    <svg x-show="creatingEdge" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                    </svg>
-                    <span x-text="creatingEdge ? 'Creating...' : 'Create Edge'"></span>
-                </button>
+            <!-- Diff view -->
+            <div x-show="selectedChange" class="mt-4 p-3 bg-gray-800 rounded-lg">
+                <h5 class="text-xs font-semibold mb-2 text-gray-400">Diff</h5>
+                <pre class="text-xs text-gray-300 overflow-x-auto max-h-60"
+                     x-text="JSON.stringify(selectedChange?.field_changes || selectedChange?.new_data || selectedChange?.old_data, null, 2)"></pre>
             </div>
         </div>
     </div>
@@ -544,69 +516,48 @@
 function graphVisualizer() {
     return {
         collection: '{{ current_collection_value }}',
-        depth: 3,
-        searchQuery: '',
+        viewMode: 'current',
         loading: false,
-        nodeSize: 'fixed',
 
-        // All data
+        // Current view state
         nodes: [],
         edges: [],
         adjacency: {},
-
-        // Visible (filtered) data
         visibleNodes: [],
         visibleEdges: [],
+        searchQuery: '',
         searchHitIds: new Set(),
         matchCount: 0,
-
+        depth: 2,
+        nodeSize: 'fixed',
         selectedNode: null,
 
+        // Temporal state
         hasTemporal: false,
-        snapshots: [],
-        currentSnapshot: null,
-        snapshotDeltas: {},  // Cache of deltas indexed by to_snapshot id
-        currentDelta: null,
+        braneData: [],
+        currentBraneIndex: 0,
         selectedChange: null,
-        nodeChangeStatus: {}, // Maps doc_id to 'created'|'modified'|'deleted'
 
         simulation: null,
         svg: null,
 
-        // Autocomplete
-        showAutocomplete: false,
-        autocompleteMatches: [],
-        autocompleteIndex: -1,
-
-        // Edge creation state
-        edgeMode: false,
-        edgeSource: null,
-        edgeTarget: null,
-        showEdgeModal: false,
-        edgeRelationship: 'related_to',
-        customRelationship: '',
-        creatingEdge: false,
-        edgeError: '',
-
-        // Type colors
         typeColors: {
-            company: '#4ecca3',
-            domain: '#a78bfa',
-            dns: '#fb923c',
-            tol: '#f87171',
             function: '#4ecca3',
             class: '#60a5fa',
             type: '#fbbf24',
             unknown: '#6b7280'
         },
 
+        get currentBrane() {
+            return this.braneData[this.currentBraneIndex];
+        },
+
         init() {
             this.svg = d3.select('#graph-canvas');
+            this.debouncedSearch = this.debounce(() => this.performSearch(), 300);
             if (this.collection) {
                 this.loadGraph();
             }
-            // Debounced search
-            this.debouncedSearch = this.debounce(() => this.performSearch(), 300);
         },
 
         debounce(fn, delay) {
@@ -623,128 +574,195 @@ function graphVisualizer() {
             ] || '#6b7280';
         },
 
-        toggleEdgeMode() {
-            this.edgeMode = !this.edgeMode;
-            this.edgeSource = null;
-            this.edgeTarget = null;
-            d3.selectAll('.node').classed('edge-source', false);
-            const svgEl = document.getElementById('graph-canvas');
-            svgEl.classList.toggle('edge-mode', this.edgeMode);
+        getBraneClass(idx) {
+            const diff = idx - this.currentBraneIndex;
+            if (diff === 0) return 'active';
+            if (diff === -1) return 'prev';
+            if (diff === 1) return 'next';
+            if (diff === -2) return 'far-prev';
+            if (diff === 2) return 'far-next';
+            return 'hidden';
         },
 
-        handleEdgeNodeClick(node) {
-            if (!this.edgeMode) return false;
-
-            if (!this.edgeSource) {
-                this.edgeSource = node;
-                d3.selectAll('.node').classed('edge-source', d => d.id === node.id);
-            } else if (this.edgeSource.id !== node.id) {
-                this.edgeTarget = node;
-                this.showEdgeModal = true;
-                this.edgeRelationship = 'related_to';
-                this.customRelationship = '';
-                this.edgeError = '';
+        navigatePrev() {
+            if (this.currentBraneIndex > 0) {
+                this.currentBraneIndex--;
+                this.renderBraneGraphs();
+                this.renderStringConnections();
             }
-            return true;
         },
 
-        cancelEdge() {
-            this.showEdgeModal = false;
-            this.edgeSource = null;
-            this.edgeTarget = null;
-            this.edgeError = '';
-            d3.selectAll('.node').classed('edge-source', false);
+        navigateNext() {
+            if (this.currentBraneIndex < this.braneData.length - 1) {
+                this.currentBraneIndex++;
+                this.renderBraneGraphs();
+                this.renderStringConnections();
+            }
         },
 
-        async confirmEdge() {
-            if (!this.edgeSource || !this.edgeTarget) return;
+        navigateToBrane(idx) {
+            this.currentBraneIndex = idx;
+            this.selectedChange = null;
+            this.renderBraneGraphs();
+            this.renderStringConnections();
+        },
 
-            this.creatingEdge = true;
-            this.edgeError = '';
-            const relationship = this.customRelationship || this.edgeRelationship;
+        renderStringConnections() {
+            const svg = d3.select('#string-svg');
+            const stringsGroup = svg.select('#strings-group');
+            stringsGroup.selectAll('*').remove();
 
-            try {
-                const response = await fetch(`/admin/api/collections/${this.collection}/edges`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        source_id: this.edgeSource.id,
-                        target_id: this.edgeTarget.id,
-                        relationship: relationship
-                    })
-                });
+            if (this.braneData.length < 2) return;
 
-                const data = await response.json();
+            const container = document.querySelector('.carousel-container');
+            if (!container) return;
 
-                if (data.ok) {
-                    this.edges.push({
-                        source: this.edgeSource.id,
-                        target: this.edgeTarget.id,
-                        type: relationship
-                    });
-                    this.buildAdjacency();
-                    this.performSearch();
-                    this.showEdgeModal = false;
-                    this.edgeSource = null;
-                    this.edgeTarget = null;
-                    d3.selectAll('.node').classed('edge-source', false);
-                } else {
-                    this.edgeError = data.message || 'Failed to create edge';
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            const centerX = width / 2;
+            const centerY = height / 2;
+
+            // Calculate brane panel positions based on carousel layout
+            const panelWidth = width * 0.75;
+            const panelHeight = height * 0.85;
+
+            // Draw strings between visible branes
+            for (let i = 0; i < this.braneData.length - 1; i++) {
+                const fromIdx = i;
+                const toIdx = i + 1;
+                const fromBrane = this.braneData[fromIdx];
+                const toBrane = this.braneData[toIdx];
+
+                // Calculate relative positions based on carousel
+                const fromDiff = fromIdx - this.currentBraneIndex;
+                const toDiff = toIdx - this.currentBraneIndex;
+
+                // Only draw if at least one end is visible (within 2 positions)
+                if (Math.abs(fromDiff) > 2 && Math.abs(toDiff) > 2) continue;
+
+                // Calculate x positions based on carousel transform
+                const getXPos = (diff) => {
+                    if (diff === 0) return centerX;
+                    if (diff === -1) return centerX - width * 0.42;
+                    if (diff === 1) return centerX + width * 0.42;
+                    if (diff === -2) return centerX - width * 0.75;
+                    if (diff === 2) return centerX + width * 0.75;
+                    return diff < 0 ? -100 : width + 100;
+                };
+
+                const getOpacity = (diff) => {
+                    const maxDiff = Math.max(Math.abs(fromDiff), Math.abs(toDiff));
+                    if (maxDiff === 0) return 0.9;
+                    if (maxDiff === 1) return 0.6;
+                    if (maxDiff === 2) return 0.3;
+                    return 0;
+                };
+
+                const fromX = getXPos(fromDiff);
+                const toX = getXPos(toDiff);
+                const opacity = getOpacity(Math.max(Math.abs(fromDiff), Math.abs(toDiff)));
+
+                if (opacity === 0) continue;
+
+                // Draw curved string connection
+                const stringY = centerY;
+                const controlY = centerY - 80;
+
+                // Create path
+                const pathData = `M ${fromX + panelWidth * 0.4} ${stringY}
+                                  Q ${(fromX + toX) / 2} ${controlY}
+                                    ${toX - panelWidth * 0.4} ${stringY}`;
+
+                stringsGroup.append('path')
+                    .attr('d', pathData)
+                    .attr('class', 'brane-string' + (fromIdx === this.currentBraneIndex || toIdx === this.currentBraneIndex ? ' active' : ''))
+                    .attr('opacity', opacity)
+                    .attr('marker-end', 'url(#string-arrow)');
+
+                // Add connection nodes
+                stringsGroup.append('circle')
+                    .attr('cx', fromX + panelWidth * 0.4)
+                    .attr('cy', stringY)
+                    .attr('r', 4)
+                    .attr('class', 'string-node')
+                    .attr('opacity', opacity);
+
+                stringsGroup.append('circle')
+                    .attr('cx', toX - panelWidth * 0.4)
+                    .attr('cy', stringY)
+                    .attr('r', 4)
+                    .attr('class', 'string-node')
+                    .attr('opacity', opacity);
+
+                // Add delta badge if there are changes
+                const delta = toBrane.delta;
+                if (delta && delta.summary) {
+                    const midX = (fromX + toX) / 2;
+                    const midY = controlY + 20;
+
+                    const changes = [];
+                    if (delta.summary.created > 0) changes.push(`+${delta.summary.created}`);
+                    if (delta.summary.modified > 0) changes.push(`~${delta.summary.modified}`);
+                    if (delta.summary.deleted > 0) changes.push(`-${delta.summary.deleted}`);
+
+                    if (changes.length > 0) {
+                        const label = changes.join(' ');
+                        const badgeWidth = label.length * 7 + 16;
+
+                        stringsGroup.append('rect')
+                            .attr('class', 'string-delta-badge')
+                            .attr('x', midX - badgeWidth / 2)
+                            .attr('y', midY - 10)
+                            .attr('width', badgeWidth)
+                            .attr('height', 20)
+                            .attr('opacity', opacity);
+
+                        stringsGroup.append('text')
+                            .attr('class', 'string-delta-label')
+                            .attr('x', midX)
+                            .attr('y', midY)
+                            .attr('opacity', opacity)
+                            .text(label);
+                    }
                 }
-            } catch (e) {
-                this.edgeError = 'Network error: ' + e.message;
-            } finally {
-                this.creatingEdge = false;
             }
         },
 
         async loadGraph() {
             if (!this.collection) return;
-
             this.loading = true;
 
             try {
-                // Check if temporal is enabled
+                // Check temporal status
                 try {
-                    const temporalRes = await fetch(`/collections/${this.collection}/temporal/status`);
-                    const temporalData = await temporalRes.json();
-                    this.hasTemporal = temporalData.enabled;
-
-                    if (this.hasTemporal) {
-                        const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
-                        this.snapshots = await snapshotsRes.json();
-                        // Preload deltas in background
-                        setTimeout(() => this.loadAllDeltas(), 100);
-                    }
+                    const res = await fetch(`/collections/${this.collection}/temporal/status`);
+                    const data = await res.json();
+                    this.hasTemporal = data.enabled;
                 } catch (e) {
                     this.hasTemporal = false;
                 }
 
-                // Get all documents
+                // Load current documents
                 const docsRes = await fetch(`/collections/${this.collection}/documents?limit=10000`);
                 const docsData = await docsRes.json();
 
                 if (!docsData.documents) {
-                    console.error('Failed to load documents:', docsData);
                     this.nodes = [];
                     this.edges = [];
                     this.renderGraph();
                     return;
                 }
 
-                // Build nodes
                 this.nodes = docsData.documents.map(doc => ({
                     id: doc.id,
                     label: doc.name || doc.label || doc.code || doc.id.split(':')[1] || doc.id,
                     type: doc.type || 'unknown',
-                    document: doc,
-                    pagerank: doc._pagerank || 0
+                    document: doc
                 }));
 
-                // Build edges from relationship fields
+                // Build edges
                 const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to',
-                                   'owns', 'has_dns', 'classified_as', 'contributes_to', 'depended_by', 'top_contributors'];
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
                 this.edges = [];
                 const nodeIds = new Set(this.nodes.map(n => n.id));
 
@@ -754,11 +772,7 @@ function graphVisualizer() {
                         if (Array.isArray(targets)) {
                             for (const target of targets) {
                                 if (nodeIds.has(target)) {
-                                    this.edges.push({
-                                        source: node.id,
-                                        target: target,
-                                        type: field
-                                    });
+                                    this.edges.push({ source: node.id, target, type: field });
                                 }
                             }
                         }
@@ -766,17 +780,207 @@ function graphVisualizer() {
                 }
 
                 this.buildAdjacency();
-
-                // Show welcome state initially (empty until search or Show All)
-                this.visibleNodes = [];
-                this.visibleEdges = [];
-                this.renderGraph();
+                this.showAll();
 
             } catch (err) {
                 console.error('Failed to load graph:', err);
             } finally {
                 this.loading = false;
             }
+        },
+
+        async loadTemporalData() {
+            if (!this.hasTemporal) return;
+            this.loading = true;
+
+            try {
+                // Load snapshots
+                const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
+                const snapshots = await snapshotsRes.json();
+
+                // Load data for each snapshot
+                this.braneData = [];
+                for (let i = 0; i < snapshots.length; i++) {
+                    const snapshot = snapshots[i];
+
+                    // Load documents at this snapshot
+                    let docs = [];
+                    try {
+                        const docsRes = await fetch(`/collections/${this.collection}/snapshots/${snapshot.id}/documents?limit=10000`);
+                        docs = await docsRes.json();
+                    } catch (e) {}
+
+                    // Load delta from previous snapshot
+                    let delta = null;
+                    if (i < snapshots.length - 1) {
+                        try {
+                            const deltaRes = await fetch(`/collections/${this.collection}/delta/${snapshots[i + 1].id}/${snapshot.id}`);
+                            delta = await deltaRes.json();
+                        } catch (e) {}
+                    }
+
+                    // Get name from metadata
+                    const name = snapshot.metadata?.name || snapshot.metadata?.version || null;
+
+                    this.braneData.push({
+                        ...snapshot,
+                        name: name,
+                        docs: docs,
+                        docCount: docs.length,
+                        delta: delta,
+                        nodes: [],
+                        edges: []
+                    });
+                }
+
+                // Build graphs for each brane
+                const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
+                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
+
+                for (const brane of this.braneData) {
+                    const nodeIds = new Set();
+                    brane.nodes = brane.docs.map(doc => {
+                        nodeIds.add(doc.id);
+                        return {
+                            id: doc.id,
+                            label: doc.name || doc.label || doc.code || doc.id.split(':')[1] || doc.id,
+                            type: doc.type || 'unknown',
+                            document: doc,
+                            changeStatus: brane.delta?.changes?.find(c => c.doc_id === doc.id)?.operation
+                        };
+                    });
+
+                    brane.edges = [];
+                    for (const doc of brane.docs) {
+                        for (const field of edgeFields) {
+                            const targets = doc[field];
+                            if (Array.isArray(targets)) {
+                                for (const target of targets) {
+                                    if (nodeIds.has(target)) {
+                                        brane.edges.push({ source: doc.id, target, type: field });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                this.currentBraneIndex = 0;
+                this.renderBraneGraphs();
+                // Delay string rendering to allow brane panels to render
+                setTimeout(() => this.renderStringConnections(), 100);
+
+            } catch (err) {
+                console.error('Failed to load temporal data:', err);
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        renderBraneGraphs() {
+            // Render visible branes
+            for (let i = Math.max(0, this.currentBraneIndex - 2); i <= Math.min(this.braneData.length - 1, this.currentBraneIndex + 2); i++) {
+                this.renderBraneGraph(i);
+            }
+        },
+
+        renderBraneGraph(braneIndex) {
+            const brane = this.braneData[braneIndex];
+            if (!brane) return;
+
+            const svgEl = document.getElementById(`brane-svg-${braneIndex}`);
+            if (!svgEl) return;
+
+            const svg = d3.select(svgEl);
+            svg.selectAll('*').remove();
+
+            if (brane.nodes.length === 0) return;
+
+            const width = svgEl.clientWidth || 600;
+            const height = svgEl.clientHeight || 400;
+
+            const g = svg.append('g');
+
+            // Zoom
+            const zoom = d3.zoom()
+                .scaleExtent([0.1, 3])
+                .on('zoom', (event) => g.attr('transform', event.transform));
+            svg.call(zoom);
+
+            // Initialize positions
+            const nodeData = brane.nodes.map((n, i) => {
+                const angle = (2 * Math.PI * i) / brane.nodes.length;
+                const radius = Math.min(width, height) * 0.3;
+                return {
+                    ...n,
+                    x: width / 2 + radius * Math.cos(angle),
+                    y: height / 2 + radius * Math.sin(angle)
+                };
+            });
+
+            const edgeData = brane.edges.map(e => ({ ...e }));
+
+            // Simulation
+            const simulation = d3.forceSimulation(nodeData)
+                .force('link', d3.forceLink(edgeData).id(d => d.id).distance(60).strength(0.5))
+                .force('charge', d3.forceManyBody().strength(-150))
+                .force('center', d3.forceCenter(width / 2, height / 2))
+                .force('collision', d3.forceCollide().radius(20));
+
+            // Links
+            const link = g.append('g')
+                .selectAll('line')
+                .data(edgeData)
+                .join('line')
+                .attr('class', 'link')
+                .attr('stroke', '#475569');
+
+            // Nodes
+            const self = this;
+            const node = g.append('g')
+                .selectAll('g')
+                .data(nodeData)
+                .join('g')
+                .attr('class', d => 'node' + (d.changeStatus ? ' ' + d.changeStatus : ''));
+
+            node.append('circle')
+                .attr('r', 8)
+                .attr('fill', d => this.getColor(d.type));
+
+            node.append('text')
+                .attr('dy', 20)
+                .attr('text-anchor', 'middle')
+                .text(d => d.label.length > 15 ? d.label.substring(0, 13) + '...' : d.label);
+
+            simulation.on('tick', () => {
+                link.attr('x1', d => d.source.x)
+                    .attr('y1', d => d.source.y)
+                    .attr('x2', d => d.target.x)
+                    .attr('y2', d => d.target.y);
+
+                node.attr('transform', d => `translate(${d.x},${d.y})`);
+            });
+
+            // Fit view
+            setTimeout(() => {
+                if (nodeData.length === 0) return;
+                const bounds = {
+                    minX: d3.min(nodeData, d => d.x) - 50,
+                    maxX: d3.max(nodeData, d => d.x) + 50,
+                    minY: d3.min(nodeData, d => d.y) - 50,
+                    maxY: d3.max(nodeData, d => d.y) + 50
+                };
+                const graphWidth = bounds.maxX - bounds.minX;
+                const graphHeight = bounds.maxY - bounds.minY;
+                const scale = Math.min(width / graphWidth, height / graphHeight, 1.5) * 0.8;
+                const centerX = (bounds.minX + bounds.maxX) / 2;
+                const centerY = (bounds.minY + bounds.maxY) / 2;
+
+                svg.transition().duration(300).call(
+                    zoom.transform,
+                    d3.zoomIdentity.translate(width / 2, height / 2).scale(scale).translate(-centerX, -centerY)
+                );
+            }, 500);
         },
 
         buildAdjacency() {
@@ -789,47 +993,39 @@ function graphVisualizer() {
             });
         },
 
-        updateAutocomplete() {
-            if (!this.searchQuery || this.searchQuery.length < 1) {
-                this.showAutocomplete = false;
-                this.autocompleteMatches = [];
+        performSearch() {
+            if (!this.searchQuery) {
+                this.matchCount = 0;
+                this.searchHitIds = new Set();
+                this.visibleNodes = [];
+                this.visibleEdges = [];
+                this.renderGraph();
                 return;
             }
 
             const q = this.searchQuery.toLowerCase();
-            this.autocompleteMatches = this.nodes.filter(n =>
+            const matches = this.nodes.filter(n =>
                 n.label.toLowerCase().includes(q) ||
-                n.id.toLowerCase().includes(q) ||
-                (n.document?.code && n.document.code.toLowerCase().includes(q))
-            ).slice(0, 15);
-
-            this.showAutocomplete = this.autocompleteMatches.length > 0;
-            this.autocompleteIndex = -1;
-        },
-
-        selectAutocomplete() {
-            if (this.autocompleteIndex >= 0 && this.autocompleteMatches[this.autocompleteIndex]) {
-                this.searchQuery = this.autocompleteMatches[this.autocompleteIndex].label;
-            }
-            this.showAutocomplete = false;
-            this.performSearch();
-        },
-
-        selectAutocompleteItem(match) {
-            this.searchQuery = match.label;
-            this.showAutocomplete = false;
-            this.performSearch();
-        },
-
-        findMatches(query) {
-            if (!query) return [];
-            const q = query.toLowerCase();
-            return this.nodes.filter(n =>
-                n.label.toLowerCase().includes(q) ||
-                n.id.toLowerCase().includes(q) ||
-                (n.document?.code && n.document.code.toLowerCase().includes(q)) ||
-                (n.document?.name && n.document.name.toLowerCase().includes(q))
+                n.id.toLowerCase().includes(q)
             );
+            this.matchCount = matches.length;
+
+            if (matches.length === 0) {
+                this.searchHitIds = new Set();
+                this.visibleNodes = [];
+                this.visibleEdges = [];
+                this.renderGraph();
+                return;
+            }
+
+            this.searchHitIds = new Set(matches.map(m => m.id));
+            const { nodeIds, edges } = this.expandFromSeeds([...this.searchHitIds], parseInt(this.depth));
+
+            const nodeIdSet = new Set(nodeIds);
+            this.visibleNodes = nodeIds.map(id => this.nodes.find(n => n.id === id)).filter(Boolean);
+            this.visibleEdges = edges.filter(e => nodeIdSet.has(e.source) && nodeIdSet.has(e.target));
+
+            this.renderGraph();
         },
 
         expandFromSeeds(seedIds, maxDepth) {
@@ -845,52 +1041,13 @@ function graphVisualizer() {
                     const adj = this.adjacency[nodeId] || [];
                     adj.forEach(({ node, edge }) => {
                         edgeSet.add(JSON.stringify(edge));
-                        if (!visited.has(node)) {
-                            nextFrontier.add(node);
-                        }
+                        if (!visited.has(node)) nextFrontier.add(node);
                     });
                 });
                 frontier = nextFrontier;
             }
 
-            return {
-                nodeIds: [...visited],
-                edges: [...edgeSet].map(e => JSON.parse(e))
-            };
-        },
-
-        performSearch() {
-            this.showAutocomplete = false;
-
-            if (!this.searchQuery) {
-                this.matchCount = 0;
-                this.searchHitIds = new Set();
-                this.visibleNodes = [];
-                this.visibleEdges = [];
-                this.renderGraph();
-                return;
-            }
-
-            const matches = this.findMatches(this.searchQuery);
-            this.matchCount = matches.length;
-
-            if (matches.length === 0) {
-                this.searchHitIds = new Set();
-                this.visibleNodes = [];
-                this.visibleEdges = [];
-                this.renderGraph();
-                return;
-            }
-
-            this.searchHitIds = new Set(matches.map(m => m.id));
-            const depth = parseInt(this.depth);
-            const { nodeIds, edges } = this.expandFromSeeds([...this.searchHitIds], depth);
-
-            const nodeIdSet = new Set(nodeIds);
-            this.visibleNodes = nodeIds.map(id => this.nodes.find(n => n.id === id)).filter(Boolean);
-            this.visibleEdges = edges.filter(e => nodeIdSet.has(e.source) && nodeIdSet.has(e.target));
-
-            this.renderGraph();
+            return { nodeIds: [...visited], edges: [...edgeSet].map(e => JSON.parse(e)) };
         },
 
         showAll() {
@@ -916,123 +1073,68 @@ function graphVisualizer() {
             const width = this.svg.node()?.clientWidth || 800;
             const height = this.svg.node()?.clientHeight || 600;
 
-            // Clear previous
             this.svg.selectAll('*').remove();
 
             // Update legend
             const types = [...new Set(this.visibleNodes.map(n => n.type))];
             const legendDiv = document.getElementById('legend');
-            legendDiv.innerHTML = types.map(t =>
-                `<div class="flex items-center gap-2">
-                    <div class="w-3 h-3 rounded-full" style="background: ${this.getColor(t)}"></div>
-                    <span class="text-gray-400 text-xs">${t}</span>
-                </div>`
-            ).join('');
+            if (legendDiv) {
+                legendDiv.innerHTML = types.map(t =>
+                    `<div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full" style="background: ${this.getColor(t)}"></div>
+                        <span class="text-gray-400">${t}</span>
+                    </div>`
+                ).join('');
+            }
 
             if (this.visibleNodes.length === 0) return;
 
-            // Calculate connection counts for node sizing
-            const connectionCounts = {};
-            this.visibleEdges.forEach(e => {
-                const sourceId = typeof e.source === 'object' ? e.source.id : e.source;
-                const targetId = typeof e.target === 'object' ? e.target.id : e.target;
-                connectionCounts[sourceId] = (connectionCounts[sourceId] || 0) + 1;
-                connectionCounts[targetId] = (connectionCounts[targetId] || 0) + 1;
-            });
-            const maxConnections = Math.max(1, ...Object.values(connectionCounts));
-            const maxPagerank = Math.max(0.0001, ...this.visibleNodes.map(n => n.pagerank || 0));
-
-            const getNodeSize = (node) => {
-                if (this.nodeSize === 'connections') {
-                    const count = connectionCounts[node.id] || 0;
-                    return 6 + (count / maxConnections) * 18;
-                } else if (this.nodeSize === 'pagerank') {
-                    const rank = node.pagerank || 0;
-                    return 6 + (rank / maxPagerank) * 18;
-                }
-                return 10;
-            };
-
-            // Container for zoom
             const g = this.svg.append('g');
 
-            // Zoom behavior
             const zoom = d3.zoom()
                 .scaleExtent([0.02, 4])
                 .on('zoom', (event) => g.attr('transform', event.transform));
             this.svg.call(zoom);
 
-            // Arrow marker
-            this.svg.append('defs').append('marker')
-                .attr('id', 'arrowhead')
-                .attr('viewBox', '0 -5 10 10')
-                .attr('refX', 10)
-                .attr('refY', 0)
-                .attr('markerWidth', 6)
-                .attr('markerHeight', 6)
-                .attr('orient', 'auto')
-                .append('path')
-                .attr('d', 'M0,-5L10,0L0,5')
-                .attr('fill', '#475569');
-
-            // Initialize node positions
             const nodeData = this.visibleNodes.map((n, i) => {
                 const angle = (2 * Math.PI * i) / this.visibleNodes.length;
                 const radius = Math.min(width, height) * 0.35;
-                return {
-                    ...n,
-                    x: width / 2 + radius * Math.cos(angle),
-                    y: height / 2 + radius * Math.sin(angle)
-                };
+                return { ...n, x: width / 2 + radius * Math.cos(angle), y: height / 2 + radius * Math.sin(angle) };
             });
 
             const edgeData = this.visibleEdges.map(e => ({ ...e }));
 
-            // Create simulation
             this.simulation = d3.forceSimulation(nodeData)
                 .force('link', d3.forceLink(edgeData).id(d => d.id).distance(80).strength(0.5))
                 .force('charge', d3.forceManyBody().strength(-200))
                 .force('center', d3.forceCenter(width / 2, height / 2))
-                .force('collision', d3.forceCollide().radius(d => getNodeSize(d) + 15));
+                .force('collision', d3.forceCollide().radius(25));
 
-            // Draw edges
             const link = g.append('g')
-                .selectAll('path')
+                .selectAll('line')
                 .data(edgeData)
-                .join('path')
+                .join('line')
                 .attr('class', 'link')
-                .attr('stroke', '#475569')
-                .attr('stroke-width', 1)
-                .attr('marker-end', 'url(#arrowhead)');
+                .attr('stroke', '#475569');
 
-            // Draw nodes
             const self = this;
             const node = g.append('g')
                 .selectAll('g')
                 .data(nodeData)
                 .join('g')
-                .attr('class', d => {
-                    let cls = 'node';
-                    if (this.searchHitIds.has(d.id)) cls += ' search-match';
-                    const changeStatus = this.nodeChangeStatus[d.id];
-                    if (changeStatus) cls += ' ' + changeStatus;
-                    return cls;
-                })
+                .attr('class', d => 'node' + (this.searchHitIds.has(d.id) ? ' search-match' : ''))
                 .call(d3.drag()
                     .on('start', (event, d) => {
                         if (!event.active) this.simulation.alphaTarget(0.3).restart();
-                        d.fx = d.x;
-                        d.fy = d.y;
+                        d.fx = d.x; d.fy = d.y;
                     })
-                    .on('drag', (event, d) => {
-                        d.fx = event.x;
-                        d.fy = event.y;
-                    })
+                    .on('drag', (event, d) => { d.fx = event.x; d.fy = event.y; })
                     .on('end', (event, d) => {
                         if (!event.active) this.simulation.alphaTarget(0);
-                        d.fx = null;
-                        d.fy = null;
+                        d.fx = null; d.fy = null;
                     }));
+
+            const getNodeSize = (d) => this.nodeSize === 'fixed' ? 10 : 6 + (this.adjacency[d.id]?.length || 0) * 2;
 
             node.append('circle')
                 .attr('r', d => getNodeSize(d))
@@ -1043,51 +1145,18 @@ function graphVisualizer() {
                 .attr('text-anchor', 'middle')
                 .text(d => d.label.length > 20 ? d.label.substring(0, 18) + '...' : d.label);
 
-            // Click handler
             node.on('click', function(event, d) {
-                event.stopPropagation();
-                if (self.handleEdgeNodeClick(d)) return;
-
                 node.classed('selected', false);
                 d3.select(this).classed('selected', true);
                 self.selectedNode = d;
             });
 
-            // Hover effect for edge mode
-            node.on('mouseenter', function(event, d) {
-                if (self.edgeMode && self.edgeSource && self.edgeSource.id !== d.id) {
-                    d3.select(this).classed('edge-target-hover', true);
-                }
-            });
-
-            node.on('mouseleave', function() {
-                d3.select(this).classed('edge-target-hover', false);
-            });
-
-            // Clear selection on background click
-            this.svg.on('click', () => {
-                this.selectedNode = null;
-                node.classed('selected', false);
-            });
-
-            // Simulation tick
             this.simulation.on('tick', () => {
-                link.attr('d', d => {
-                    const dx = d.target.x - d.source.x;
-                    const dy = d.target.y - d.source.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-                    if (dist === 0) return `M${d.source.x},${d.source.y}L${d.target.x},${d.target.y}`;
-                    const targetRadius = getNodeSize(d.target) + 6;
-                    const ratio = (dist - targetRadius) / dist;
-                    const endX = d.source.x + dx * ratio;
-                    const endY = d.source.y + dy * ratio;
-                    return `M${d.source.x},${d.source.y}L${endX},${endY}`;
-                });
-
+                link.attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+                    .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
                 node.attr('transform', d => `translate(${d.x},${d.y})`);
             });
 
-            // Fit view after settling
             setTimeout(() => this.fitView(nodeData, zoom), 800);
         },
 
@@ -1095,13 +1164,12 @@ function graphVisualizer() {
             if (!nodeData || nodeData.length === 0) return;
             const width = this.svg.node()?.clientWidth || 800;
             const height = this.svg.node()?.clientHeight || 600;
-            const padding = 100;
 
             const bounds = {
-                minX: d3.min(nodeData, d => d.x) - padding,
-                maxX: d3.max(nodeData, d => d.x) + padding,
-                minY: d3.min(nodeData, d => d.y) - padding,
-                maxY: d3.max(nodeData, d => d.y) + padding
+                minX: d3.min(nodeData, d => d.x) - 100,
+                maxX: d3.max(nodeData, d => d.x) + 100,
+                minY: d3.min(nodeData, d => d.y) - 100,
+                maxY: d3.max(nodeData, d => d.y) + 100
             };
 
             const graphWidth = bounds.maxX - bounds.minX;
@@ -1114,115 +1182,6 @@ function graphVisualizer() {
                 zoom.transform,
                 d3.zoomIdentity.translate(width / 2, height / 2).scale(scale).translate(-centerX, -centerY)
             );
-        },
-
-        async selectSnapshot(snapshot, idx) {
-            const snapshotId = typeof snapshot === 'string' ? snapshot : snapshot.id;
-            this.currentSnapshot = snapshotId;
-            this.selectedChange = null;
-            this.loading = true;
-
-            try {
-                // Load documents at this snapshot
-                const res = await fetch(`/collections/${this.collection}/snapshots/${snapshotId}/documents?limit=10000`);
-                const docs = await res.json();
-
-                this.nodes = docs.map(doc => ({
-                    id: doc.id,
-                    label: doc.name || doc.label || doc.code || doc.id.split(':')[1] || doc.id,
-                    type: doc.type || 'unknown',
-                    document: doc,
-                    pagerank: doc._pagerank || 0
-                }));
-
-                // Get delta from previous snapshot (if not first)
-                this.currentDelta = null;
-                this.nodeChangeStatus = {};
-
-                if (idx !== undefined && idx < this.snapshots.length - 1) {
-                    const prevSnapshot = this.snapshots[idx + 1]; // snapshots are in reverse order
-                    await this.loadDelta(prevSnapshot.id, snapshotId);
-                }
-
-                // Rebuild edges
-                const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to',
-                                   'owns', 'has_dns', 'classified_as'];
-                this.edges = [];
-                const nodeIds = new Set(this.nodes.map(n => n.id));
-
-                for (const node of this.nodes) {
-                    for (const field of edgeFields) {
-                        const targets = node.document[field];
-                        if (Array.isArray(targets)) {
-                            for (const target of targets) {
-                                if (nodeIds.has(target)) {
-                                    this.edges.push({ source: node.id, target, type: field });
-                                }
-                            }
-                        }
-                    }
-                }
-
-                this.buildAdjacency();
-                this.showAll();
-
-            } catch (err) {
-                console.error('Failed to load snapshot:', err);
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        async loadDelta(fromSnapshot, toSnapshot) {
-            try {
-                const res = await fetch(`/collections/${this.collection}/delta/${fromSnapshot}/${toSnapshot}`);
-                const delta = await res.json();
-
-                this.currentDelta = delta;
-                this.snapshotDeltas[toSnapshot] = delta;
-
-                // Build node change status map
-                this.nodeChangeStatus = {};
-                if (delta.changes) {
-                    for (const change of delta.changes) {
-                        this.nodeChangeStatus[change.doc_id] = change.operation;
-                    }
-                }
-            } catch (err) {
-                console.error('Failed to load delta:', err);
-            }
-        },
-
-        async loadAllDeltas() {
-            // Preload all deltas for the snapshot badges
-            for (let i = 0; i < this.snapshots.length - 1; i++) {
-                const toSnapshot = this.snapshots[i];
-                const fromSnapshot = this.snapshots[i + 1];
-                if (!this.snapshotDeltas[toSnapshot.id]) {
-                    try {
-                        const res = await fetch(`/collections/${this.collection}/delta/${fromSnapshot.id}/${toSnapshot.id}`);
-                        const delta = await res.json();
-                        this.snapshotDeltas[toSnapshot.id] = delta;
-                    } catch (err) {
-                        // Ignore - some deltas may not exist
-                    }
-                }
-            }
-        },
-
-        selectChange(change) {
-            this.selectedChange = change;
-
-            // Highlight the node in the graph
-            const nodeId = change.doc_id;
-            d3.selectAll('.node').classed('selected', d => d.id === nodeId);
-
-            // Find and select the node
-            const node = this.visibleNodes.find(n => n.id === nodeId);
-            if (node) {
-                this.selectedNode = node;
-            }
         },
 
         formatDate(timestamp) {

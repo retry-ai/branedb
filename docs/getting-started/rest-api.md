@@ -122,6 +122,7 @@ curl -X DELETE http://localhost:8108/collections/entities/documents/company:1
 #### Bulk Import
 
 ```bash
+# Default: upsert (insert or update)
 curl -X POST http://localhost:8108/collections/entities/documents/import \
   -H "Content-Type: application/json" \
   -d '{
@@ -131,6 +132,26 @@ curl -X POST http://localhost:8108/collections/entities/documents/import \
       {"id": "domain:1", "name": "acme.fi", "type": "domain"}
     ]
   }'
+
+# Use action: "insert" to fail on duplicates
+curl -X POST http://localhost:8108/collections/entities/documents/import \
+  -H "Content-Type: application/json" \
+  -d '{
+    "documents": [...],
+    "action": "insert",
+    "batch_size": 1000
+  }'
+```
+
+Response:
+```json
+{
+  "ok": true,
+  "imported": 3,
+  "failed": 0,
+  "import_time_ms": 15,
+  "errors": []
+}
 ```
 
 ### Search
@@ -256,6 +277,32 @@ curl -X POST http://localhost:8108/collections/entities/graph/pagerank \
 
 # Get rankings
 curl "http://localhost:8108/collections/entities/graph/pagerank?limit=5"
+```
+
+## Temporal Features (Versioning)
+
+BraneDB supports tracking changes over time:
+
+```bash
+# Enable temporal features for a collection
+curl -X POST http://localhost:8108/collections/entities/temporal
+
+# Commit a snapshot of the current state
+curl -X POST http://localhost:8108/collections/entities/snapshots \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Q4 Update", "description": "End of quarter refresh"}'
+
+# List all snapshots
+curl "http://localhost:8108/collections/entities/snapshots"
+
+# Get document at a specific snapshot
+curl "http://localhost:8108/collections/entities/snapshots/SNAPSHOT_ID/documents/company:1"
+
+# Get changes between two snapshots
+curl "http://localhost:8108/collections/entities/delta/SNAPSHOT_A/SNAPSHOT_B"
+
+# Get change timeline for an entity
+curl "http://localhost:8108/collections/entities/timeline/company:1?include_data=true"
 ```
 
 ## Docker (Coming Soon)

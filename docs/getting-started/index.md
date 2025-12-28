@@ -33,7 +33,7 @@ branedb = "0.1"
 Run the standalone server for HTTP access from any language.
 
 ```bash
-branedb serve ./data.db --port 8108
+branedb ./data.db 8108
 ```
 
 [REST API Quick Start →](/getting-started/rest-api)

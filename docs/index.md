@@ -16,8 +16,9 @@ BraneDB is an embedded search engine with native graph support. It combines full
 - **🕸️ Native graph** — Edges auto-extracted from documents, BFS expansion
 - **📊 PageRank** — Built-in importance scoring
 - **🎯 Filtering** — Typesense-compatible filter syntax
+- **⏱️ Temporal** — Snapshot versioning with delta tracking
 - **📦 Embedded** — No server required, runs in-process
-- **⚡ Fast** — SQLite-backed, single-file database
+- **⚡ Fast** — SQLite-backed, single-file database with LRU caching
 
 ## Quick Example
 
@@ -66,12 +67,10 @@ const top = db.topByPagerank('entities', 10);
 
 ## Core Concepts
 
-- [Collections & Documents](/concepts/collections) — Schema and data model
-- [Search](/concepts/search) — Full-text search with FTS5
-- [Filtering](/concepts/filtering) — Filter syntax reference
-- [Graph](/concepts/graph) — Edges, expansion, traversal
+- [Core Concepts](/concepts) — Schema, documents, search, and graph
 - [Path Patterns](/concepts/path-patterns) — Graph query language
-- [PageRank](/concepts/pagerank) — Node importance scoring
+- [Filter Syntax](/reference/filter-syntax) — Complete filter grammar
+- [REST API Reference](/api/rest) — Complete endpoint documentation
 
 ## Links
 

@@ -24,12 +24,48 @@ use branedb::{Brane, Document, CollectionSchema, SearchOptions};
 fn main() -> branedb::Result<()> {
     // File-based database
     let db = Brane::open("./data.db")?;
-    
+
     // In-memory database
     let mem_db = Brane::open(":memory:")?;
-    
+
     Ok(())
 }
+```
+
+### Open with Configuration (Builder Pattern)
+
+For advanced use cases, use the builder pattern to configure caching and performance:
+
+```rust
+use branedb::{Brane, StorageConfig};
+
+fn main() -> branedb::Result<()> {
+    // Use the builder with a preset
+    let db = Brane::builder()
+        .path("./data.db")
+        .performance_optimized()  // or .memory_optimized()
+        .build()?;
+
+    // Or configure individual settings
+    let custom_db = Brane::builder()
+        .path("./data.db")
+        .cache_size(50_000)              // Document cache size (default: 10,000)
+        .snapshot_chain_cache_size(5_000) // Snapshot chain cache (default: 1,000)
+        .caching_enabled(true)            // Enable/disable caching (default: true)
+        .wal_mode(true)                   // WAL mode for concurrency (default: true)
+        .build()?;
+
+    // In-memory with builder
+    let mem_db = Brane::builder()
+        .in_memory()
+        .build()?;
+
+    Ok(())
+}
+
+// Presets:
+// - memory_optimized(): 5K doc cache, 500 snapshot cache (lower memory)
+// - performance_optimized(): 50K doc cache, 5K snapshot cache (faster queries)
 ```
 
 ### Create a Collection
@@ -68,6 +104,33 @@ db.insert_document("entities", Document {
         "owns": ["domain:1", "domain:2"]
     }),
 })?;
+```
+
+### Bulk Import
+
+For importing many documents efficiently:
+
+```rust
+use branedb::{Brane, Document, BulkImportOptions, BulkImportResult};
+use serde_json::json;
+
+let docs = vec![
+    Document { id: "company:1".into(), data: json!({"name": "Acme"}) },
+    Document { id: "company:2".into(), data: json!({"name": "Globex"}) },
+];
+
+let options = BulkImportOptions {
+    batch_size: 1000,        // Documents per transaction (default: 1000)
+    continue_on_error: true, // Continue on failures (default: true)
+    return_errors: true,     // Include error details (default: true)
+};
+
+// Bulk insert (fails on duplicates)
+let result = db.bulk_insert_documents("entities", docs.clone(), &options)?;
+println!("Imported {} in {}ms", result.imported, result.import_time_ms);
+
+// Bulk upsert (inserts or updates)
+let result = db.bulk_upsert_documents("entities", docs, &options)?;
 ```
 
 ### Search
@@ -241,6 +304,58 @@ fn main() -> branedb::Result<()> {
 
     Ok(())
 }
+```
+
+## Temporal Features (Versioning)
+
+BraneDB supports tracking changes over time with snapshots:
+
+```rust
+use branedb::{Brane, CommitSnapshotOptions};
+
+// Enable temporal features for a collection
+db.enable_temporal("entities")?;
+
+// Commit a snapshot to capture the current state
+let snapshot_id = db.commit_snapshot("entities", &CommitSnapshotOptions {
+    name: Some("Q4 2024 Update".to_string()),
+    description: Some("End of quarter data refresh".to_string()),
+    ..Default::default()
+})?;
+
+// Query historical data
+if let Some(old_doc) = db.get_document_at("entities", "company:acme", &snapshot_id)? {
+    println!("Historical data: {:?}", old_doc);
+}
+
+// Get change timeline for an entity
+let timeline = db.get_timeline("entities", "company:acme", true)?;
+
+// Compare changes between snapshots
+let head = db.get_head_snapshot("entities")?;
+let delta = db.get_delta("entities", &head.id, &snapshot_id)?;
+println!("Changes: {} created, {} modified", delta.summary.created, delta.summary.modified);
+
+// List all snapshots
+let snapshots = db.list_snapshots("entities", None, 100, 0)?;
+```
+
+## Cache Management
+
+Monitor and control caching for debugging or memory management:
+
+```rust
+// Get cache statistics
+let stats = db.cache_stats();
+println!("Document cache: {} entries", stats.document_cache_size);
+println!("Snapshot cache: {} entries", stats.snapshot_chain_cache_size);
+
+// Clear all caches (forces reload from disk)
+db.clear_cache();
+
+// Invalidate specific entries
+db.invalidate_document_cache("entities", "company:acme");
+db.invalidate_snapshot_chains("entities");
 ```
 
 ## Next Steps

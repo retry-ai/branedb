@@ -32,6 +32,31 @@ const db = new Brane('./data.db');
 const memDb = new Brane(':memory:');
 ```
 
+### Open with Configuration
+
+For advanced use cases, use `Brane.withOptions()` to configure caching and performance:
+
+```javascript
+const { Brane } = require('branedb');
+
+// Use a preset for common configurations
+const db = Brane.withOptions('./data.db', {
+  preset: 'performance_optimized'  // or 'memory_optimized'
+});
+
+// Or configure individual settings
+const customDb = Brane.withOptions('./data.db', {
+  cache_size: 50000,                  // Document cache size (default: 10000)
+  snapshot_chain_cache_size: 5000,    // Snapshot chain cache (default: 1000)
+  caching_enabled: true,              // Enable/disable caching (default: true)
+  wal_mode: true                      // WAL mode for better concurrency (default: true)
+});
+
+// Presets:
+// - 'memory_optimized': 5K doc cache, 500 snapshot cache (lower memory)
+// - 'performance_optimized': 50K doc cache, 5K snapshot cache (faster queries)
+```
+
 ### Create a Collection
 
 ```javascript
@@ -63,6 +88,33 @@ db.insert('entities', 'domain:1', {
   name: 'globex.com',
   type: 'domain'
 });
+```
+
+### Bulk Import
+
+For importing many documents efficiently, use `bulkInsert` or `bulkUpsert`:
+
+```javascript
+const documents = [
+  { id: 'company:1', name: 'Acme Oy', type: 'company' },
+  { id: 'company:2', name: 'Globex Corp', type: 'company' },
+  { id: 'domain:1', name: 'acme.fi', type: 'domain' }
+];
+
+// Bulk insert (fails on duplicates)
+const result = db.bulkInsert('entities', documents, {
+  batch_size: 1000,       // Documents per transaction batch (default: 1000)
+  continue_on_error: true, // Continue on individual failures (default: true)
+  return_errors: true      // Include error details in result (default: true)
+});
+
+console.log(`Imported ${result.imported} documents in ${result.import_time_ms}ms`);
+if (result.failed > 0) {
+  console.log(`Failed: ${result.failed}`, result.errors);
+}
+
+// Bulk upsert (inserts or updates)
+const upsertResult = db.bulkUpsert('entities', documents);
 ```
 
 ### Search
@@ -221,6 +273,54 @@ const top = db.topByPagerank('entities', 5);
 
 console.log('\nTop by PageRank:');
 top.forEach(([id, rank]) => console.log(`  ${id}: ${rank.toFixed(4)}`));
+```
+
+## Temporal Features (Versioning)
+
+BraneDB supports tracking changes over time with snapshots:
+
+```javascript
+// Enable temporal features for a collection
+db.enableTemporal('entities');
+
+// Make changes to documents...
+db.upsert('entities', 'company:acme', { name: 'Acme Oy', status: 'active' });
+
+// Commit a snapshot to capture the current state
+const snapshotId = db.commitSnapshot('entities', {
+  name: 'Q4 2024 Update',
+  description: 'End of quarter company data refresh'
+});
+
+// Query historical data
+const oldDoc = db.getDocumentAt('entities', 'company:acme', snapshotId);
+const timeline = db.getTimeline('entities', 'company:acme', true);
+
+// Compare changes between snapshots
+const prevSnapshot = db.getHeadSnapshot('entities');
+const delta = db.getDelta('entities', prevSnapshot.id, snapshotId);
+console.log(`Changes: ${delta.summary.created} created, ${delta.summary.modified} modified`);
+
+// List all snapshots
+const snapshots = db.listSnapshots('entities');
+```
+
+## Cache Management
+
+Monitor and control caching for debugging or memory management:
+
+```javascript
+// Get cache statistics
+const stats = db.cacheStats();
+console.log(`Document cache: ${stats.document_cache_size} entries`);
+console.log(`Snapshot cache: ${stats.snapshot_chain_cache_size} entries`);
+
+// Clear all caches (forces reload from disk)
+db.clearCache();
+
+// Invalidate specific entries
+db.invalidateDocumentCache('entities', 'company:acme');
+db.invalidateSnapshotChains('entities');
 ```
 
 ## Next Steps

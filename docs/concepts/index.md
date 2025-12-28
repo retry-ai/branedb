@@ -179,3 +179,60 @@ const facets = db.facets('entities', ['type', 'status']);
 ```
 
 [Learn more about Faceting →](/concepts/faceting)
+
+## Temporal Features (Versioning)
+
+Track changes over time with snapshots and deltas:
+
+```javascript
+// Enable temporal features
+db.enableTemporal('entities');
+
+// Make changes and commit snapshots
+db.upsert('entities', 'company:1', { status: 'active' });
+const snapshotId = db.commitSnapshot('entities', { name: 'Q4 Update' });
+
+// Query historical data
+const oldDoc = db.getDocumentAt('entities', 'company:1', snapshotId);
+
+// Compare changes between snapshots
+const delta = db.getDelta('entities', oldSnapshotId, newSnapshotId);
+console.log(`${delta.summary.created} created, ${delta.summary.modified} modified`);
+
+// Get complete timeline for an entity
+const timeline = db.getTimeline('entities', 'company:1', true);
+```
+
+Key features:
+- **Snapshots**: Capture the full state at a point in time
+- **Deltas**: See exactly what changed between snapshots
+- **Timeline**: Track all changes to a specific entity
+- **Ghost Nodes**: Track deleted entities still referenced by others
+- **Reports**: Attach LLM-generated summaries to snapshots/deltas
+
+[Learn more about Temporal Features →](/concepts/temporal)
+
+## Caching & Performance
+
+BraneDB uses LRU caching for documents and snapshot chains:
+
+```javascript
+// Configure cache sizes at startup
+const db = Brane.withOptions('./data.db', {
+  cache_size: 50000,               // Document cache (default: 10,000)
+  snapshot_chain_cache_size: 5000, // Snapshot chain cache (default: 1,000)
+  preset: 'performance_optimized'  // Or 'memory_optimized'
+});
+
+// Monitor cache usage
+const stats = db.cacheStats();
+console.log(`${stats.document_cache_size} documents cached`);
+
+// Manual cache control
+db.clearCache();
+db.invalidateDocumentCache('entities', 'company:1');
+```
+
+Presets:
+- **memory_optimized**: 5K doc cache, 500 snapshot cache (lower memory)
+- **performance_optimized**: 50K doc cache, 5K snapshot cache (faster queries)

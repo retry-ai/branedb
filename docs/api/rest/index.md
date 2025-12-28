@@ -172,7 +172,7 @@ Delete a document.
 
 ### POST /collections/:collection/documents/import
 
-Bulk import documents.
+Bulk import documents with optimized transaction batching.
 
 **Request:**
 
@@ -182,9 +182,17 @@ Bulk import documents.
     {"id": "company:1", "name": "Acme Oy", "type": "company"},
     {"id": "company:2", "name": "Globex Corp", "type": "company"},
     {"id": "domain:1", "name": "acme.fi", "type": "domain"}
-  ]
+  ],
+  "action": "upsert",
+  "batch_size": 1000
 }
 ```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `documents` | array | required | Array of documents with `id` field |
+| `action` | string | `"upsert"` | `"upsert"` (insert or update) or `"insert"` (fail on duplicates) |
+| `batch_size` | number | 1000 | Documents per transaction batch |
 
 **Response:**
 
@@ -192,6 +200,8 @@ Bulk import documents.
 {
   "ok": true,
   "imported": 3,
+  "failed": 0,
+  "import_time_ms": 15,
   "errors": []
 }
 ```
@@ -445,6 +455,329 @@ GET /collections/entities/facets?fields=type,status&filter_by=type:company
   }
 ]
 ```
+
+---
+
+## Temporal (Snapshots & Versioning)
+
+### POST /collections/:collection/temporal
+
+Enable temporal features for a collection. Creates an initial snapshot.
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "snapshot_id": "snap_abc123"
+}
+```
+
+### DELETE /collections/:collection/temporal
+
+Disable temporal features for a collection.
+
+**Response:**
+
+```json
+{
+  "ok": true
+}
+```
+
+### GET /collections/:collection/temporal/status
+
+Check if temporal features are enabled.
+
+**Response:**
+
+```json
+{
+  "enabled": true
+}
+```
+
+### GET /collections/:collection/snapshots
+
+List snapshots for a collection.
+
+**Query Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `branch` | string | `"main"` | Branch name |
+| `limit` | number | 100 | Max results |
+| `offset` | number | 0 | Skip results |
+
+**Response:**
+
+```json
+[
+  {
+    "id": "snap_xyz789",
+    "name": "Q4 Update",
+    "description": "End of quarter refresh",
+    "parent_id": "snap_abc123",
+    "created_at": "2024-12-15T10:30:00Z",
+    "branch": "main"
+  }
+]
+```
+
+### POST /collections/:collection/snapshots
+
+Commit a new snapshot of the current state.
+
+**Request:**
+
+```json
+{
+  "name": "Q4 Update",
+  "description": "End of quarter data refresh",
+  "metadata": {"source": "batch_job"}
+}
+```
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "snapshot_id": "snap_xyz789"
+}
+```
+
+### GET /collections/:collection/snapshots/:snapshot_id
+
+Get a specific snapshot by ID.
+
+**Response:**
+
+```json
+{
+  "id": "snap_xyz789",
+  "name": "Q4 Update",
+  "description": "End of quarter refresh",
+  "parent_id": "snap_abc123",
+  "created_at": "2024-12-15T10:30:00Z",
+  "branch": "main"
+}
+```
+
+### GET /collections/:collection/snapshots/at-time
+
+Get the snapshot that was active at a specific timestamp.
+
+**Query Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `timestamp` | string | ISO 8601 timestamp |
+
+**Example:**
+
+```
+GET /collections/entities/snapshots/at-time?timestamp=2024-06-01T00:00:00Z
+```
+
+### GET /collections/:collection/snapshots/:snapshot_id/documents/:doc_id
+
+Get a document at a specific snapshot point in time.
+
+**Response:**
+
+```json
+{
+  "id": "company:1",
+  "data": {
+    "name": "Acme Oy",
+    "type": "company"
+  }
+}
+```
+
+Returns 404 if the document didn't exist at that snapshot.
+
+### GET /collections/:collection/snapshots/:snapshot_id/documents
+
+List all documents at a specific snapshot.
+
+**Query Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `limit` | number | 100 | Max results |
+| `offset` | number | 0 | Skip results |
+
+### GET /collections/:collection/snapshots/:snapshot_id/search
+
+Search documents at a specific snapshot.
+
+**Query Parameters:**
+
+Same as `/documents/search` endpoint.
+
+### POST /collections/:collection/snapshots/:snapshot_id/graph/expand
+
+Expand graph from seeds at a specific snapshot.
+
+**Request:**
+
+Same as `/graph/expand` endpoint.
+
+---
+
+## Timeline & Delta
+
+### GET /collections/:collection/timeline/:doc_id
+
+Get the complete change history for a document.
+
+**Query Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `include_data` | boolean | false | Include document data at each point |
+
+**Response:**
+
+```json
+[
+  {
+    "snapshot_id": "snap_abc123",
+    "operation": "created",
+    "timestamp": "2024-01-15T10:30:00Z",
+    "data": {"name": "Acme Oy", "type": "company"}
+  },
+  {
+    "snapshot_id": "snap_xyz789",
+    "operation": "modified",
+    "timestamp": "2024-12-15T10:30:00Z",
+    "data": {"name": "Acme Oy", "type": "company", "status": "active"}
+  }
+]
+```
+
+### GET /collections/:collection/delta/:from_snapshot/:to_snapshot
+
+Get all changes between two snapshots.
+
+**Response:**
+
+```json
+{
+  "from_snapshot": "snap_abc123",
+  "to_snapshot": "snap_xyz789",
+  "summary": {
+    "created": 10,
+    "modified": 25,
+    "deleted": 3,
+    "renamed": 0
+  },
+  "changes": [
+    {
+      "id": "company:new",
+      "operation": "created",
+      "data": {"name": "New Corp"}
+    },
+    {
+      "id": "company:1",
+      "operation": "modified",
+      "old_data": {"status": null},
+      "new_data": {"status": "active"}
+    },
+    {
+      "id": "company:old",
+      "operation": "deleted"
+    }
+  ]
+}
+```
+
+---
+
+## Reports
+
+Reports allow storing LLM-generated summaries for snapshots and deltas.
+
+### POST /collections/:collection/snapshots/:snapshot_id/reports
+
+Set a report for a snapshot.
+
+**Request:**
+
+```json
+{
+  "report_type": "summary",
+  "content": {"summary": "Added 10 new companies, updated 25 records."}
+}
+```
+
+### GET /collections/:collection/snapshots/:snapshot_id/reports
+
+List all reports for a snapshot.
+
+### GET /collections/:collection/snapshots/:snapshot_id/reports/:report_type
+
+Get a specific report for a snapshot.
+
+### POST /collections/:collection/delta/:from/:to/reports
+
+Set a report for a delta.
+
+**Request:**
+
+```json
+{
+  "report_type": "changelog",
+  "content": {"changes": "Major update: added active status field to all companies."}
+}
+```
+
+### GET /collections/:collection/delta/:from/:to/reports/:report_type
+
+Get a specific report for a delta.
+
+---
+
+## Ghost Nodes
+
+Ghost nodes are entities that were deleted but are still referenced by other nodes.
+
+### GET /collections/:collection/ghosts
+
+Get all ghost (deleted) nodes in a collection.
+
+**Response:**
+
+```json
+[
+  {
+    "id": "company:deleted",
+    "deleted_at": "snap_xyz789",
+    "referencing_nodes": ["domain:1", "domain:2"]
+  }
+]
+```
+
+### POST /collections/:collection/graph/expand-with-history
+
+Expand graph including deleted (ghost) nodes.
+
+**Request:**
+
+```json
+{
+  "seeds": ["company:1"],
+  "depth": 2,
+  "include_ghosts": true,
+  "at_snapshot": "snap_abc123"
+}
+```
+
+**Response:**
+
+Same as `/graph/expand` but includes ghost nodes with `_is_ghost: true`.
 
 ---
 

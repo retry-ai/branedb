@@ -73,10 +73,11 @@ graph LR
 5. [Semantic Evolution Tracking](#5-semantic-evolution-tracking)
 6. [BraneRAG: Integrated AI Pipeline](#6-branerag-integrated-ai-pipeline)
 7. [Evaluation](#7-evaluation)
-8. [Related Work](#8-related-work)
-9. [Applications & Future Directions](#9-applications--future-directions)
-10. [Conclusion](#10-conclusion)
-11. [References](#11-references)
+8. [Machine Learning Innovations](#8-machine-learning-innovations)
+9. [Related Work](#9-related-work)
+10. [Applications & Future Directions](#10-applications--future-directions)
+11. [Conclusion](#11-conclusion)
+12. [References](#12-references)
 
 ---
 
@@ -140,7 +141,14 @@ This paper presents BraneDB, a temporal knowledge graph database that addresses 
 
 5. **BraneRAG integration**: A commercial extension demonstrating practical application to software codebase understanding with LLM-powered semantic reports
 
-The remainder of this paper is organized as follows: Section 2 analyzes the problem space and existing solutions. Section 3 presents the BraneDB data model. Section 4 describes the system architecture. Section 5 details semantic evolution tracking. Section 6 presents the BraneRAG integration. Section 7 provides evaluation. Section 8 discusses related work. Section 9 explores applications and future directions. Section 10 concludes.
+6. **Machine learning innovations**: Five novel ML contributions that transform BraneDB from engineering into research:
+   - *Temporal Delta Summarization*: A new NLP task for generating semantic explanations of knowledge graph changes
+   - *Evolution-Aware Embeddings*: Entity representations that capture trajectory, not just state
+   - *Temporal Graph Prediction*: Forecasting future graph changes using GNN + Temporal Transformer
+   - *Ghost-Aware Retrieval*: Intent-sensitive retrieval for deleted entities
+   - *Temporal Consistency Training*: Loss function ensuring LLM temporal coherence
+
+The remainder of this paper is organized as follows: Section 2 analyzes the problem space and existing solutions. Section 3 presents the BraneDB data model. Section 4 describes the system architecture. Section 5 details semantic evolution tracking. Section 6 presents the BraneRAG integration. Section 7 provides evaluation. Section 8 presents machine learning innovations. Section 9 discusses related work. Section 10 explores applications and future directions. Section 11 concludes.
 
 ---
 
@@ -1137,13 +1145,224 @@ Temporal features represent largely **uncontested territory**—most competitors
 - Cross-collection temporal queries
 - Real-time streaming updates
 
+### 7.8 ML Innovation Benchmarks (Planned)
+
+The machine learning innovations described in Section 8 will be evaluated on the Finnish Business Temporal Graph (FBTG) dataset:
+
+| Innovation | Primary Metrics | Target | Dataset |
+|------------|----------------|--------|---------|
+| Temporal Delta Summarization | ROUGE-L, Factual Accuracy | >0.45, >90% | FBTG + GitHub |
+| Evolution Embeddings | Trajectory Retrieval MRR | >0.70 | FBTG |
+| Temporal Graph Prediction | Node/Edge AUC, Delta F1 | >0.80, >0.70 | FBTG |
+| Ghost-Aware Retrieval | Intent-aware Recall@10 | >0.85 | FBTG |
+| Temporal Consistency | Consistency Score | >0.95 | FBTG |
+
+**Benchmark Release**: TDS-Bench and FBTG benchmarks will be released alongside the research publications (see Section 8.8 for timeline).
+
 ---
 
-## 8. Related Work
+## 8. Machine Learning Innovations
+
+Beyond the core temporal infrastructure, BraneDB introduces five novel machine learning contributions that address fundamental limitations in current temporal knowledge systems. Each innovation is designed for academic publication while integrating seamlessly into the product architecture.
+
+### 8.1 Overview: From Engineering to Research
+
+Existing temporal databases provide structural capabilities—versioning, time-travel queries, immutable history. What they lack is **semantic understanding** of temporal data. BraneDB bridges this gap with ML innovations that enable:
+
+- Automatic generation of semantic change summaries (not just structural diffs)
+- Entity representations that capture evolution trajectories
+- Predictive models for anticipating knowledge graph changes
+- Retrieval systems that understand temporal intent
+- Training methods that ensure temporal consistency in LLM outputs
+
+```mermaid
+graph TB
+    subgraph Core["BraneDB Core"]
+        DB["BraneDB<br/>(SQLite)"] --> ES["Entity States<br/>Deltas"]
+        ES --> TG["Temporal Graphs<br/>Branes"]
+    end
+
+    DB & ES & TG --> FS["ML Feature Store"]
+
+    FS --> I2["#2 Evolution<br/>Embeddings"]
+    FS --> I3["#3 Temporal<br/>Prediction"]
+    FS --> I4["#4 Ghost<br/>Retrieval"]
+
+    I2 & I3 & I4 --> I1["#1 Temporal Delta<br/>Summarization"]
+
+    I1 --> API["User-Facing APIs"]
+
+    style I1 fill:#e3f2fd
+    style I2 fill:#fff3e0
+    style I3 fill:#fff3e0
+    style I4 fill:#fff3e0
+```
+
+### 8.2 Innovation #1: Temporal Delta Summarization
+
+**Problem**: Current systems provide structural diffs ("Added: OIDCProvider, Removed: OAuth2Provider") but lack semantic understanding of *why* changes occurred.
+
+**Solution**: Temporal Delta Summarization (TDS)—a novel seq2seq task that transforms structured deltas into natural language explanations.
+
+```
+Input:  Structured delta D = {added, removed, modified, context}
+Output: "Migrated authentication from OAuth2 to OpenID Connect
+         for improved security standards compliance, following
+         the Q3 security audit recommendations."
+```
+
+**Architecture**: Fine-tuned LLM (Mistral-7B) with:
+- Delta Encoder: Linearizes structured changes with special tokens
+- Context Encoder: Incorporates brane metadata, commit messages
+- Historical Encoder: Captures previous delta patterns
+
+**Training Objective**: Combined loss for language modeling, factual consistency (NLI-based), and entity coverage.
+
+**Target Metrics**: ROUGE-L > 0.45, Factual Accuracy > 90%, Human Usefulness > 4.0/5.0
+
+**Research Contribution**: First formal definition and benchmark (TDS-Bench) for temporal delta summarization.
+
+### 8.3 Innovation #2: Evolution-Aware Embeddings
+
+**Problem**: Standard embeddings capture entity state at a single point—losing critical trajectory information.
+
+**Solution**: Embed not just current state, but the *sequence* of states using trajectory contrastive learning.
+
+```python
+# Standard embedding (768-dim)
+embed("AuthService") → [0.23, 0.87, ...]
+
+# Evolution-aware embedding (1024-dim)
+embed_evolution("AuthService", trajectory=[b1, b2, b3]) → [
+    0.23, 0.87, ...,  # Current state (768-dim)
+    0.45, 0.12, ...,  # Trajectory features (256-dim)
+]
+```
+
+**Architecture**: Temporal Transformer over state sequence with contrastive training:
+- **Positive pairs**: Entities with similar evolution (both grew 50%, both bankrupted)
+- **Negative pairs**: Divergent trajectories (growth vs. decline)
+
+**Novel Retrieval**: Find entities with similar evolution trajectories—companies that followed similar patterns, code modules with similar refactoring histories.
+
+**Research Contribution**: First embedding model capturing entity evolution in temporal knowledge graphs.
+
+### 8.4 Innovation #3: Temporal Graph Prediction
+
+**Problem**: Given a sequence of knowledge graph states, can we predict future changes?
+
+**Solution**: Combined GNN + Temporal Transformer architecture for graph forecasting.
+
+```
+Input:  Brane[t-3], Brane[t-2], Brane[t-1], Brane[t]
+Output: Predicted Δ(Brane[t], Brane[t+1])
+```
+
+**Architecture**:
+1. **GNN Encoder**: Graph Transformer layers encode each brane's structure
+2. **Temporal Aggregator**: Transformer over node histories across time
+3. **Prediction Heads**: Node modification, edge addition/removal, delta forecasting
+
+**Applications**:
+- Proactive alerts: "Company X shows bankruptcy indicators"
+- Planning support: "Module Y shows refactoring patterns"
+- Risk assessment: "These dependencies are likely to change"
+
+**Research Contribution**: Temporal knowledge graph forecasting with semantic understanding.
+
+### 8.5 Innovation #4: Ghost-Aware Retrieval
+
+**Problem**: Standard retrievers don't understand ghost semantics—deleted entities require different retrieval strategies.
+
+**Solution**: Intent-aware retrieval that handles temporal query types differently.
+
+```mermaid
+graph LR
+    Q["Query: 'Why was TokenValidator removed?'"]
+    Q --> IC["Intent Classifier<br/>→ deletion_reason"]
+    IC --> QE["Query Expansion"]
+
+    QE --> GR["Ghost Retriever"]
+    QE --> SR["String Retriever"]
+    QE --> CR["Current Retriever"]
+
+    GR & SR & CR --> FR["Fusion Ranker"]
+
+    style GR fill:#ffcccc
+    style SR fill:#fff3e0
+    style CR fill:#e8f5e9
+```
+
+**Query Intents**:
+- `current_state`: "What is AuthService?" → retrieve current entity
+- `deletion_reason`: "Why was X removed?" → retrieve ghost + deletion string
+- `replacement`: "What replaced OAuth2?" → retrieve ghost + successor + explanation
+- `evolution`: "How has auth evolved?" → retrieve timeline with strings
+
+**Training**: Contrastive learning with intent-aware positive/negative sampling.
+
+**Research Contribution**: First formalization of ghost-aware retrieval for temporal knowledge graphs.
+
+### 8.6 Innovation #5: Temporal Consistency Training
+
+**Problem**: LLMs fine-tuned on temporal data produce inconsistent outputs:
+- ❌ "In 2020, they had 50 employees. The company has always had 30 employees."
+
+**Solution**: Temporal consistency loss during fine-tuning:
+
+```
+L = L_task + λ * L_temporal_consistency
+```
+
+**Components**:
+1. **Temporal Claim Extraction**: Identify claims with time references in generated text
+2. **Consistency Verification**: NLI-based checking against temporal fact database
+3. **Constrained Decoding**: Reduce probability of tokens creating inconsistencies
+
+**Evaluation Metrics**:
+- Internal consistency: Within single response
+- Factual consistency: With ground truth temporal facts
+- Cross-query consistency: Across related queries
+
+**Research Contribution**: Novel loss function and decoding strategy for temporal LLM coherence.
+
+### 8.7 Dataset: Finnish Business Temporal Graph
+
+Primary benchmark leveraging unique Finnish open data:
+
+| Component | Scale |
+|-----------|-------|
+| PRH business register | 1.5GB, ~300K companies |
+| TOL industry codes | Full classification hierarchy |
+| Business web crawl | ~500K domains, ~10M pages |
+| DNS records | ~2M records |
+| Link graph | Full Finnish business web |
+| Temporal coverage | 2015-2024 (10 years, quarterly) |
+
+This dataset enables training and evaluation across all five innovations with real-world temporal dynamics (bankruptcies, acquisitions, growth patterns, website changes).
+
+### 8.8 Research Roadmap
+
+| Phase | Timeline | Deliverables |
+|-------|----------|--------------|
+| Foundation | Q1 2025 | Dataset preparation, baseline models |
+| Core Innovations | Q2 2025 | TDS model, evolution embeddings, ghost retriever |
+| Advanced | Q3 2025 | Temporal prediction, consistency training |
+| Integration | Q4 2025 | Production models (GGUF/ONNX), branedb-ml library |
+
+**Publication Targets**:
+- ACL/EMNLP: Temporal Delta Summarization, Temporal Consistency
+- SIGIR/CIKM: Evolution Embeddings, Ghost-Aware Retrieval
+- NeurIPS/ICLR: Temporal Graph Prediction
+- VLDB/SIGMOD: System paper on BraneDB with embedded ML
+
+---
+
+## 9. Related Work
 
 The temporal graph and RAG space is emerging but fragmented. No existing solution combines full temporal versioning with LLM-powered semantic analysis. This section provides a comprehensive analysis of the competitive landscape.
 
-### 8.1 Comprehensive Comparison
+### 9.1 Comprehensive Comparison
 
 | Solution | Temporal Features | LLM/RAG | Target Use Cases | Business Model |
 |----------|-------------------|---------|------------------|----------------|
@@ -1157,7 +1376,7 @@ The temporal graph and RAG space is emerging but fragmented. No existing solutio
 | **WhyHow** | LLM-filtered | Strong | Low-code KG for RAG | Startup (beta) |
 | **BraneDB** | **Branes + Strings** | **Strong** | **Temporal RAG** | **OSS + Commercial** |
 
-### 8.2 Graph Databases
+### 9.2 Graph Databases
 
 **Neo4j** [3] is the market-leading graph database with extensive enterprise adoption. However, it offers no native temporal versioning. The official documentation provides guidelines for modeling temporal data through design patterns—adding timestamped nodes, maintaining version chains, or implementing validFrom/validTo properties [11]—but this requires significant manual effort. Users have expressed the need for tracking graph changes over time [12], but Neo4j's solution remains manual modeling or third-party tools. BraneDB differs by making time a first-class dimension with automatic snapshot management.
 
@@ -1165,7 +1384,7 @@ The temporal graph and RAG space is emerging but fragmented. No existing solutio
 
 **Memgraph** focuses on real-time graph analytics with streaming data. Memgraph 3.0 added community detection (Leiden algorithm) and vector embedding indexes specifically to support GraphRAG patterns [13]. While it can ingest timestamped streaming data, any temporal aspect must be modeled by the user. The push into RAG is recent, with community demonstrations of "Hierarchical GraphRAG" integration [14].
 
-### 8.3 Knowledge Graphs for AI
+### 9.3 Knowledge Graphs for AI
 
 **Microsoft GraphRAG** [1] demonstrates the power of combining knowledge graphs with LLMs. The technique uses an LLM to extract entities and relationships from text, builds community hierarchies, and generates semantic reports. It achieves significant improvements in question-answering quality over naive RAG approaches [15]. However, GraphRAG fundamentally treats knowledge as frozen—it builds a static snapshot with no mechanism to track how the graph evolves over time. This is the core limitation BraneDB addresses.
 
@@ -1173,7 +1392,7 @@ The temporal graph and RAG space is emerging but fragmented. No existing solutio
 
 **WhyHow** [16] is an emerging platform for rapid knowledge graph construction. Rather than maintaining full version history, WhyHow includes timestamps in the graph and relies on the LLM at query time to filter and reason about temporal aspects. For example, their medical transcript case study stored date information with events, and queries like "What was the patient's condition before 2018?" were handled by retrieving relevant nodes and using an LLM to assemble the timeline [17]. This approach avoids complex temporal schema but requires LLM reasoning for every temporal query.
 
-### 8.4 Temporal & Immutable Databases
+### 9.4 Temporal & Immutable Databases
 
 **Fluree** [6] provides time-travel queries and a blockchain-like immutable ledger. Marketed as "Secure Knowledge Graph for Trusted AI," Fluree treats time as a first-class citizen—every change is immutable and queryable in a historical timeline [18]. It supports "block queries" (state at a given time) and "history queries" (full change log of an entity) [19]. Fluree was named a Gartner Cool Vendor 2024 in Data Management for GenAI [20] and has been deployed in government projects including U.S. Department of Defense data-sharing platforms [21]. However, Fluree excels at structural queries ("what was the state at time T?") but leaves interpretation of changes to the user—it cannot summarize *what* a change means, only that it occurred.
 
@@ -1183,11 +1402,11 @@ The temporal graph and RAG space is emerging but fragmented. No existing solutio
 
 **TerminusDB** [9] provides git-like version control for data with branching and merging. It stores a full commit history of the graph, supporting diffing of JSON/graph data with immutable history [23]. While excellent for data collaboration, it lacks any native AI/RAG capabilities.
 
-### 8.5 LLM Memory Systems
+### 9.5 LLM Memory Systems
 
 **Zep/Graphiti** [10] is the closest system to BraneDB in combining temporal and LLM capabilities. Zep acts as a "memory layer" for LLM agents, building a temporally-aware knowledge graph that continuously ingests dialogue and data while preserving historical context [24]. The system enables time-travel in memory (an agent can recall what was true last week vs. now) and has demonstrated state-of-the-art results on LLM memory benchmarks [25]. However, Graphiti focuses specifically on **conversation memory** (facts extracted from chat history), while BraneDB targets **knowledge base evolution** (structured domain knowledge like codebases, legal documents, or scientific literature). This represents a fundamental difference in scope.
 
-### 8.6 The Semantic Diff Innovation
+### 9.6 The Semantic Diff Innovation
 
 BraneDB's "String" concept represents a novel contribution not present in any competing system. While Fluree and TerminusDB can tell you *that* something changed, and Zep tracks conversation evolution, none provide **semantic understanding of changes**.
 
@@ -1202,7 +1421,7 @@ Consider the difference:
 
 Instead of just listing changed triples, a String can summarize *why* a community split or an entity was deprecated. This "evolution narrative" capability enables LLMs to reason about architectural decisions, understand deprecation rationale, and avoid repeating past mistakes.
 
-### 8.7 Market Positioning
+### 9.7 Market Positioning
 
 ```mermaid
 quadrantChart
@@ -1233,11 +1452,11 @@ BraneDB occupies a unique position: full temporal versioning with semantic under
 
 ---
 
-## 9. Applications & Future Directions
+## 10. Applications & Future Directions
 
 Beyond software codebases and competitive intelligence, temporal knowledge graphs unlock value in any domain where knowledge evolves. The common thread: understanding *trajectory* is as valuable as understanding *state*.
 
-### 9.1 Vertical Opportunities
+### 10.1 Vertical Opportunities
 
 | Vertical | Evolving Knowledge | Temporal RAG Value |
 |----------|-------------------|-------------------|
@@ -1247,7 +1466,7 @@ Beyond software codebases and competitive intelligence, temporal knowledge graph
 | **Financial** | Regulatory filings, compliance rules | Regulatory change tracking, report diffs, audit |
 | **Scientific** | Research consensus, publications | Trend analysis, consensus shifts, literature evolution |
 
-### 9.2 Software Development (Primary Focus)
+### 10.2 Software Development (Primary Focus)
 
 Understanding codebases through temporal knowledge graphs enables:
 
@@ -1256,7 +1475,7 @@ Understanding codebases through temporal knowledge graphs enables:
 - **Impact analysis**: What depends on this component, and how has that changed?
 - **Onboarding acceleration**: New developers understand not just *what* exists, but *how* it got there
 
-### 9.3 Legal & Regulatory
+### 10.3 Legal & Regulatory
 
 **Market Validation**: Thomson Reuters built Westlaw's "Statutes Compare"—a custom tool for diffing law versions [26]. This validates significant demand for temporal legal analysis.
 
@@ -1278,7 +1497,7 @@ Response:
 
 A temporal knowledge graph represents each version of a statute as a Brane and each amendment as a String, enabling queries that took hours to execute in seconds—with semantic summaries explaining *what* changed.
 
-### 9.4 Medical & Clinical
+### 10.4 Medical & Clinical
 
 **Research Validation**: Studies demonstrate that temporal knowledge graphs improve disorder prediction by modeling patient history as snapshot series [27]. WhyHow demonstrated medical transcript → temporal graph conversion for complex patient queries [17].
 
@@ -1300,7 +1519,7 @@ Response:
 
 **Consideration**: HIPAA compliance and data sensitivity require enterprise/on-premises deployment with the metadata-only architecture providing additional security benefits.
 
-### 9.5 Financial & Regulatory
+### 10.5 Financial & Regulatory
 
 **Use Cases**:
 - Tracking regulatory changes across jurisdictions
@@ -1321,7 +1540,7 @@ Response:
 
 Knowledge graphs are already recognized as valuable for tracking regulatory changes [28]. Adding temporal RAG means a system could explain those changes in plain language with citations.
 
-### 9.6 Scientific Literature
+### 10.6 Scientific Literature
 
 **Use Cases**:
 - Tracking how scientific consensus evolves over time
@@ -1342,7 +1561,7 @@ Response:
 
 Some initiatives already model evolving scientific knowledge [29]. Adding RAG enables conversational exploration of those changes.
 
-### 9.7 Vertical Expansion Strategy
+### 10.7 Vertical Expansion Strategy
 
 ```mermaid
 graph TB
@@ -1363,7 +1582,30 @@ Each vertical can be served by the same core BraneDB infrastructure with domain-
 - **Report templates**: Industry-standard output formats
 - **Compliance features**: HIPAA, SOC2, regulatory requirements
 
-### 9.8 Roadmap
+### 10.8 Roadmap
+
+**ML Innovations (2025)**
+
+The machine learning innovations represent BraneDB's primary research investment:
+
+```mermaid
+gantt
+    title ML Innovation Roadmap
+    dateFormat YYYY-Q
+    section Foundation
+    Dataset preparation     :2025-Q1, 90d
+    Baseline models         :2025-Q1, 90d
+    section Core
+    Delta Summarization     :2025-Q2, 90d
+    Evolution Embeddings    :2025-Q2, 90d
+    Ghost Retrieval         :2025-Q2, 90d
+    section Advanced
+    Graph Prediction        :2025-Q3, 90d
+    Consistency Training    :2025-Q3, 90d
+    section Integration
+    Production models       :2025-Q4, 90d
+    branedb-ml library      :2025-Q4, 90d
+```
 
 **Branching** (Future)
 
@@ -1386,7 +1628,7 @@ For live applications:
 - Real-time visualization updates
 - Streaming RAG context
 
-### 9.9 Open Questions
+### 10.9 Open Questions
 
 Several research questions remain:
 
@@ -1400,9 +1642,9 @@ Several research questions remain:
 
 ---
 
-## 10. Conclusion
+## 11. Conclusion
 
-Knowledge graphs are essential infrastructure for AI applications, but current solutions treat knowledge as static. This paper presented BraneDB, a temporal knowledge graph database that addresses this limitation through three key innovations:
+Knowledge graphs are essential infrastructure for AI applications, but current solutions treat knowledge as static. This paper presented BraneDB, a temporal knowledge graph database that addresses this limitation through four key innovations:
 
 1. **The Brane model**: Principled temporal primitives (Branes, Strings, Ghosts) that make time a first-class dimension
 
@@ -1410,7 +1652,11 @@ Knowledge graphs are essential infrastructure for AI applications, but current s
 
 3. **Embedded architecture**: SQLite-based implementation with no infrastructure requirements, suitable for development teams that need temporal knowledge graphs without operational complexity
 
+4. **Machine learning innovations**: Five novel contributions—Temporal Delta Summarization, Evolution-Aware Embeddings, Temporal Graph Prediction, Ghost-Aware Retrieval, and Temporal Consistency Training—that transform temporal knowledge graphs from engineering into research-grade AI infrastructure
+
 BraneDB enables a new class of queries: "How has this evolved?", "What was removed and why?", "When did this change?" These questions are increasingly important as AI systems need to reason about knowledge evolution, not just current state.
+
+The ML innovations address a critical gap: existing temporal databases provide structural capabilities but lack semantic understanding. By combining temporal versioning with specialized ML models, BraneDB enables automatic semantic summarization of changes, trajectory-based entity retrieval, predictive analytics over graph evolution, and temporally-consistent LLM outputs.
 
 BraneRAG demonstrates practical application through GitHub integration and LLM-powered semantic reports, showing how temporal knowledge graphs enhance AI-assisted code understanding.
 
@@ -1418,7 +1664,7 @@ BraneDB is available as open source at [TODO: GitHub URL]. BraneRAG is available
 
 ---
 
-## 11. References
+## 12. References
 
 [1] Microsoft GraphRAG. "GraphRAG: Unlocking LLM discovery on narrative private data." Microsoft Research, 2024. https://github.com/microsoft/graphrag
 

@@ -2,9 +2,9 @@
 
 **White Paper v0.1 (Draft)**
 
-**Date:** December 2024
+**Date:** December 2025
 **Status:** Draft
-**Authors:** [Your Name]
+**Authors:** Mika Sipilä
 
 ---
 
@@ -1388,4 +1388,4 @@ db.setStringReport('entities', oldBrane, newBrane, 'summary', {
 ---
 
 *Document Version: 0.1 (Draft)*
-*Last Updated: December 2024*
+*Last Updated: December 2025*

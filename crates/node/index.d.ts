@@ -121,4 +121,51 @@ export declare class Brane {
   setDeltaReport(collection: string, fromSnapshot: string, toSnapshot: string, reportType: string, content: any): void
   /** Get a report for a delta */
   getDeltaReport(collection: string, fromSnapshot: string, toSnapshot: string, reportType: string): any | null
+  /** List all reports for a snapshot */
+  listSnapshotReports(collection: string, snapshotId: string): any
+  /** List all reports for a delta */
+  listDeltaReports(collection: string, fromSnapshot: string, toSnapshot: string): any
+  /**
+   * Get the snapshot that was active at a specific timestamp.
+   * Returns the most recent snapshot created before or at the given timestamp.
+   */
+  getSnapshotAtTime(collection: string, timestamp: number): any
+  /**
+   * Search documents at a specific snapshot point in time.
+   * This searches the current FTS index but filters results to only include
+   * documents that existed at the specified snapshot.
+   */
+  searchAt(collection: string, query: string, snapshotId: string, options?: any | undefined | null): any
+  /**
+   * Expand graph from seed nodes at a specific snapshot point in time.
+   * This performs BFS traversal using the graph state as it was at the snapshot.
+   */
+  expandAt(collection: string, seedIds: Array<string>, snapshotId: string, options?: any | undefined | null): any
+  /**
+   * Get all ghost (deleted) nodes in a collection.
+   * Ghost nodes are entities that were deleted but remain queryable for context.
+   */
+  getGhostNodes(collection: string): any
+  /**
+   * Get ghost nodes that are related to the given seed nodes.
+   * Returns deleted entities that had edges to/from the seed nodes.
+   */
+  getRelatedGhosts(collection: string, seedIds: Array<string>): any
+  /**
+   * Expand graph from seed nodes with full temporal history.
+   *
+   * This returns not just the current graph state, but also:
+   * - The evolution of nodes across snapshots
+   * - Deltas showing what changed between snapshots
+   * - Ghost nodes that were deleted but are relevant to the query
+   *
+   * Options:
+   * - depth: Traversal depth (default: 1)
+   * - edge_types: Filter by edge types
+   * - max_nodes: Maximum number of nodes to return
+   * - snapshot_range: [from_snapshot_id, to_snapshot_id] or null for all
+   * - include_ghosts: Whether to include deleted nodes (default: false)
+   * - include_deltas: Whether to include delta details (default: false)
+   */
+  expandWithHistory(collection: string, seedIds: Array<string>, options?: any | undefined | null): any
 }

@@ -239,9 +239,10 @@ BraneDB is built on six core primitives:
 
 **Edge**: A typed relationship between documents. Edges are automatically extracted from array fields—no manual edge creation required.
 
-```
-company:acme --owns--> domain:acme.fi
-company:acme --owns--> domain:acme.com
+```mermaid
+graph LR
+    A[company:acme] -->|owns| B[domain:acme.fi]
+    A -->|owns| C[domain:acme.com]
 ```
 
 **Collection**: A namespace grouping related documents with optional schema. Collections can be configured for temporal features.
@@ -734,11 +735,24 @@ curl "http://localhost:8108/api/v1/collections/entities/documents/search?q=auth"
 Traditional diffs capture *what* changed: "Field X was modified from A to B." This is necessary but insufficient for AI applications that need to reason about *why* changes occurred.
 
 Consider a structural diff:
-```
-- OAuth2Provider (class)
-+ OIDCProvider (class)
-- AuthService.oauth2: OAuth2Provider
-+ AuthService.oidc: OIDCProvider
+
+```mermaid
+graph LR
+    subgraph Before
+        A1[OAuth2Provider]
+        B1[AuthService.oauth2]
+    end
+    subgraph After
+        A2[OIDCProvider]
+        B2[AuthService.oidc]
+    end
+    A1 -.->|replaced by| A2
+    B1 -.->|replaced by| B2
+
+    style A1 fill:#ffcccc
+    style B1 fill:#ffcccc
+    style A2 fill:#ccffcc
+    style B2 fill:#ccffcc
 ```
 
 This tells us classes were renamed/replaced, but not *why*. A semantic understanding might be: "Migrated from OAuth2 to OpenID Connect for improved security and standards compliance per security audit recommendation."
@@ -929,19 +943,20 @@ The same pipeline pattern applies to other sources—only the parser changes. Le
 
 BraneRAG stores **structure and references**, not source code:
 
-```
-STORED (Metadata)                    LINKED (Source of Truth)
-─────────────────                    ─────────────────────────
+```mermaid
+graph LR
+    subgraph STORED["STORED (Metadata)"]
+        Entity["Entity: AuthService<br/>type: class<br/>file: src/auth.ts<br/>lines: 42-156<br/>sha: abc123"]
+    end
 
-Entity: {                            → github.com/org/repo/
-  id: "AuthService",                   blob/abc123/src/auth.ts#L42
-  type: "class",
-  file_path: "src/auth.ts",
-  line_start: 42,
-  line_end: 156,
-  signature: "class AuthService",
-  commit_sha: "abc123"
-}
+    subgraph LINKED["LINKED (Source of Truth)"]
+        GitHub["github.com/org/repo/<br/>blob/abc123/src/auth.ts#L42"]
+    end
+
+    Entity -->|"references"| GitHub
+
+    style STORED fill:#e3f2fd
+    style LINKED fill:#fff3e0
 ```
 
 **Benefits:**
@@ -990,26 +1005,36 @@ BraneRAG includes an MCP (Model Context Protocol) server for native AI assistant
 
 **Example interaction with Claude Code:**
 
+```mermaid
+sequenceDiagram
+    participant User
+    participant Claude
+    participant BraneRAG
+
+    User->>Claude: "Help me understand the auth module"
+    Claude->>BraneRAG: branerag_search({ query: "auth" })
+    BraneRAG-->>Claude: [AuthService, OIDCProvider, ...]
+    Claude->>BraneRAG: branerag_expand({ entityId: "AuthService", depth: 2, includeTimeline: true })
+    BraneRAG-->>Claude: { entity, relationships, timeline }
+    Claude->>User: "The auth module centers around AuthService..."
 ```
-User: "Help me understand the auth module"
 
-Claude: [calls branerag_search({ query: "auth" })]
-        [calls branerag_expand({ entityId: "AuthService", depth: 2, includeTimeline: true })]
+**Claude's Response:**
 
-Claude: "The auth module centers around AuthService (src/auth/AuthService.ts:42).
+> The auth module centers around **AuthService** (`src/auth/AuthService.ts:42`).
+>
+> **Evolution:**
+> - PR #41: Initial OAuth2 implementation
+> - PR #42: Added OIDC support, deprecated OAuth2Provider
+> - PR #47: Removed deprecated TokenValidator
+>
+> **Current structure:**
 
-It has evolved significantly:
-- PR #41: Initial OAuth2 implementation
-- PR #42: Added OIDC support, deprecated OAuth2Provider
-- PR #47: Removed deprecated TokenValidator
-
-Current structure:
-- AuthService (main entry point)
-  ├── OIDCProvider (external auth)
-  ├── TokenValidator (JWT validation)
-  └── SessionManager (session handling)
-
-[View AuthService on GitHub](https://github.com/...)"
+```mermaid
+graph TD
+    A[AuthService] --> B[OIDCProvider]
+    A --> C[TokenValidator]
+    A --> D[SessionManager]
 ```
 
 ---

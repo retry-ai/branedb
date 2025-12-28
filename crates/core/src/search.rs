@@ -44,6 +44,14 @@ struct SortSpec {
     descending: bool,
 }
 
+/// Internal parameters for search pagination
+/// Groups limit, offset, and timing to reduce function argument count
+struct PaginationParams {
+    limit: usize,
+    offset: usize,
+    start: std::time::Instant,
+}
+
 impl SortSpec {
     fn parse(s: &str) -> Self {
         let parts: Vec<&str> = s.split(':').collect();
@@ -136,22 +144,18 @@ impl Storage {
                 })
             );
 
+        let pagination = PaginationParams {
+            limit,
+            offset,
+            start,
+        };
+
         if needs_rust_pagination {
             // Fall back to in-memory pagination for complex cases
-            self.search_with_rust_pagination(
-                collection, query, &filter, &sort_spec, limit, offset, start,
-            )
+            self.search_with_rust_pagination(collection, query, &filter, &sort_spec, pagination)
         } else {
             // OPTIMIZATION: Use SQL-side pagination with LEFT JOIN for PageRank
-            self.search_with_sql_pagination(
-                collection,
-                query,
-                sort_type,
-                sort_descending,
-                limit,
-                offset,
-                start,
-            )
+            self.search_with_sql_pagination(collection, query, sort_type, sort_descending, pagination)
         }
     }
 
@@ -162,10 +166,13 @@ impl Storage {
         query: &str,
         sort_type: &str,
         sort_descending: bool,
-        limit: usize,
-        offset: usize,
-        start: std::time::Instant,
+        pagination: PaginationParams,
     ) -> Result<SearchResult> {
+        let PaginationParams {
+            limit,
+            offset,
+            start,
+        } = pagination;
         // First, get total count for 'found' field
         let found: usize = {
             let mut count_stmt = self
@@ -260,10 +267,13 @@ impl Storage {
         query: &str,
         filter: &Option<FilterOp>,
         sort_spec: &Option<SortSpec>,
-        limit: usize,
-        offset: usize,
-        start: std::time::Instant,
+        pagination: PaginationParams,
     ) -> Result<SearchResult> {
+        let PaginationParams {
+            limit,
+            offset,
+            start,
+        } = pagination;
         // Search FTS with LEFT JOIN for PageRank (eliminates N+1 queries)
         let mut stmt = self.conn().prepare(
             r#"

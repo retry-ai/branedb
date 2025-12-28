@@ -736,22 +736,31 @@ interface TemporalSubgraph {
 
 ### 6.1 From Infrastructure to Application
 
-BraneDB provides temporal knowledge graph infrastructure. **BraneRAG** is the commercial companion that demonstrates practical application to software codebase understanding.
+BraneDB provides temporal knowledge graph infrastructure. **BraneRAG** is the commercial companion—a general-purpose temporal RAG platform that transforms evolving data sources into queryable, AI-ready knowledge graphs.
 
-BraneRAG adds:
-- GitHub/GitLab OAuth integration
-- Automatic code parsing (multi-language AST)
+While software codebases represent the primary initial focus (with deep GitHub/GitLab integration), BraneRAG's architecture supports importing data from diverse sources:
+
+**Core Platform:**
+- Universal data import API (JSON, structured documents)
 - LLM-powered semantic report generation
 - REST API for custom integrations
 - MCP Server for AI assistant integration
-- Web-based visualizer
+- Web-based visualizer with temporal navigation
+
+**Source Connectors (current and planned):**
+- **GitHub/GitLab** (primary): OAuth integration, webhook sync, AST parsing
+- **Documentation systems**: Notion, Confluence, wikis
+- **Legal databases**: Statute feeds, contract management systems
+- **Custom sources**: API-based import for proprietary systems
 
 ### 6.2 The Semantic Report Pipeline
 
+The code intelligence pipeline (GitHub/GitLab) demonstrates the general pattern:
+
 ```
 ┌─────────────┐     ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   GitHub    │────▶│   Parse     │────▶│   Build     │────▶│   LLM       │
-│   Webhook   │     │   AST       │     │   Delta     │     │   Report    │
+│   Source    │────▶│   Parse     │────▶│   Build     │────▶│   LLM       │
+│   Webhook   │     │   Content   │     │   Delta     │     │   Report    │
 └─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
                            │                                       │
                            ▼                                       ▼
@@ -761,12 +770,14 @@ BraneRAG adds:
                     └─────────────┘                         └─────────────┘
 ```
 
-When a PR merges:
+For code repositories (when a PR merges):
 1. Webhook triggers processing
 2. AST parser extracts entities (classes, functions, modules)
 3. Edges extracted from imports/references
 4. Delta computed from previous brane
 5. LLM generates semantic report explaining the change
+
+The same pipeline pattern applies to other sources—only the parser changes. Legal documents use NLP entity extraction; documentation uses heading/link structure; custom sources provide pre-structured entities via API.
 
 ### 6.3 Metadata-Only Security Model
 

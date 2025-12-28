@@ -88,6 +88,11 @@ impl Storage {
     }
 
     /// Search documents using FTS5 with optional filters and sorting
+    ///
+    /// OPTIMIZATION: Uses SQL-side pagination with LEFT JOIN for PageRank
+    /// - Reduces memory from O(total_matches) to O(limit)
+    /// - Eliminates N+1 queries for PageRank
+    /// - Pushes ORDER BY and LIMIT/OFFSET to SQLite
     pub fn search(
         &self,
         collection: &str,
@@ -108,15 +113,174 @@ impl Storage {
         // Parse sort spec
         let sort_spec = options.sort_by.as_ref().map(|s| SortSpec::parse(s));
 
-        // Search FTS and join with documents
+        // Determine sort type for SQL
+        let sort_type = match &sort_spec {
+            Some(spec) => match &spec.field {
+                SortField::Score => "score",
+                SortField::PageRank => "pagerank",
+                SortField::Field(_) => "field", // Handled in Rust for JSON fields
+            },
+            None => "score",
+        };
+
+        let sort_descending = sort_spec.as_ref().map(|s| s.descending).unwrap_or(true);
+
+        // If we have a filter or field sort, we need to handle pagination in Rust
+        // because we can't push complex JSON filters to SQLite efficiently
+        let needs_rust_pagination = filter.is_some()
+            || matches!(
+                &sort_spec,
+                Some(SortSpec {
+                    field: SortField::Field(_),
+                    ..
+                })
+            );
+
+        if needs_rust_pagination {
+            // Fall back to in-memory pagination for complex cases
+            self.search_with_rust_pagination(
+                collection,
+                query,
+                &filter,
+                &sort_spec,
+                limit,
+                offset,
+                start,
+            )
+        } else {
+            // OPTIMIZATION: Use SQL-side pagination with LEFT JOIN for PageRank
+            self.search_with_sql_pagination(
+                collection,
+                query,
+                sort_type,
+                sort_descending,
+                limit,
+                offset,
+                start,
+            )
+        }
+    }
+
+    /// Search with SQL-side pagination - optimal for simple queries
+    fn search_with_sql_pagination(
+        &self,
+        collection: &str,
+        query: &str,
+        sort_type: &str,
+        sort_descending: bool,
+        limit: usize,
+        offset: usize,
+        start: std::time::Instant,
+    ) -> Result<SearchResult> {
+        // First, get total count for 'found' field
+        let found: usize = {
+            let mut count_stmt = self.conn().prepare(
+                "SELECT COUNT(*) FROM _fts WHERE collection = ?1 AND _fts MATCH ?2",
+            )?;
+            count_stmt.query_row(params![collection, query], |row| row.get(0))?
+        };
+
+        // Build SQL with pagination pushed down and PageRank LEFT JOIN
+        // This eliminates N+1 queries for PageRank and only returns needed rows
+        let sql = if sort_type == "pagerank" {
+            if sort_descending {
+                r#"
+                SELECT d.id, d.data, ABS(bm25(_fts)) as bm25_score, COALESCE(p.rank, 0.0) as pagerank
+                FROM _fts f
+                JOIN _documents d ON f.collection = d.collection AND f.doc_id = d.id
+                LEFT JOIN _pagerank p ON p.collection = d.collection AND p.doc_id = d.id
+                WHERE f.collection = ?1 AND _fts MATCH ?2
+                ORDER BY pagerank DESC
+                LIMIT ?3 OFFSET ?4
+                "#
+            } else {
+                r#"
+                SELECT d.id, d.data, ABS(bm25(_fts)) as bm25_score, COALESCE(p.rank, 0.0) as pagerank
+                FROM _fts f
+                JOIN _documents d ON f.collection = d.collection AND f.doc_id = d.id
+                LEFT JOIN _pagerank p ON p.collection = d.collection AND p.doc_id = d.id
+                WHERE f.collection = ?1 AND _fts MATCH ?2
+                ORDER BY pagerank ASC
+                LIMIT ?3 OFFSET ?4
+                "#
+            }
+        } else {
+            // Default: sort by BM25 score
+            if sort_descending {
+                r#"
+                SELECT d.id, d.data, ABS(bm25(_fts)) as bm25_score, COALESCE(p.rank, 0.0) as pagerank
+                FROM _fts f
+                JOIN _documents d ON f.collection = d.collection AND f.doc_id = d.id
+                LEFT JOIN _pagerank p ON p.collection = d.collection AND p.doc_id = d.id
+                WHERE f.collection = ?1 AND _fts MATCH ?2
+                ORDER BY bm25_score DESC
+                LIMIT ?3 OFFSET ?4
+                "#
+            } else {
+                r#"
+                SELECT d.id, d.data, ABS(bm25(_fts)) as bm25_score, COALESCE(p.rank, 0.0) as pagerank
+                FROM _fts f
+                JOIN _documents d ON f.collection = d.collection AND f.doc_id = d.id
+                LEFT JOIN _pagerank p ON p.collection = d.collection AND p.doc_id = d.id
+                WHERE f.collection = ?1 AND _fts MATCH ?2
+                ORDER BY bm25_score ASC
+                LIMIT ?3 OFFSET ?4
+                "#
+            }
+        };
+
+        let mut stmt = self.conn().prepare(sql)?;
+        let mut rows = stmt.query(params![collection, query, limit as i64, offset as i64])?;
+
+        // Only parse documents we're actually returning
+        let mut hits = Vec::with_capacity(limit);
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let data_str: String = row.get(1)?;
+            let score: f64 = row.get(2)?;
+            let pagerank: f64 = row.get(3)?;
+
+            let data: Value = serde_json::from_str(&data_str)?;
+
+            hits.push(SearchHit {
+                id,
+                score,
+                document: data,
+                pagerank: Some(pagerank),
+            });
+        }
+
+        let search_time_ms = start.elapsed().as_millis() as u64;
+
+        Ok(SearchResult {
+            found,
+            hits,
+            search_time_ms,
+        })
+    }
+
+    /// Search with Rust-side pagination - for complex filters and field sorts
+    fn search_with_rust_pagination(
+        &self,
+        collection: &str,
+        query: &str,
+        filter: &Option<FilterOp>,
+        sort_spec: &Option<SortSpec>,
+        limit: usize,
+        offset: usize,
+        start: std::time::Instant,
+    ) -> Result<SearchResult> {
+        // Search FTS with LEFT JOIN for PageRank (eliminates N+1 queries)
         let mut stmt = self.conn().prepare(
             r#"
-            SELECT 
+            SELECT
                 d.id,
                 d.data,
-                bm25(_fts) as score
+                ABS(bm25(_fts)) as score,
+                COALESCE(p.rank, 0.0) as pagerank
             FROM _fts f
             JOIN _documents d ON f.collection = d.collection AND f.doc_id = d.id
+            LEFT JOIN _pagerank p ON p.collection = d.collection AND p.doc_id = d.id
             WHERE f.collection = ?1 AND _fts MATCH ?2
             "#,
         )?;
@@ -127,7 +291,8 @@ impl Storage {
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
             let data_str: String = row.get(1)?;
-            let score: f64 = row.get::<_, f64>(2)?.abs();
+            let score: f64 = row.get(2)?;
+            let pagerank: f64 = row.get(3)?;
             let data: Value = serde_json::from_str(&data_str)?;
 
             // Apply filter
@@ -137,14 +302,11 @@ impl Storage {
                 }
             }
 
-            // Get pagerank if needed
-            let pagerank = self.get_pagerank(collection, &id).ok().flatten();
-
             all_hits.push(SearchHit {
                 id,
                 score,
                 document: data,
-                pagerank,
+                pagerank: Some(pagerank),
             });
         }
 

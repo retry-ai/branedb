@@ -69,46 +69,36 @@ impl Storage {
 
         let now = chrono::Utc::now().timestamp();
 
-        // Collect documents into batches
-        let docs: Vec<Document> = documents.into_iter().collect();
-        for chunk in docs.chunks(batch_size) {
-            // Begin transaction for this batch
-            self.conn().execute("BEGIN IMMEDIATE", [])?;
+        // OPTIMIZATION: Stream documents without collecting into Vec first
+        // This reduces memory from O(total_documents) to O(batch_size)
+        let mut chunk: Vec<Document> = Vec::with_capacity(batch_size);
+        let mut should_stop = false;
 
-            let mut batch_success = true;
-
-            for doc in chunk {
-                let result = self.insert_document_in_batch(collection, doc, now);
-
-                match result {
-                    Ok(_) => imported += 1,
-                    Err(e) => {
-                        failed += 1;
-                        if options.return_errors {
-                            errors.push(BulkImportError {
-                                id: doc.id.clone(),
-                                error: e.to_string(),
-                            });
-                        }
-                        if !options.continue_on_error {
-                            // Rollback this batch and return
-                            self.conn().execute("ROLLBACK", [])?;
-                            batch_success = false;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            // Commit the batch if we didn't rollback
-            if batch_success || options.continue_on_error {
-                self.conn().execute("COMMIT", [])?;
-            }
-
-            // If we're not continuing on error and we had a failure, stop processing
-            if !options.continue_on_error && failed > 0 {
+        for doc in documents {
+            if should_stop {
                 break;
             }
+
+            chunk.push(doc);
+
+            if chunk.len() >= batch_size {
+                let (batch_imported, batch_failed, batch_errors, stop) =
+                    self.process_insert_batch(collection, &chunk, now, options)?;
+                imported += batch_imported;
+                failed += batch_failed;
+                errors.extend(batch_errors);
+                should_stop = stop;
+                chunk.clear();
+            }
+        }
+
+        // Process remaining documents in the last partial batch
+        if !chunk.is_empty() && !should_stop {
+            let (batch_imported, batch_failed, batch_errors, _) =
+                self.process_insert_batch(collection, &chunk, now, options)?;
+            imported += batch_imported;
+            failed += batch_failed;
+            errors.extend(batch_errors);
         }
 
         let import_time_ms = start.elapsed().as_millis() as u64;
@@ -150,46 +140,36 @@ impl Storage {
 
         let now = chrono::Utc::now().timestamp();
 
-        // Collect documents into batches
-        let docs: Vec<Document> = documents.into_iter().collect();
-        for chunk in docs.chunks(batch_size) {
-            // Begin transaction for this batch
-            self.conn().execute("BEGIN IMMEDIATE", [])?;
+        // OPTIMIZATION: Stream documents without collecting into Vec first
+        // This reduces memory from O(total_documents) to O(batch_size)
+        let mut chunk: Vec<Document> = Vec::with_capacity(batch_size);
+        let mut should_stop = false;
 
-            let mut batch_success = true;
-
-            for doc in chunk {
-                let result = self.upsert_document_in_batch(collection, doc, now);
-
-                match result {
-                    Ok(_) => imported += 1,
-                    Err(e) => {
-                        failed += 1;
-                        if options.return_errors {
-                            errors.push(BulkImportError {
-                                id: doc.id.clone(),
-                                error: e.to_string(),
-                            });
-                        }
-                        if !options.continue_on_error {
-                            // Rollback this batch and return
-                            self.conn().execute("ROLLBACK", [])?;
-                            batch_success = false;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            // Commit the batch if we didn't rollback
-            if batch_success || options.continue_on_error {
-                self.conn().execute("COMMIT", [])?;
-            }
-
-            // If we're not continuing on error and we had a failure, stop processing
-            if !options.continue_on_error && failed > 0 {
+        for doc in documents {
+            if should_stop {
                 break;
             }
+
+            chunk.push(doc);
+
+            if chunk.len() >= batch_size {
+                let (batch_imported, batch_failed, batch_errors, stop) =
+                    self.process_upsert_batch(collection, &chunk, now, options)?;
+                imported += batch_imported;
+                failed += batch_failed;
+                errors.extend(batch_errors);
+                should_stop = stop;
+                chunk.clear();
+            }
+        }
+
+        // Process remaining documents in the last partial batch
+        if !chunk.is_empty() && !should_stop {
+            let (batch_imported, batch_failed, batch_errors, _) =
+                self.process_upsert_batch(collection, &chunk, now, options)?;
+            imported += batch_imported;
+            failed += batch_failed;
+            errors.extend(batch_errors);
         }
 
         let import_time_ms = start.elapsed().as_millis() as u64;
@@ -200,6 +180,114 @@ impl Storage {
             import_time_ms,
             errors,
         })
+    }
+
+    /// Process a batch of documents for insertion within a transaction
+    /// Returns (imported_count, failed_count, errors, should_stop)
+    fn process_insert_batch(
+        &self,
+        collection: &str,
+        chunk: &[Document],
+        now: i64,
+        options: &BulkImportOptions,
+    ) -> Result<(usize, usize, Vec<BulkImportError>, bool)> {
+        let mut imported = 0;
+        let mut failed = 0;
+        let mut errors = Vec::new();
+        let mut should_stop = false;
+
+        // Begin transaction for this batch
+        self.conn().execute("BEGIN IMMEDIATE", [])?;
+        let mut batch_success = true;
+
+        for doc in chunk {
+            let result = self.insert_document_in_batch(collection, doc, now);
+
+            match result {
+                Ok(_) => imported += 1,
+                Err(e) => {
+                    failed += 1;
+                    if options.return_errors {
+                        errors.push(BulkImportError {
+                            id: doc.id.clone(),
+                            error: e.to_string(),
+                        });
+                    }
+                    if !options.continue_on_error {
+                        self.conn().execute("ROLLBACK", [])?;
+                        batch_success = false;
+                        should_stop = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Commit the batch if we didn't rollback
+        if batch_success || options.continue_on_error {
+            self.conn().execute("COMMIT", [])?;
+        }
+
+        // If we're not continuing on error and we had a failure, stop processing
+        if !options.continue_on_error && failed > 0 {
+            should_stop = true;
+        }
+
+        Ok((imported, failed, errors, should_stop))
+    }
+
+    /// Process a batch of documents for upsertion within a transaction
+    /// Returns (imported_count, failed_count, errors, should_stop)
+    fn process_upsert_batch(
+        &self,
+        collection: &str,
+        chunk: &[Document],
+        now: i64,
+        options: &BulkImportOptions,
+    ) -> Result<(usize, usize, Vec<BulkImportError>, bool)> {
+        let mut imported = 0;
+        let mut failed = 0;
+        let mut errors = Vec::new();
+        let mut should_stop = false;
+
+        // Begin transaction for this batch
+        self.conn().execute("BEGIN IMMEDIATE", [])?;
+        let mut batch_success = true;
+
+        for doc in chunk {
+            let result = self.upsert_document_in_batch(collection, doc, now);
+
+            match result {
+                Ok(_) => imported += 1,
+                Err(e) => {
+                    failed += 1;
+                    if options.return_errors {
+                        errors.push(BulkImportError {
+                            id: doc.id.clone(),
+                            error: e.to_string(),
+                        });
+                    }
+                    if !options.continue_on_error {
+                        self.conn().execute("ROLLBACK", [])?;
+                        batch_success = false;
+                        should_stop = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Commit the batch if we didn't rollback
+        if batch_success || options.continue_on_error {
+            self.conn().execute("COMMIT", [])?;
+        }
+
+        // If we're not continuing on error and we had a failure, stop processing
+        if !options.continue_on_error && failed > 0 {
+            should_stop = true;
+        }
+
+        Ok((imported, failed, errors, should_stop))
     }
 
     /// Internal method to insert a document within an existing transaction

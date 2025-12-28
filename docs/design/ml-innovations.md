@@ -1,8 +1,8 @@
 # BraneDB ML Innovations: Design Document
 
 **Status:** Proposal
-**Author:** [Your Name]
-**Date:** December 2024
+**Author:** Mika Sipilä
+**Date:** December 2025
 **Version:** 0.1
 
 ---

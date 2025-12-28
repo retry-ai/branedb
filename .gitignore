@@ -10,6 +10,7 @@ crates/node/index.d.ts
 
 # Generated
 *.html
+!crates/server/templates/**/*.html
 data/*.db
 data/*.db-journal
 crates/node/graph.html

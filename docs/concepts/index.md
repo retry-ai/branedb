@@ -50,8 +50,6 @@ Documents are JSON objects with an ID:
 - **id** — Unique identifier (recommend `type:value` format)
 - **fields** — Any JSON structure
 
-[Learn more about Documents →](/concepts/documents)
-
 ## Automatic Edge Extraction
 
 Arrays of strings that look like IDs become graph edges:
@@ -64,8 +62,6 @@ db.insert('entities', 'company:acme', {
 ```
 
 No manual edge creation needed. The graph emerges from your data.
-
-[Learn more about Graph →](/concepts/graph)
 
 ## Collections
 
@@ -81,8 +77,6 @@ Or use a single collection for all entity types (recommended for graph queries):
 ```javascript
 db.createCollection({ name: 'entities', fields: [] });
 ```
-
-[Learn more about Collections →](/concepts/collections)
 
 ## Search
 
@@ -102,8 +96,6 @@ db.search('entities', 'software', {
 });
 ```
 
-[Learn more about Search →](/concepts/search)
-
 ## Filtering
 
 Typesense-compatible filter syntax:
@@ -121,7 +113,7 @@ Typesense-compatible filter syntax:
 | `&&` | `type:company && status:active` | AND |
 | `\|\|` | `type:company \|\| type:domain` | OR |
 
-[Learn more about Filtering →](/concepts/filtering)
+See [Filter Syntax Reference](/reference/filter-syntax) for complete documentation.
 
 ## Graph Traversal
 
@@ -166,8 +158,6 @@ Use for:
 - Ranking search results
 - Detecting central entities
 
-[Learn more about PageRank →](/concepts/pagerank)
-
 ## Faceting
 
 Aggregate counts by field values:
@@ -177,8 +167,6 @@ const facets = db.facets('entities', ['type', 'status']);
 // → type: company(50), domain(120), dns(300)
 // → status: active(400), inactive(70)
 ```
-
-[Learn more about Faceting →](/concepts/faceting)
 
 ## Temporal Features (Versioning)
 
@@ -210,7 +198,7 @@ Key features:
 - **Ghost Nodes**: Track deleted entities still referenced by others
 - **Reports**: Attach LLM-generated summaries to snapshots/deltas
 
-[Learn more about Temporal Features →](/concepts/temporal)
+See [REST API Reference](/api/rest#temporal-snapshots--versioning) for complete temporal API documentation.
 
 ## Caching & Performance
 

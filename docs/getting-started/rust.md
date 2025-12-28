@@ -360,6 +360,7 @@ db.invalidate_snapshot_chains("entities");
 
 ## Next Steps
 
-- [API Reference](/api/rust) — Complete Rust API
-- [Filter Syntax](/reference/filter-syntax) — Filter grammar
-- [Path Patterns](/concepts/path-patterns) — Graph traversal
+- [Core Concepts](/concepts) — Documents, search, graph, and more
+- [Filter Syntax](/reference/filter-syntax) — Complete filter grammar
+- [Path Patterns](/concepts/path-patterns) — Graph traversal syntax
+- [REST API Reference](/api/rest) — HTTP endpoint documentation

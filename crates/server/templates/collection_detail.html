@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block nav_collections %}active{% endblock %}
+
+{% block title %}{{ collection.name }} | BraneDB Admin{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl" x-data="{ selectedDoc: null }">
+    <!-- Header -->
+    <div class="flex items-center gap-4 mb-6">
+        <a href="/admin/collections" class="text-gray-500 hover:text-gray-300">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+            </svg>
+        </a>
+        <div>
+            <h1 class="text-3xl font-bold">{{ collection.name }}</h1>
+            <div class="flex items-center gap-4 text-sm text-gray-500 mt-1">
+                <span>{{ collection.document_count }} documents</span>
+                {% if collection.has_temporal %}
+                <span class="flex items-center gap-1 text-green-400">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    {{ collection.snapshot_count }} snapshots
+                </span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Actions bar -->
+    <div class="flex items-center justify-between mb-6">
+        <div class="flex items-center gap-4">
+            <!-- Search -->
+            <div class="relative">
+                <input
+                    type="search"
+                    name="q"
+                    placeholder="Search documents..."
+                    class="w-80 bg-gray-900/50 border border-gray-700 rounded-lg pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-brane-500 focus:ring-1 focus:ring-brane-500"
+                    hx-get="/admin/partials/search/{{ collection.name }}"
+                    hx-trigger="input changed delay:300ms, search"
+                    hx-target="#document-list"
+                >
+                <svg class="w-5 h-5 text-gray-500 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+                <span class="htmx-indicator absolute right-3 top-2.5">
+                    <svg class="animate-spin w-5 h-5 text-brane-500" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                    </svg>
+                </span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <a href="/admin/visualize/{{ collection.name }}"
+               class="flex items-center gap-2 px-4 py-2 bg-brane-500 hover:bg-brane-600 text-gray-900 font-medium rounded-lg transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                </svg>
+                Visualize
+            </a>
+        </div>
+    </div>
+
+    <div class="flex gap-6">
+        <!-- Document list -->
+        <div class="flex-1 bg-gray-900/50 border border-gray-800 rounded-xl overflow-hidden">
+            <div id="document-list" class="divide-y divide-gray-800">
+                {% for doc in documents %}
+                <div
+                    class="px-6 py-4 hover:bg-gray-800/50 cursor-pointer transition-colors"
+                    hx-get="/admin/partials/documents/{{ collection.name }}/{{ doc.id }}"
+                    hx-target="#detail-panel"
+                    hx-swap="innerHTML"
+                    @click="selectedDoc = '{{ doc.id }}'"
+                    :class="{ 'bg-gray-800/50 border-l-2 border-brane-500': selectedDoc === '{{ doc.id }}' }"
+                >
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <div class="font-medium">{{ doc.label }}</div>
+                            <div class="text-sm text-gray-500 font-mono">{{ doc.id }}</div>
+                        </div>
+                        <span class="px-2.5 py-1 bg-gray-800 text-gray-400 text-xs rounded-full">
+                            {{ doc.doc_type }}
+                        </span>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <!-- Pagination -->
+            {% if total_pages > 1 %}
+            <div class="px-6 py-4 border-t border-gray-800 flex items-center justify-between">
+                <div class="text-sm text-gray-500">
+                    Page {{ page }} of {{ total_pages }}
+                </div>
+                <div class="flex gap-2">
+                    {% if page > 1 %}
+                    <a href="?page={{ page - 1 }}"
+                       class="px-3 py-1 bg-gray-800 hover:bg-gray-700 rounded text-sm">
+                        Previous
+                    </a>
+                    {% endif %}
+                    {% if page < total_pages %}
+                    <a href="?page={{ page + 1 }}"
+                       class="px-3 py-1 bg-gray-800 hover:bg-gray-700 rounded text-sm">
+                        Next
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Detail panel -->
+        <div id="detail-panel" class="w-96 bg-gray-900/50 border border-gray-800 rounded-xl p-6 sticky top-8 h-fit">
+            <div class="text-center text-gray-500 py-12">
+                <svg class="w-12 h-12 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                <p>Select a document to view details</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

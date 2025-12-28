@@ -325,7 +325,7 @@ db.invalidateSnapshotChains('entities');
 
 ## Next Steps
 
-- [Search Reference](/api/nodejs/search) — All search options
+- [Core Concepts](/concepts) — Documents, search, graph, and more
 - [Filter Syntax](/reference/filter-syntax) — Complete filter grammar
 - [Path Patterns](/concepts/path-patterns) — Graph traversal syntax
-- [Examples](/examples) — More complete examples
+- [REST API Reference](/api/rest) — HTTP endpoint documentation

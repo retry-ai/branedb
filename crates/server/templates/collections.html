@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block nav_collections %}active{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl">
+    <h1 class="text-3xl font-bold mb-2">Collections</h1>
+    <p class="text-gray-400 mb-8">Manage your document collections</p>
+
+    {% if collections.is_empty() %}
+    <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-12 text-center">
+        <svg class="w-16 h-16 mx-auto mb-4 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
+        </svg>
+        <h3 class="text-lg font-medium mb-2">No collections yet</h3>
+        <p class="text-gray-500 mb-4">Create your first collection using the API</p>
+        <code class="text-sm bg-gray-800 px-4 py-2 rounded-lg text-brane-400">
+            POST /collections { "name": "my_collection", "fields": [] }
+        </code>
+    </div>
+    {% else %}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for collection in collections %}
+        <a href="/admin/collections/{{ collection.name }}"
+           class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 hover-card hover:border-gray-700">
+            <div class="flex items-start justify-between mb-4">
+                <div class="w-12 h-12 bg-gradient-to-br from-brane-500/20 to-brane-600/20 rounded-xl flex items-center justify-center">
+                    <svg class="w-6 h-6 text-brane-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7c-2 0-3 1-3 3z"/>
+                    </svg>
+                </div>
+                {% if collection.has_temporal %}
+                <span class="px-2.5 py-1 bg-green-900/50 text-green-400 text-xs rounded-full">
+                    Temporal
+                </span>
+                {% endif %}
+            </div>
+
+            <h3 class="font-semibold text-lg mb-1">{{ collection.name }}</h3>
+
+            <div class="flex items-center gap-4 text-sm text-gray-500">
+                <span>{{ collection.document_count }} docs</span>
+                {% if collection.has_temporal %}
+                <span>{{ collection.snapshot_count }} snapshots</span>
+                {% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -2,9 +2,9 @@
 
 **White Paper v0.1 (Draft)**
 
-**Date:** December 2024
+**Date:** December 2025
 **Status:** Draft
-**Authors:** [Your Name]
+**Authors:** Mika Sipilä
 
 ---
 
@@ -870,88 +870,98 @@ Current structure:
 
 ## 7. Evaluation
 
-<!-- TODO: This section requires benchmarks to be run -->
+### 7.1 Benchmarking Philosophy
 
-### 7.1 Performance Benchmarks
+BraneDB sits at an intersection of capabilities: search (like Typesense), graph (like Neo4j), and temporal versioning (like Datomic). Pure speed benchmarks against specialized systems would be misleading—they're optimized for a single domain while BraneDB integrates multiple capabilities.
 
-**Experimental Setup**
+We therefore employ **feature-equivalent benchmarking**: comparing systems when configured to provide equivalent functionality. This reveals the true cost of achieving BraneDB's feature set with alternative approaches.
 
-- Hardware: [TODO: Specify test machine]
-- Dataset: [TODO: Specify dataset size and characteristics]
-- Comparison systems: [TODO: Specify baseline]
+### 7.2 Feature Profiles
 
-**Insert Throughput**
+| Profile | Features Required | BraneDB | Alternative Stack |
+|---------|-------------------|---------|-------------------|
+| **Basic Search** | FTS only | Single query | Typesense/Meilisearch |
+| **Search + Filter** | FTS + complex filters | Single query | Typesense |
+| **Search + Graph** | FTS → graph expansion | Single query | Typesense + Neo4j (2 services) |
+| **Full Pipeline** | FTS → filter → graph → PageRank → sort | Single query | Typesense + Neo4j + custom code |
+| **Temporal Query** | Historical state + diff | Native `.at()` API | Manual snapshots or Datomic |
 
-| Operation | Documents/sec | Notes |
-|-----------|---------------|-------|
-| Single insert | [TODO] | With edge extraction |
-| Bulk import (10K) | [TODO] | With snapshot creation |
-| Bulk import (100K) | [TODO] | |
+For use cases requiring multiple features, BraneDB's integrated approach eliminates:
+- Inter-service network latency
+- Data synchronization complexity
+- Operational overhead of multiple systems
 
-**Search Latency**
+### 7.3 Performance Benchmarks
 
-| Query Type | p50 | p95 | p99 |
-|------------|-----|-----|-----|
-| Simple text search | [TODO] | [TODO] | [TODO] |
-| Search + filter | [TODO] | [TODO] | [TODO] |
-| Search + sort | [TODO] | [TODO] | [TODO] |
+**Deployment Modes**
 
-**Graph Expansion**
+BraneDB supports two storage modes:
+- **Memory mode** (`:memory:`): Maximum performance for development and small datasets
+- **File mode**: Persistent SQLite with WAL for production workloads
 
-| Depth | Max Nodes | Latency (ms) |
-|-------|-----------|--------------|
-| 1 | 100 | [TODO] |
-| 2 | 500 | [TODO] |
-| 3 | 1000 | [TODO] |
+**Preliminary Results** (500 company dataset with relationships)
 
-**Temporal Query Overhead**
+| Phase | Duration | Documents | Throughput |
+|-------|----------|-----------|------------|
+| Database initialization | 107ms | - | - |
+| Bulk import (classifications) | 492ms | 1,806 | 3,671/s |
+| PageRank computation | 8.3s | 1,806 nodes | - |
+| Company import (6 rounds) | 38.7s | 3,000 | 45-2,285/s* |
+| Company PageRank | 2.6s | 3,000 nodes | - |
+| Temporal queries | 17.2ms | - | - |
+| **Total** | **47.2s** | **4,806** | **101.8/s** |
 
-| Query Type | HEAD | Historical | Overhead |
-|------------|------|------------|----------|
-| Get document | [TODO] | [TODO] | [TODO] |
-| Search | [TODO] | [TODO] | [TODO] |
-| Expand | [TODO] | [TODO] | [TODO] |
+*Throughput varies by import complexity (basic info vs. full metadata with edges)
 
-### 7.2 Storage Efficiency
+**Memory Usage**
+- Heap used: 17.1 MB
+- Heap total: 19.7 MB
+- RSS: 64.0 MB
 
-**Temporal Overhead**
+[TODO: Additional benchmarks at scale - 100K, 1M documents]
 
-| Configuration | Base Size | With 10 Branes | With 100 Branes |
-|---------------|-----------|----------------|-----------------|
-| Full materialization | [TODO] | [TODO] | [TODO] |
-| Delta-only | [TODO] | [TODO] | [TODO] |
-| Hybrid (every 10) | [TODO] | [TODO] | [TODO] |
+### 7.4 Operational Comparison
 
-### 7.3 Utility Evaluation
+| Metric | BraneDB | Typesense + Neo4j |
+|--------|---------|-------------------|
+| Services to deploy | 1 | 2+ |
+| Config files | 0 | 2+ |
+| Data sync complexity | N/A | High |
+| Single-file backup | ✓ | ✗ |
+| Embedded option | ✓ | ✗ |
 
-**Case Study: Software Codebase Analysis**
+### 7.5 Honest Positioning
 
-[TODO: Describe a real codebase analyzed with BraneDB, demonstrating:
-- Time to index
-- Query examples and results
-- Timeline/evolution insights discovered
-- Comparison with static analysis]
+We acknowledge trade-offs explicitly:
 
-**Case Study: Competitive Intelligence**
+```
+                Speed     Features    Simplicity
+              ─────────  ──────────  ───────────
+Typesense       ██████      ██          ████
+Neo4j           ████        ████        ██
+BraneDB         ███         ██████      ██████
+ES + Neo4j      ████        █████       █
+```
 
-[TODO: If applicable, describe SEO/competitive use case]
+**On raw FTS throughput**, specialized search engines like Typesense are faster. **However**, BraneDB provides graph traversal, PageRank, and temporal features for that cost—capabilities that would otherwise require multiple services and complex integration.
 
-### 7.4 Comparison with Alternatives
+### 7.6 Temporal Feature Benchmarks
 
-**vs. Neo4j with Manual Versioning**
+Temporal features represent largely **uncontested territory**—most competitors don't offer native temporal capabilities.
 
-[TODO: Qualitative and quantitative comparison]
+| Operation | Latency | Notes |
+|-----------|---------|-------|
+| Point-in-time query (`.at()`) | ~17ms | Retrieves historical state |
+| Delta computation | [TODO] | Automatic on snapshot creation |
+| Timeline retrieval | [TODO] | Full entity history |
+| Ghost node query | [TODO] | Soft-deleted entity access |
 
-**vs. GraphRAG**
+### 7.7 Limitations
 
-[TODO: Feature comparison for same use case]
-
-### 7.5 Limitations
-
-**Current Scale Limits**
-- Tested up to [TODO] documents
-- [TODO] branes in history
+**Current Scale**
+- Tested up to ~5K documents with preliminary benchmarks
 - Single-machine only (no distributed mode)
+- [TODO: Test at 100K, 1M scale]
 
 **Not Yet Implemented**
 - Branching (git-like parallel histories)
@@ -1378,4 +1388,4 @@ db.setStringReport('entities', oldBrane, newBrane, 'summary', {
 ---
 
 *Document Version: 0.1 (Draft)*
-*Last Updated: December 2024*
+*Last Updated: December 2025*

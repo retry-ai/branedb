@@ -74,12 +74,24 @@
     .carousel-container {
         perspective: 1200px;
         perspective-origin: center center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .carousel-stage {
+        position: relative;
+        width: 60%;
+        height: 85%;
+        transform-style: preserve-3d;
     }
 
     .brane-panel {
         position: absolute;
         width: 100%;
         height: 100%;
+        left: 0;
+        top: 0;
         border: 2px solid #30363d;
         border-radius: 12px;
         background: linear-gradient(145deg, #161b22 0%, #0d1117 100%);
@@ -87,39 +99,44 @@
         transform-style: preserve-3d;
         transition: all 0.5s ease;
         overflow: hidden;
+        display: flex;
+        flex-direction: column;
     }
 
     .brane-panel.active {
+        transform: translateX(0) scale(1) rotateY(0deg);
         border-color: #f0883e;
         box-shadow: 0 15px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(240, 136, 62, 0.15);
         z-index: 100;
+        opacity: 1;
     }
 
     .brane-panel.prev {
-        transform: translateX(-85%) scale(0.85) rotateY(25deg);
-        opacity: 0.6;
+        transform: translateX(-75%) scale(0.75) rotateY(25deg);
+        opacity: 0.7;
         z-index: 50;
     }
 
     .brane-panel.next {
-        transform: translateX(85%) scale(0.85) rotateY(-25deg);
-        opacity: 0.6;
+        transform: translateX(75%) scale(0.75) rotateY(-25deg);
+        opacity: 0.7;
         z-index: 50;
     }
 
     .brane-panel.far-prev {
-        transform: translateX(-150%) scale(0.7) rotateY(35deg);
-        opacity: 0.3;
+        transform: translateX(-130%) scale(0.6) rotateY(35deg);
+        opacity: 0.4;
         z-index: 25;
     }
 
     .brane-panel.far-next {
-        transform: translateX(150%) scale(0.7) rotateY(-35deg);
-        opacity: 0.3;
+        transform: translateX(130%) scale(0.6) rotateY(-35deg);
+        opacity: 0.4;
         z-index: 25;
     }
 
     .brane-panel.hidden {
+        transform: translateX(-200%) scale(0.4);
         opacity: 0;
         pointer-events: none;
     }
@@ -383,40 +400,43 @@
                 <g id="strings-group"></g>
             </svg>
 
-            <!-- Brane panels -->
-            <template x-for="(brane, idx) in braneData" :key="brane.id">
-                <div class="brane-panel"
-                     :class="getBraneClass(idx)"
-                     @click="if (idx !== currentBraneIndex) navigateToBrane(idx)">
-                    <!-- Header -->
-                    <div class="brane-header">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <div class="text-lg font-semibold" :class="idx === currentBraneIndex ? 'text-brane-400' : 'text-blue-400'"
-                                     x-text="brane.name || ('Snapshot ' + (braneData.length - idx))"></div>
-                                <div class="text-xs text-gray-500 mt-0.5" x-text="formatDate(brane.created_at)"></div>
+            <!-- Carousel stage -->
+            <div class="carousel-stage">
+                <!-- Brane panels -->
+                <template x-for="(brane, idx) in braneData" :key="brane.id">
+                    <div class="brane-panel"
+                         :class="getBraneClass(idx)"
+                         @click="if (idx !== currentBraneIndex) navigateToBrane(idx)">
+                        <!-- Header -->
+                        <div class="brane-header">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <div class="text-lg font-semibold" :class="idx === currentBraneIndex ? 'text-brane-400' : 'text-blue-400'"
+                                         x-text="brane.name || ('Snapshot ' + (braneData.length - idx))"></div>
+                                    <div class="text-xs text-gray-500 mt-0.5" x-text="formatDate(brane.created_at)"></div>
+                                </div>
+                                <div class="text-sm text-gray-400" x-text="(brane.docCount || '?') + ' docs'"></div>
                             </div>
-                            <div class="text-sm text-gray-400" x-text="(brane.docCount || '?') + ' docs'"></div>
+                            <!-- Change badges -->
+                            <div x-show="brane.delta" class="flex gap-2 mt-2">
+                                <span x-show="brane.delta?.summary?.created > 0" class="change-badge created">
+                                    +<span x-text="brane.delta?.summary?.created"></span>
+                                </span>
+                                <span x-show="brane.delta?.summary?.modified > 0" class="change-badge modified">
+                                    ~<span x-text="brane.delta?.summary?.modified"></span>
+                                </span>
+                                <span x-show="brane.delta?.summary?.deleted > 0" class="change-badge deleted">
+                                    -<span x-text="brane.delta?.summary?.deleted"></span>
+                                </span>
+                            </div>
                         </div>
-                        <!-- Change badges -->
-                        <div x-show="brane.delta" class="flex gap-2 mt-2">
-                            <span x-show="brane.delta?.summary?.created > 0" class="change-badge created">
-                                +<span x-text="brane.delta?.summary?.created"></span>
-                            </span>
-                            <span x-show="brane.delta?.summary?.modified > 0" class="change-badge modified">
-                                ~<span x-text="brane.delta?.summary?.modified"></span>
-                            </span>
-                            <span x-show="brane.delta?.summary?.deleted > 0" class="change-badge deleted">
-                                -<span x-text="brane.delta?.summary?.deleted"></span>
-                            </span>
+                        <!-- Graph canvas for this brane -->
+                        <div class="flex-1 relative bg-gray-900/50">
+                            <svg :id="'brane-svg-' + idx" class="w-full h-full"></svg>
                         </div>
                     </div>
-                    <!-- Graph canvas for this brane -->
-                    <div class="flex-1 relative bg-gray-900/50">
-                        <svg :id="'brane-svg-' + idx" class="w-full h-full"></svg>
-                    </div>
-                </div>
-            </template>
+                </template>
+            </div>
 
             <!-- Navigation arrows -->
             <button class="nav-arrow prev" @click="navigatePrev()" :disabled="currentBraneIndex === 0">
@@ -440,6 +460,27 @@
                 </template>
             </div>
 
+            <!-- Search controls for temporal view -->
+            <div class="absolute bottom-20 left-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-3 w-64 z-50">
+                <input type="text" x-model="temporalSearchQuery" @input="filterTemporalNodes()"
+                       placeholder="Filter nodes..."
+                       class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
+                <div class="flex gap-2 mt-2">
+                    <label class="flex items-center gap-1.5 text-xs text-gray-400">
+                        <input type="checkbox" x-model="showCreated" @change="renderBraneGraphs()" class="rounded bg-gray-700 border-gray-600">
+                        <span class="text-green-400">Created</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 text-xs text-gray-400">
+                        <input type="checkbox" x-model="showModified" @change="renderBraneGraphs()" class="rounded bg-gray-700 border-gray-600">
+                        <span class="text-yellow-400">Modified</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 text-xs text-gray-400">
+                        <input type="checkbox" x-model="showDeleted" @change="renderBraneGraphs()" class="rounded bg-gray-700 border-gray-600">
+                        <span class="text-red-400">Deleted</span>
+                    </label>
+                </div>
+            </div>
+
             <!-- Empty state -->
             <div x-show="braneData.length === 0" class="absolute inset-0 flex items-center justify-center">
                 <div class="text-center text-gray-500">
@@ -453,9 +494,9 @@
             </div>
         </div>
 
-        <!-- Side panel for changes (temporal mode) -->
-        <div x-show="viewMode === 'temporal' && currentBrane?.delta"
-             class="w-80 bg-gray-900/95 border-l border-gray-800 p-4 overflow-y-auto">
+        <!-- Side panel for changes (temporal mode) - Always show in temporal mode -->
+        <div x-show="viewMode === 'temporal'"
+             class="w-80 bg-gray-900/95 border-l border-gray-800 p-4 overflow-y-auto flex-shrink-0">
             <h3 class="font-semibold mb-4 flex items-center gap-2">
                 <svg class="w-5 h-5 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -537,6 +578,10 @@ function graphVisualizer() {
         braneData: [],
         currentBraneIndex: 0,
         selectedChange: null,
+        temporalSearchQuery: '',
+        showCreated: true,
+        showModified: true,
+        showDeleted: true,
 
         simulation: null,
         svg: null,
@@ -607,6 +652,11 @@ function graphVisualizer() {
             this.renderStringConnections();
         },
 
+        filterTemporalNodes() {
+            // Re-render with current filter
+            this.renderBraneGraphs();
+        },
+
         renderStringConnections() {
             const svg = d3.select('#string-svg');
             const stringsGroup = svg.select('#strings-group');
@@ -615,16 +665,17 @@ function graphVisualizer() {
             if (this.braneData.length < 2) return;
 
             const container = document.querySelector('.carousel-container');
-            if (!container) return;
+            const stage = document.querySelector('.carousel-stage');
+            if (!container || !stage) return;
 
-            const width = container.clientWidth;
-            const height = container.clientHeight;
-            const centerX = width / 2;
-            const centerY = height / 2;
+            const containerWidth = container.clientWidth;
+            const containerHeight = container.clientHeight;
+            const centerX = containerWidth / 2;
+            const centerY = containerHeight / 2;
 
-            // Calculate brane panel positions based on carousel layout
-            const panelWidth = width * 0.75;
-            const panelHeight = height * 0.85;
+            // Stage is 60% of container width
+            const stageWidth = stage.clientWidth;
+            const panelWidth = stageWidth;
 
             // Draw strings between visible branes
             for (let i = 0; i < this.braneData.length - 1; i++) {
@@ -643,11 +694,11 @@ function graphVisualizer() {
                 // Calculate x positions based on carousel transform
                 const getXPos = (diff) => {
                     if (diff === 0) return centerX;
-                    if (diff === -1) return centerX - width * 0.42;
-                    if (diff === 1) return centerX + width * 0.42;
-                    if (diff === -2) return centerX - width * 0.75;
-                    if (diff === 2) return centerX + width * 0.75;
-                    return diff < 0 ? -100 : width + 100;
+                    if (diff === -1) return centerX - panelWidth * 0.75;
+                    if (diff === 1) return centerX + panelWidth * 0.75;
+                    if (diff === -2) return centerX - panelWidth * 1.3;
+                    if (diff === 2) return centerX + panelWidth * 1.3;
+                    return diff < 0 ? -100 : containerWidth + 100;
                 };
 
                 const getOpacity = (diff) => {
@@ -907,9 +958,32 @@ function graphVisualizer() {
                 .on('zoom', (event) => g.attr('transform', event.transform));
             svg.call(zoom);
 
+            // Filter nodes based on search and change type filters
+            let filteredNodes = brane.nodes;
+
+            // Apply search filter
+            if (this.temporalSearchQuery) {
+                const q = this.temporalSearchQuery.toLowerCase();
+                filteredNodes = filteredNodes.filter(n =>
+                    n.label.toLowerCase().includes(q) ||
+                    n.id.toLowerCase().includes(q)
+                );
+            }
+
+            // Apply change type filters (only if there's a delta)
+            if (brane.delta) {
+                filteredNodes = filteredNodes.filter(n => {
+                    if (!n.changeStatus) return true; // Show unchanged nodes
+                    if (n.changeStatus === 'created' && !this.showCreated) return false;
+                    if (n.changeStatus === 'modified' && !this.showModified) return false;
+                    if (n.changeStatus === 'deleted' && !this.showDeleted) return false;
+                    return true;
+                });
+            }
+
             // Initialize positions
-            const nodeData = brane.nodes.map((n, i) => {
-                const angle = (2 * Math.PI * i) / brane.nodes.length;
+            const nodeData = filteredNodes.map((n, i) => {
+                const angle = (2 * Math.PI * i) / filteredNodes.length;
                 const radius = Math.min(width, height) * 0.3;
                 return {
                     ...n,
@@ -918,7 +992,11 @@ function graphVisualizer() {
                 };
             });
 
-            const edgeData = brane.edges.map(e => ({ ...e }));
+            // Filter edges to only include those between visible nodes
+            const nodeIds = new Set(filteredNodes.map(n => n.id));
+            const edgeData = brane.edges.filter(e =>
+                nodeIds.has(e.source) && nodeIds.has(e.target)
+            ).map(e => ({ ...e }));
 
             // Simulation
             const simulation = d3.forceSimulation(nodeData)

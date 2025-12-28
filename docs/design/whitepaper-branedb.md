@@ -30,46 +30,37 @@ Knowledge graphs have become essential infrastructure for AI applications, enabl
 
 ### Conceptual Overview
 
-```
-                                    TIME →
-    ════════════════════════════════════════════════════════════════
+```mermaid
+graph LR
+    subgraph B1["BRANE 1 (Jan)"]
+        A1[A] --> B1a[B]
+        B1a --> C1[C]
+    end
 
-    ┌─────────────┐        ┌─────────────┐        ┌─────────────┐
-    │   BRANE 1   │        │   BRANE 2   │        │   BRANE 3   │
-    │  (t=Jan)    │        │  (t=Feb)    │        │  (t=Mar)    │
-    │             │        │             │        │             │
-    │  ┌───┐      │        │  ┌───┐      │        │  ┌───┐      │
-    │  │ A │──┐   │        │  │ A │──┐   │        │  │A' │──┐   │
-    │  └───┘  │   │        │  └───┘  │   │        │  └───┘  │   │
-    │         ▼   │        │         ▼   │        │         ▼   │
-    │       ┌───┐ │        │       ┌───┐ │        │       ┌───┐ │
-    │       │ B │ │        │       │B' │ │        │       │B' │ │
-    │       └───┘ │        │       └───┘ │        │       └───┘ │
-    │         │   │        │         │   │        │         │   │
-    │         ▼   │        │         ▼   │        │         ▼   │
-    │       ┌───┐ │        │       ┌───┐ │        │       ┌┄┄┄┐ │
-    │       │ C │ │        │       │ C │ │        │       ┆ C ┆ │ ← Ghost
-    │       └───┘ │        │       └───┘ │        │       └┄┄┄┘ │   (deleted)
-    └─────────────┘        └─────────────┘        └─────────────┘
-            │                      │
-            │    STRING 1→2        │    STRING 2→3
-            │   ┌──────────────┐   │   ┌──────────────┐
-            └──▶│ B modified   │──▶└──▶│ A modified   │
-                │ +2 fields    │       │ C deleted    │
-                │ Report: ...  │       │ Report: ...  │
-                └──────────────┘       └──────────────┘
+    subgraph B2["BRANE 2 (Feb)"]
+        A2[A] --> B2a["B'"]
+        B2a --> C2[C]
+    end
 
-    ════════════════════════════════════════════════════════════════
+    subgraph B3["BRANE 3 (Mar)"]
+        A3["A'"] --> B3a["B'"]
+        B3a -.-> C3["C (ghost)"]
+    end
 
-    SURFACE (Query Layer)           BULK (Graph Layer)
-    ─────────────────────           ──────────────────
-    • Full-text search              • BFS expansion
-    • Filtering                     • Path traversal
-    • Sorting                       • PageRank
-    • Faceting                      • Temporal overlay
+    B1 -->|"STRING 1→2<br/>B modified"| B2
+    B2 -->|"STRING 2→3<br/>A modified, C deleted"| B3
+
+    style C3 stroke-dasharray: 5 5
 ```
 
-**Branes** capture point-in-time snapshots. **Strings** capture semantic transformations between them. **Ghosts** preserve deleted entities for context. The **Surface** provides search/filter operations; the **Bulk** provides graph traversal—both work across time.
+| SURFACE (Query Layer) | BULK (Graph Layer) |
+|----------------------|-------------------|
+| Full-text search | BFS expansion |
+| Filtering | Path traversal |
+| Sorting | PageRank |
+| Faceting | Temporal overlay |
+
+**Branes** capture point-in-time snapshots. **Strings** capture semantic transformations between them. **Ghosts** (dashed) preserve deleted entities for context. The **Surface** provides search/filter operations; the **Bulk** provides graph traversal—both work across time.
 
 ---
 
@@ -345,27 +336,27 @@ This separation mirrors how users actually think about knowledge: sometimes you 
 
 BraneDB's temporal model uses a chain structure with copy-on-write storage:
 
+```mermaid
+graph TB
+    B1["🔷 Brane 1 [Full]<br/>A, B, C"]
+    B2["⬡ Brane 2 [Delta]<br/>+D, B*"]
+    B3["⬡ Brane 3 [Delta]<br/>+E, -C"]
+    B4["🔷 Brane 4 [Full]<br/>A, B*, D, E"]
+    B5["⬡ Brane 5 [Delta]<br/>A*, +F"]
+    B6["🔷 Brane 6 [Full]<br/>A*, B*, D, E, F"]
+
+    B1 -->|"String 1→2"| B2
+    B2 -->|"String 2→3"| B3
+    B3 -->|"String 3→4"| B4
+    B4 -->|"String 4→5"| B5
+    B5 -->|"String 5→6"| B6
+
+    style B1 fill:#4CAF50,color:#fff
+    style B4 fill:#4CAF50,color:#fff
+    style B6 fill:#2196F3,color:#fff
 ```
-Brane 1: [Full] A, B, C              ← Always materialized (first)
-    │
-    └── String 1→2
-    │
-Brane 2: [Delta] +D, B*              ← Delta only (D added, B modified)
-    │
-    └── String 2→3
-    │
-Brane 3: [Delta] +E, -C              ← Delta only (E added, C deleted)
-    │
-    └── String 3→4
-    │
-Brane 4: [Full] A, B*, D, E          ← Materialization point
-    │
-    └── String 4→5
-    │
-Brane 5: [Delta] A*, +F              ← Delta only
-    │
-Brane 6: [Full] A*, B*, D, E, F      ← HEAD (always fully materialized)
-```
+
+**Legend:** 🔷 = Fully materialized (anchor/materialization point), ⬡ = Delta only, 🔵 = HEAD
 
 **Key properties:**
 
@@ -380,11 +371,25 @@ Brane 6: [Full] A*, B*, D, E, F      ← HEAD (always fully materialized)
 
 Entities progress through a lifecycle tracked across branes:
 
-```
-Brane 1    Brane 2    Brane 3    Brane 4    Brane 5
-   ●          ●          ●          ●          ◌      (entity lifecycle)
-created    active    modified   modified   deleted
-                                            (ghost)
+```mermaid
+graph LR
+    B1((●))
+    B2((●))
+    B3((●))
+    B4((●))
+    B5((◌))
+
+    B1 --> B2 --> B3 --> B4 --> B5
+
+    subgraph " "
+        B1 --- L1["created"]
+        B2 --- L2["active"]
+        B3 --- L3["modified"]
+        B4 --- L4["modified"]
+        B5 --- L5["deleted<br/>(ghost)"]
+    end
+
+    style B5 stroke-dasharray: 5 5
 ```
 
 When an entity is deleted, it becomes a **ghost**—soft-deleted but queryable. This preserves several important capabilities:
@@ -502,44 +507,41 @@ BraneDB's architecture follows four guiding principles:
 
 ### 4.2 System Overview
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         APPLICATION LAYER                        │
-├─────────────────────────────────────────────────────────────────┤
-│  Rust Library    │    Node.js Binding    │    REST API Server   │
-│  (branedb-core)  │    (branedb-node)     │    (branedb-server)  │
-└───────┬──────────┴─────────┬─────────────┴──────────┬───────────┘
-        │                    │                        │
-        ▼                    ▼                        ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                         BRANEDB API                              │
-├─────────────────────────────────────────────────────────────────┤
-│  Collections  │  Documents  │  Branes  │  Strings  │  Reports   │
-│  (CRUD)       │  (CRUD)     │  (CRUD)  │  (Query)  │  (CRUD)    │
-├─────────────────────────────────────────────────────────────────┤
-│                      QUERY ENGINE                                │
-├─────────────────────────────────────────────────────────────────┤
-│  Full-Text    │  Graph      │  Path      │  Temporal  │  Page   │
-│  Search       │  Expansion  │  Traversal │  Queries   │  Rank   │
-│  (FTS5/BM25)  │  (BFS)      │  (Patterns)│  (at/delta)│         │
-└───────┬───────┴──────┬──────┴──────┬─────┴──────┬─────┴────┬────┘
-        │              │             │            │          │
-        ▼              ▼             ▼            ▼          ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      STORAGE ENGINE                              │
-├─────────────────────────────────────────────────────────────────┤
-│  _collections  │  _branes  │  _document_states  │  _strings     │
-│  _documents    │  _edges   │  _brane_reports    │  _ghosts      │
-├─────────────────────────────────────────────────────────────────┤
-│                      LRU CACHE LAYER                             │
-│  Document Cache (10K default)  │  Snapshot Chain Cache (1K)     │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-                    ┌─────────────────┐
-                    │     SQLite      │
-                    │   (Embedded)    │
-                    └─────────────────┘
+```mermaid
+graph TB
+    subgraph APP["APPLICATION LAYER"]
+        Rust["Rust Library<br/>(branedb-core)"]
+        Node["Node.js Binding<br/>(branedb-node)"]
+        REST["REST API Server<br/>(branedb-server)"]
+    end
+
+    subgraph API["BRANEDB API"]
+        Collections["Collections (CRUD)"]
+        Documents["Documents (CRUD)"]
+        Branes["Branes (CRUD)"]
+        Strings["Strings (Query)"]
+        Reports["Reports (CRUD)"]
+    end
+
+    subgraph QUERY["QUERY ENGINE"]
+        FTS["Full-Text Search<br/>(FTS5/BM25)"]
+        Graph["Graph Expansion<br/>(BFS)"]
+        Path["Path Traversal<br/>(Patterns)"]
+        Temporal["Temporal Queries<br/>(at/delta)"]
+        PageRank["PageRank"]
+    end
+
+    subgraph STORAGE["STORAGE ENGINE"]
+        Tables["_collections, _documents, _branes<br/>_edges, _document_states, _strings<br/>_brane_reports, _ghosts"]
+        Cache["LRU CACHE LAYER<br/>Document Cache (10K) | Snapshot Chain Cache (1K)"]
+    end
+
+    SQLite[(SQLite<br/>Embedded)]
+
+    Rust & Node & REST --> API
+    API --> QUERY
+    QUERY --> STORAGE
+    STORAGE --> SQLite
 ```
 
 ### 4.3 Storage Layer
@@ -905,17 +907,13 @@ While software codebases represent the primary initial focus (with deep GitHub/G
 
 The code intelligence pipeline (GitHub/GitLab) demonstrates the general pattern:
 
-```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   Source    │────▶│   Parse     │────▶│   Build     │────▶│   LLM       │
-│   Webhook   │     │   Content   │     │   Delta     │     │   Report    │
-└─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
-                           │                                       │
-                           ▼                                       ▼
-                    ┌─────────────┐                         ┌─────────────┐
-                    │  Entities   │                         │   String    │
-                    │  + Edges    │                         │   Report    │
-                    └─────────────┘                         └─────────────┘
+```mermaid
+graph LR
+    A[Source<br/>Webhook] --> B[Parse<br/>Content]
+    B --> C[Build<br/>Delta]
+    C --> D[LLM<br/>Report]
+    B --> E[(Entities<br/>+ Edges)]
+    D --> F[(String<br/>Report)]
 ```
 
 For code repositories (when a PR merges):
@@ -1082,14 +1080,12 @@ BraneDB supports two storage modes:
 
 We acknowledge trade-offs explicitly:
 
-```
-                Speed     Features    Simplicity
-              ─────────  ──────────  ───────────
-Typesense       ██████      ██          ████
-Neo4j           ████        ████        ██
-BraneDB         ███         ██████      ██████
-ES + Neo4j      ████        █████       █
-```
+| System | Speed | Features | Simplicity |
+|--------|-------|----------|------------|
+| Typesense | ██████ High | ██ Low | ████ Medium |
+| Neo4j | ████ Medium | ████ Medium | ██ Low |
+| **BraneDB** | ███ Moderate | ██████ **High** | ██████ **High** |
+| ES + Neo4j | ████ Medium | █████ High | █ Very Low |
 
 **On raw FTS throughput**, specialized search engines like Typesense are faster. **However**, BraneDB provides graph traversal, PageRank, and temporal features for that cost—capabilities that would otherwise require multiple services and complex integration.
 
@@ -1183,27 +1179,30 @@ Instead of just listing changed triples, a String can summarize *why* a communit
 
 ### 8.7 Market Positioning
 
+```mermaid
+quadrantChart
+    title Market Positioning
+    x-axis No LLM Integration --> Rich LLM Integration
+    y-axis Static/No Versioning --> Temporal Versioning
+    quadrant-1 BraneDB Target
+    quadrant-2 Temporal DB
+    quadrant-3 Traditional DB
+    quadrant-4 LLM Memory
+    Fluree: [0.25, 0.85]
+    BraneDB: [0.85, 0.9]
+    TerminusDB: [0.15, 0.45]
+    XTDB: [0.2, 0.5]
+    Zep/Graphiti: [0.8, 0.4]
+    Neo4j: [0.3, 0.15]
+    Memgraph: [0.35, 0.2]
+    GraphRAG: [0.7, 0.1]
 ```
-                     Temporal Versioning
-                            ▲
-                            │
-              Fluree ───────┼─────── BraneDB
-              (time-travel  │        (Branes + Strings +
-               no semantic) │         semantic diffs)
-                            │
-    ────────────────────────┼────────────────────────
-    No LLM                  │                Rich LLM
-    Integration             │                Integration
-                            │
-              TerminusDB ───┼─────── Zep/Graphiti
-              XTDB          │        (temporal but
-              (versioning,  │         chat-focused)
-               no AI)       │
-                            │
-                            ▼
-                     Static/No Versioning
-                     (Neo4j, Memgraph, GraphRAG)
-```
+
+**Quadrant Analysis:**
+- **Top-right (BraneDB)**: Full temporal versioning + rich LLM integration for knowledge base evolution
+- **Top-left (Fluree, TerminusDB)**: Strong versioning, minimal AI integration
+- **Bottom-right (Zep/Graphiti)**: LLM-focused but chat-centric, limited versioning
+- **Bottom-left (Neo4j, GraphRAG)**: Static snapshots, varying LLM integration
 
 BraneDB occupies a unique position: full temporal versioning with semantic understanding of changes and LLM integration for knowledge base (not just chat) evolution. No existing system combines these capabilities.
 
@@ -1320,16 +1319,17 @@ Some initiatives already model evolving scientific knowledge [29]. Adding RAG en
 
 ### 9.7 Vertical Expansion Strategy
 
-```
-Phase 1: Software Development (current focus)
-         ↓
-Phase 2: Competitive Intelligence / SEO
-         ↓
-Phase 3: Legal (proven demand, high value per user)
-         ↓
-Phase 4: Financial / Regulatory
-         ↓
-Phase 5: Medical (high value but complex compliance)
+```mermaid
+graph TB
+    P1["Phase 1: Software Development<br/>(current focus)"]
+    P2["Phase 2: Competitive Intelligence / SEO"]
+    P3["Phase 3: Legal<br/>(proven demand, high value)"]
+    P4["Phase 4: Financial / Regulatory"]
+    P5["Phase 5: Medical<br/>(high value, complex compliance)"]
+
+    P1 --> P2 --> P3 --> P4 --> P5
+
+    style P1 fill:#4CAF50,color:#fff
 ```
 
 Each vertical can be served by the same core BraneDB infrastructure with domain-specific:

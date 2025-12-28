@@ -3,7 +3,7 @@
 use axum::{
     extract::{Path, Query, State},
     response::{Html, IntoResponse, Redirect, Response},
-    routing::{delete, get},
+    routing::{delete, get, post},
     Json, Router,
 };
 use chrono::Utc;
@@ -32,6 +32,12 @@ pub fn router() -> Router<AppState> {
             get(partial_document_detail),
         )
         .route("/partials/search/:collection", get(partial_search))
+        // Collection management API
+        .route("/api/collections", post(create_collection))
+        .route("/api/collections/:name", delete(delete_collection))
+        // Document management API
+        .route("/api/collections/:name/documents", post(create_document))
+        .route("/api/collections/:name/documents/:id", delete(delete_document))
         // Token management API
         .route("/api/tokens", get(list_tokens).post(create_token))
         .route("/api/tokens/:id", delete(revoke_token))
@@ -470,6 +476,103 @@ async fn revoke_token(
         Json(json!({ "ok": true }))
     } else {
         Json(json!({ "ok": false, "message": "Token not found" }))
+    }
+}
+
+// === Collection Management API ===
+
+#[derive(Deserialize)]
+struct CreateCollectionRequest {
+    name: String,
+    fields: Vec<FieldDefRequest>,
+    default_sorting_field: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FieldDefRequest {
+    name: String,
+    #[serde(rename = "type")]
+    field_type: String,
+    #[serde(default)]
+    optional: bool,
+    #[serde(default)]
+    facet: bool,
+    #[serde(default)]
+    sort: bool,
+}
+
+async fn create_collection(
+    State(state): State<AppState>,
+    Json(req): Json<CreateCollectionRequest>,
+) -> impl IntoResponse {
+    use branedb_core::{CollectionSchema, FieldDef};
+
+    let schema = CollectionSchema {
+        name: req.name.clone(),
+        fields: req.fields.into_iter().map(|f| FieldDef {
+            name: f.name,
+            field_type: f.field_type,
+            optional: f.optional,
+            facet: f.facet,
+            sort: f.sort,
+        }).collect(),
+        default_sorting_field: req.default_sorting_field,
+    };
+
+    let db = state.db.lock().unwrap();
+    match db.create_collection(schema) {
+        Ok(_) => Json(json!({ "ok": true, "name": req.name })),
+        Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
+    }
+}
+
+async fn delete_collection(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> impl IntoResponse {
+    let db = state.db.lock().unwrap();
+    match db.delete_collection(&name) {
+        Ok(_) => Json(json!({ "ok": true })),
+        Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
+    }
+}
+
+// === Document Management API ===
+
+#[derive(Deserialize)]
+struct CreateDocumentRequest {
+    id: String,
+    #[serde(flatten)]
+    data: serde_json::Value,
+}
+
+async fn create_document(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(req): Json<CreateDocumentRequest>,
+) -> impl IntoResponse {
+    use branedb_core::Document;
+
+    let doc = Document {
+        id: req.id.clone(),
+        data: req.data,
+    };
+
+    let db = state.db.lock().unwrap();
+    match db.upsert_document(&collection, doc) {
+        Ok(_) => Json(json!({ "ok": true, "id": req.id })),
+        Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
+    }
+}
+
+async fn delete_document(
+    State(state): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+) -> impl IntoResponse {
+    let db = state.db.lock().unwrap();
+    match db.delete_document(&collection, &id) {
+        Ok(_) => Json(json!({ "ok": true })),
+        Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
     }
 }
 

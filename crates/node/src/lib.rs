@@ -1,6 +1,6 @@
 use branedb_core::{
     Brane as BraneCore, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
-    ExpandOptions, ExpandWithHistoryOptions, SearchOptions,
+    ExpandOptions, ExpandWithHistoryOptions, SearchOptions, StorageConfig,
 };
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -12,10 +12,107 @@ pub struct Brane {
 
 #[napi]
 impl Brane {
+    /// Create a new BraneDB instance at the given path.
+    ///
+    /// For advanced configuration, use `Brane.withOptions()` instead.
     #[napi(constructor)]
     pub fn new(path: String) -> Result<Self> {
         let inner = BraneCore::open(&path).map_err(|e| Error::from_reason(e.to_string()))?;
         Ok(Self { inner })
+    }
+
+    /// Create a BraneDB instance with custom configuration options.
+    ///
+    /// Options:
+    /// - `preset`: "memory_optimized" | "performance_optimized" | undefined
+    /// - `cache_size`: Number of documents to cache (default: 10,000)
+    /// - `snapshot_chain_cache_size`: Number of snapshot chains to cache (default: 1,000)
+    /// - `caching_enabled`: Whether to enable caching (default: true)
+    /// - `wal_mode`: Whether to enable WAL mode (default: true for file-based)
+    ///
+    /// Example:
+    /// ```js
+    /// const db = Brane.withOptions("./my.db", { preset: "performance_optimized" });
+    /// const db = Brane.withOptions("./my.db", { cache_size: 50000 });
+    /// const db = Brane.withOptions(":memory:", { caching_enabled: false });
+    /// ```
+    #[napi(factory)]
+    pub fn with_options(path: String, options: serde_json::Value) -> Result<Self> {
+        let mut config = if let Some(preset) = options.get("preset").and_then(|v| v.as_str()) {
+            match preset {
+                "memory_optimized" => StorageConfig::memory_optimized(),
+                "performance_optimized" => StorageConfig::performance_optimized(),
+                _ => StorageConfig::default(),
+            }
+        } else {
+            StorageConfig::default()
+        };
+
+        // Override individual settings if provided
+        if let Some(size) = options.get("cache_size").and_then(|v| v.as_u64()) {
+            config.cache.document_cache_size = size as usize;
+        }
+        if let Some(size) = options
+            .get("snapshot_chain_cache_size")
+            .and_then(|v| v.as_u64())
+        {
+            config.cache.snapshot_chain_cache_size = size as usize;
+        }
+        if let Some(enabled) = options.get("caching_enabled").and_then(|v| v.as_bool()) {
+            config.cache.enabled = enabled;
+        }
+        if let Some(wal) = options.get("wal_mode").and_then(|v| v.as_bool()) {
+            config.wal_mode = wal;
+        }
+
+        let inner = BraneCore::open_with_config(&path, &config)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(Self { inner })
+    }
+
+    // ==========================================
+    // Cache Management & Monitoring
+    // ==========================================
+
+    /// Get current cache statistics.
+    ///
+    /// Returns:
+    /// - `document_cache_size`: Number of documents currently cached
+    /// - `snapshot_chain_cache_size`: Number of snapshot chains cached
+    /// - `enabled`: Whether caching is enabled
+    #[napi]
+    pub fn cache_stats(&self) -> serde_json::Value {
+        let stats = self.inner.cache_stats();
+        serde_json::json!({
+            "document_cache_size": stats.document_cache_size,
+            "snapshot_chain_cache_size": stats.snapshot_chain_cache_size,
+            "enabled": stats.enabled
+        })
+    }
+
+    /// Clear all caches.
+    ///
+    /// Forces all cached data to be reloaded from the database on next access.
+    /// Useful for debugging or after bulk operations.
+    #[napi]
+    pub fn clear_cache(&self) {
+        self.inner.clear_cache();
+    }
+
+    /// Invalidate a specific document from the cache.
+    ///
+    /// Use this if you know external changes have been made to a document.
+    #[napi]
+    pub fn invalidate_document_cache(&self, collection: String, doc_id: String) {
+        self.inner.invalidate_document_cache(&collection, &doc_id);
+    }
+
+    /// Invalidate snapshot chain caches for a collection.
+    ///
+    /// Use this after external modifications to snapshot data.
+    #[napi]
+    pub fn invalidate_snapshot_chains(&self, collection: String) {
+        self.inner.invalidate_snapshot_chains(&collection);
     }
 
     #[napi]

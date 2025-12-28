@@ -139,13 +139,7 @@ impl Storage {
         if needs_rust_pagination {
             // Fall back to in-memory pagination for complex cases
             self.search_with_rust_pagination(
-                collection,
-                query,
-                &filter,
-                &sort_spec,
-                limit,
-                offset,
-                start,
+                collection, query, &filter, &sort_spec, limit, offset, start,
             )
         } else {
             // OPTIMIZATION: Use SQL-side pagination with LEFT JOIN for PageRank
@@ -174,9 +168,9 @@ impl Storage {
     ) -> Result<SearchResult> {
         // First, get total count for 'found' field
         let found: usize = {
-            let mut count_stmt = self.conn().prepare(
-                "SELECT COUNT(*) FROM _fts WHERE collection = ?1 AND _fts MATCH ?2",
-            )?;
+            let mut count_stmt = self
+                .conn()
+                .prepare("SELECT COUNT(*) FROM _fts WHERE collection = ?1 AND _fts MATCH ?2")?;
             count_stmt.query_row(params![collection, query], |row| row.get(0))?
         };
 

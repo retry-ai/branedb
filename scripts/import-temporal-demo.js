@@ -290,8 +290,12 @@ async function main() {
     console.log(`TOL items:   ${tolItems.length}`);
     console.log(`Companies:   ${companiesToImport.length}\n`);
 
-    // Initialize BraneDB
-    const db = new Brane(dbPath);
+    // Initialize BraneDB with performance-optimized configuration
+    // This uses larger caches (50K docs, 5K snapshot chains) for better performance
+    // during bulk import operations
+    const db = Brane.withOptions ?
+        Brane.withOptions(dbPath, { preset: 'performance_optimized' }) :
+        new Brane(dbPath);  // Fallback for older versions
 
     // ========================================================================
     // Phase 1: Import TOL Hierarchy
@@ -654,6 +658,21 @@ db.getDocumentAt("${COMPANIES_COLLECTION}", "company:0184194-4", snapshots[3].id
 // After running this script, generate the visualizer with:
 //   node crates/node/visualize-temporal.js ${dbPath} ${COMPANIES_COLLECTION}
 `);
+
+    // ========================================================================
+    // Cache Statistics
+    // ========================================================================
+
+    if (db.cacheStats) {
+        console.log('\n═══════════════════════════════════════════════════════════════════');
+        console.log('  Cache Statistics');
+        console.log('═══════════════════════════════════════════════════════════════════\n');
+
+        const stats = db.cacheStats();
+        console.log(`  Document cache:        ${stats.document_cache_size} entries`);
+        console.log(`  Snapshot chain cache:  ${stats.snapshot_chain_cache_size} entries`);
+        console.log(`  Caching enabled:       ${stats.enabled}`);
+    }
 
     console.log('\n═══════════════════════════════════════════════════════════════════');
     console.log('  Import Complete');

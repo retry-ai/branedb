@@ -3,6 +3,7 @@
 //! "Query the surface. Access the bulk."
 
 pub mod bulk;
+pub mod cache;
 pub mod collection;
 pub mod document;
 pub mod error;
@@ -16,6 +17,7 @@ pub mod storage;
 pub mod temporal;
 
 pub use bulk::{BulkImportError, BulkImportOptions, BulkImportResult};
+pub use cache::{CacheConfig, CacheStats};
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
 pub use error::{Error, Result};
@@ -23,6 +25,7 @@ pub use facet::{FacetCount, FacetResult};
 pub use graph::{Edge, ExpandOptions, GraphNode, Subgraph};
 pub use path::{PathNode, PathPattern, PathResult};
 pub use search::{SearchHit, SearchOptions, SearchResult};
+pub use storage::StorageConfig;
 pub use temporal::{
     CommitSnapshotOptions, Delta, DeltaChange, DeltaOperation, DeltaSummary, DeltaSummaryEntry,
     ExpandWithHistoryOptions, GhostNode, Report, Snapshot, SnapshotNodeState, TemporalConfig,
@@ -34,8 +37,108 @@ pub struct Brane {
     storage: storage::Storage,
 }
 
+/// Fluent builder for configuring a Brane database instance
+///
+/// # Example
+/// ```ignore
+/// let db = BraneBuilder::new()
+///     .path("my_database.db")
+///     .cache_size(50_000)
+///     .snapshot_chain_cache_size(5_000)
+///     .wal_mode(true)
+///     .build()?;
+/// ```
+#[derive(Debug, Clone)]
+pub struct BraneBuilder {
+    path: Option<String>,
+    config: StorageConfig,
+}
+
+impl Default for BraneBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BraneBuilder {
+    /// Create a new builder with default settings
+    pub fn new() -> Self {
+        Self {
+            path: None,
+            config: StorageConfig::default(),
+        }
+    }
+
+    /// Set the database path (use ":memory:" for in-memory database)
+    pub fn path(mut self, path: &str) -> Self {
+        self.path = Some(path.to_string());
+        self
+    }
+
+    /// Use in-memory storage (shorthand for `.path(":memory:")`)
+    pub fn in_memory(mut self) -> Self {
+        self.path = Some(":memory:".to_string());
+        self
+    }
+
+    /// Set the document cache size (default: 10,000)
+    pub fn cache_size(mut self, size: usize) -> Self {
+        self.config.cache.document_cache_size = size;
+        self
+    }
+
+    /// Set the snapshot chain cache size (default: 1,000)
+    pub fn snapshot_chain_cache_size(mut self, size: usize) -> Self {
+        self.config.cache.snapshot_chain_cache_size = size;
+        self
+    }
+
+    /// Enable or disable caching (default: true)
+    pub fn caching_enabled(mut self, enabled: bool) -> Self {
+        self.config.cache.enabled = enabled;
+        self
+    }
+
+    /// Enable or disable WAL mode (default: true for file-based, ignored for in-memory)
+    pub fn wal_mode(mut self, enabled: bool) -> Self {
+        self.config.wal_mode = enabled;
+        self
+    }
+
+    /// Use memory-optimized preset (smaller caches, lower memory footprint)
+    pub fn memory_optimized(mut self) -> Self {
+        self.config = StorageConfig::memory_optimized();
+        self
+    }
+
+    /// Use performance-optimized preset (larger caches, better performance)
+    pub fn performance_optimized(mut self) -> Self {
+        self.config = StorageConfig::performance_optimized();
+        self
+    }
+
+    /// Apply a custom storage configuration
+    pub fn with_config(mut self, config: StorageConfig) -> Self {
+        self.config = config;
+        self
+    }
+
+    /// Build the Brane database instance
+    pub fn build(self) -> Result<Brane> {
+        let path = self.path.unwrap_or_else(|| ":memory:".to_string());
+
+        let storage = if path == ":memory:" {
+            storage::Storage::memory_with_config(&self.config)?
+        } else {
+            storage::Storage::open_with_config(&path, &self.config)?
+        };
+
+        Ok(Brane { storage })
+    }
+}
+
 impl Brane {
-    /// Open a database at the given path
+    /// Open a database at the given path with default configuration
     pub fn open(path: &str) -> Result<Self> {
         let storage = if path == ":memory:" {
             storage::Storage::memory()?
@@ -43,6 +146,63 @@ impl Brane {
             storage::Storage::open(path)?
         };
         Ok(Self { storage })
+    }
+
+    /// Open a database with custom configuration using the builder pattern
+    ///
+    /// # Example
+    /// ```ignore
+    /// let db = Brane::builder()
+    ///     .path("my_database.db")
+    ///     .cache_size(50_000)
+    ///     .build()?;
+    /// ```
+    pub fn builder() -> BraneBuilder {
+        BraneBuilder::new()
+    }
+
+    /// Open a database with a specific storage configuration
+    pub fn open_with_config(path: &str, config: &StorageConfig) -> Result<Self> {
+        let storage = if path == ":memory:" {
+            storage::Storage::memory_with_config(config)?
+        } else {
+            storage::Storage::open_with_config(path, config)?
+        };
+        Ok(Self { storage })
+    }
+
+    // ==========================================
+    // Cache Management & Monitoring
+    // ==========================================
+
+    /// Get current cache statistics
+    ///
+    /// Returns information about cache usage including document cache size
+    /// and snapshot chain cache size.
+    pub fn cache_stats(&self) -> CacheStats {
+        self.storage.cache().stats()
+    }
+
+    /// Clear all caches
+    ///
+    /// This forces all cached data to be reloaded from the database on next access.
+    /// Useful for debugging or after bulk operations.
+    pub fn clear_cache(&self) {
+        self.storage.cache().clear_all();
+    }
+
+    /// Invalidate a specific document from the cache
+    ///
+    /// Use this if you know external changes have been made to a document.
+    pub fn invalidate_document_cache(&self, collection: &str, doc_id: &str) {
+        self.storage.cache().invalidate_document(collection, doc_id);
+    }
+
+    /// Invalidate snapshot chain caches for a collection
+    ///
+    /// Use this after external modifications to snapshot data.
+    pub fn invalidate_snapshot_chains(&self, collection: &str) {
+        self.storage.cache().invalidate_collection_chains(collection);
     }
 
     // Collection operations

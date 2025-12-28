@@ -18,7 +18,7 @@ impl Storage {
 
         self.conn()
             .execute(
-                "INSERT INTO _documents (collection, id, data, created_at, updated_at) 
+                "INSERT INTO _documents (collection, id, data, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![collection, doc.id, doc.data.to_string(), now, now],
             )
@@ -40,6 +40,9 @@ impl Storage {
         // Extract and store edges
         self.extract_edges(collection, &doc.id, &doc.data)?;
 
+        // OPTIMIZATION: Cache the newly inserted document
+        self.cache().cache_document(collection, doc);
+
         Ok(())
     }
 
@@ -47,9 +50,9 @@ impl Storage {
         let now = chrono::Utc::now().timestamp();
 
         self.conn().execute(
-            "INSERT INTO _documents (collection, id, data, created_at, updated_at) 
+            "INSERT INTO _documents (collection, id, data, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(collection, id) DO UPDATE SET 
+             ON CONFLICT(collection, id) DO UPDATE SET
                 data = excluded.data,
                 updated_at = excluded.updated_at",
             params![collection, doc.id, doc.data.to_string(), now, now],
@@ -65,10 +68,19 @@ impl Storage {
         )?;
         self.extract_edges(collection, &doc.id, &doc.data)?;
 
+        // OPTIMIZATION: Update cache with new document data
+        self.cache().cache_document(collection, doc);
+
         Ok(())
     }
 
     pub fn get_document(&self, collection: &str, id: &str) -> Result<Document> {
+        // OPTIMIZATION: Check cache first for O(1) access
+        if let Some(doc) = self.cache().get_document(collection, id) {
+            return Ok(doc);
+        }
+
+        // Cache miss - query database
         let mut stmt = self
             .conn()
             .prepare("SELECT id, data FROM _documents WHERE collection = ?1 AND id = ?2")?;
@@ -80,7 +92,12 @@ impl Storage {
             let data_str: String = row.get(1)?;
             let data: Value = serde_json::from_str(&data_str)?;
 
-            Ok(Document { id, data })
+            let doc = Document { id, data };
+
+            // Cache the document for future lookups
+            self.cache().cache_document(collection, &doc);
+
+            Ok(doc)
         } else {
             Err(Error::NotFound(format!(
                 "Document '{}' not found in '{}'",
@@ -109,6 +126,9 @@ impl Storage {
             docs.push(Document { id, data });
         }
 
+        // OPTIMIZATION: Cache all retrieved documents
+        self.cache().cache_documents(collection, &docs);
+
         Ok(docs)
     }
 
@@ -133,6 +153,9 @@ impl Storage {
             "DELETE FROM _edges WHERE collection = ?1 AND (source = ?2 OR target = ?2)",
             params![collection, id],
         )?;
+
+        // OPTIMIZATION: Invalidate cache entry
+        self.cache().invalidate_document(collection, id);
 
         Ok(())
     }

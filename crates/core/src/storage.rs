@@ -1,24 +1,94 @@
+use crate::cache::{CacheConfig, CacheManager};
 use crate::Result;
 use rusqlite::Connection;
 use std::path::Path;
 
+/// Storage configuration options
+#[derive(Debug, Clone, Default)]
+pub struct StorageConfig {
+    /// Cache configuration
+    pub cache: CacheConfig,
+    /// Enable WAL mode for better concurrent read performance (default: true)
+    pub wal_mode: bool,
+}
+
+impl StorageConfig {
+    /// Create a configuration optimized for memory efficiency
+    pub fn memory_optimized() -> Self {
+        Self {
+            cache: CacheConfig {
+                document_cache_size: 5_000,
+                snapshot_chain_cache_size: 500,
+                enabled: true,
+            },
+            wal_mode: true,
+        }
+    }
+
+    /// Create a configuration optimized for maximum performance
+    pub fn performance_optimized() -> Self {
+        Self {
+            cache: CacheConfig {
+                document_cache_size: 50_000,
+                snapshot_chain_cache_size: 5_000,
+                enabled: true,
+            },
+            wal_mode: true,
+        }
+    }
+}
+
 pub struct Storage {
     conn: Connection,
+    cache: CacheManager,
 }
 
 impl Storage {
+    /// Open a database at the given path with default configuration
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
+        Self::open_with_config(path, &StorageConfig::default())
+    }
+
+    /// Open a database at the given path with custom configuration
+    pub fn open_with_config<P: AsRef<Path>>(path: P, config: &StorageConfig) -> Result<Self> {
         let conn = Connection::open(path)?;
-        let storage = Self { conn };
+        let cache = CacheManager::new(&config.cache);
+        let storage = Self { conn, cache };
+        storage.init_schema()?;
+
+        // Enable WAL mode for better concurrent read performance
+        if config.wal_mode {
+            storage.enable_wal_mode()?;
+        }
+
+        Ok(storage)
+    }
+
+    /// Create an in-memory database with default configuration
+    pub fn memory() -> Result<Self> {
+        Self::memory_with_config(&StorageConfig::default())
+    }
+
+    /// Create an in-memory database with custom configuration
+    pub fn memory_with_config(config: &StorageConfig) -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        let cache = CacheManager::new(&config.cache);
+        let storage = Self { conn, cache };
         storage.init_schema()?;
         Ok(storage)
     }
 
-    pub fn memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        let storage = Self { conn };
-        storage.init_schema()?;
-        Ok(storage)
+    /// Enable WAL mode for better concurrent read performance
+    fn enable_wal_mode(&self) -> Result<()> {
+        self.conn.pragma_update(None, "journal_mode", "WAL")?;
+        // Set synchronous to NORMAL for better performance with WAL
+        self.conn.pragma_update(None, "synchronous", "NORMAL")?;
+        Ok(())
+    }
+
+    /// Get a reference to the cache manager
+    pub fn cache(&self) -> &CacheManager {
+        &self.cache
     }
 
     fn init_schema(&self) -> Result<()> {

@@ -457,6 +457,9 @@ impl Storage {
             self.snapshot_changed_documents(collection, &parent_id, &snapshot_id)?;
         }
 
+        // OPTIMIZATION: Invalidate snapshot chain cache since we created a new snapshot
+        self.cache().invalidate_collection_chains(collection);
+
         Ok(snapshot_id)
     }
 
@@ -921,70 +924,109 @@ impl Storage {
 
     /// Get a document at a specific snapshot
     ///
-    /// This walks up the snapshot chain to find the document's state
-    /// at the specified snapshot. Returns None if the document didn't exist
-    /// or was deleted at that point.
+    /// OPTIMIZATION: Uses recursive CTE to get snapshot chain in ONE query,
+    /// then batched document state query. Reduces queries from O(chain_depth)
+    /// to just 2 queries.
     pub fn get_document_at_snapshot(
         &self,
         collection: &str,
         doc_id: &str,
         snapshot_id: &str,
     ) -> Result<Option<Value>> {
-        // Walk up the snapshot chain until we find the document state
-        // OPTIMIZATION: Stop at materialization points since they have complete state
-        let mut current_snapshot = snapshot_id.to_string();
+        // OPTIMIZATION: Get the entire snapshot chain in ONE query using recursive CTE
+        let chain = self.get_snapshot_chain(collection, snapshot_id)?;
 
-        loop {
-            // Check if document has state in this snapshot
-            let mut stmt = self.conn().prepare(
-                "SELECT state, data FROM _document_states
-                 WHERE collection = ?1 AND snapshot_id = ?2 AND doc_id = ?3",
-            )?;
+        if chain.is_empty() {
+            return Ok(None);
+        }
 
-            let result: Option<(String, Option<String>)> = stmt
-                .query_row(params![collection, current_snapshot, doc_id], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })
-                .ok();
+        // Build IN clause for all snapshots in the chain
+        let placeholders: String = (0..chain.len())
+            .map(|i| format!("?{}", i + 3))
+            .collect::<Vec<_>>()
+            .join(",");
 
-            if let Some((state, data_str)) = result {
+        // OPTIMIZATION: Query document state across ALL chain snapshots in ONE query
+        let sql = format!(
+            "SELECT snapshot_id, state, data FROM _document_states
+             WHERE collection = ?1 AND doc_id = ?2 AND snapshot_id IN ({})",
+            placeholders
+        );
+
+        let mut all_params: Vec<String> = vec![collection.to_string(), doc_id.to_string()];
+        all_params.extend(chain.iter().cloned());
+
+        let mut stmt = self.conn().prepare(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(all_params.iter()))?;
+
+        // Collect all states into a map
+        let mut state_map: HashMap<String, (String, Option<String>)> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let snap_id: String = row.get(0)?;
+            let state: String = row.get(1)?;
+            let data: Option<String> = row.get(2)?;
+            state_map.insert(snap_id, (state, data));
+        }
+
+        // Walk the chain from the target snapshot to find the first non-null state
+        for snap_id in &chain {
+            if let Some((state, data_str)) = state_map.get(snap_id) {
                 if state == "deleted" {
                     return Ok(None);
                 }
                 if let Some(data_s) = data_str {
-                    return Ok(Some(serde_json::from_str(&data_s)?));
+                    return Ok(Some(serde_json::from_str(data_s)?));
                 }
-            }
-
-            // Check if this is a materialization point - if so, and we didn't find the document,
-            // then it doesn't exist at this snapshot (materialization points have complete state)
-            let snapshot_info: Option<(Option<String>, i64)> = self
-                .conn()
-                .query_row(
-                    "SELECT parent_id, is_materialized FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
-                    params![collection, current_snapshot],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .ok();
-
-            match snapshot_info {
-                Some((parent, is_materialized)) => {
-                    // If this is a materialization point and we didn't find the doc, it doesn't exist
-                    if is_materialized == 1 {
-                        return Ok(None);
-                    }
-                    // Otherwise, continue to parent
-                    match parent {
-                        Some(p) => current_snapshot = p,
-                        None => break,
-                    }
-                }
-                None => break,
             }
         }
 
         // Document doesn't exist at this snapshot
         Ok(None)
+    }
+
+    /// OPTIMIZATION: Get snapshot chain using recursive CTE with caching
+    /// Returns the chain from snapshot_id up to the first materialization point (or root)
+    /// Uses cache for repeated lookups, falls back to single database query
+    fn get_snapshot_chain(&self, collection: &str, snapshot_id: &str) -> Result<Vec<String>> {
+        // OPTIMIZATION: Check cache first
+        if let Some(chain) = self.cache().get_snapshot_chain(collection, snapshot_id) {
+            return Ok(chain);
+        }
+
+        // Cache miss - use recursive CTE to get entire chain in one query
+        // Stops at materialization points since they have complete state
+        let sql = r#"
+            WITH RECURSIVE chain(snapshot_id, parent_id, depth, is_materialized) AS (
+                SELECT snapshot_id, parent_id, 0, is_materialized
+                FROM _snapshots
+                WHERE collection = ?1 AND snapshot_id = ?2
+
+                UNION ALL
+
+                SELECT s.snapshot_id, s.parent_id, c.depth + 1, s.is_materialized
+                FROM _snapshots s
+                JOIN chain c ON s.snapshot_id = c.parent_id
+                WHERE s.collection = ?1
+                  AND c.depth < 100
+                  AND c.is_materialized = 0
+            )
+            SELECT snapshot_id FROM chain ORDER BY depth
+        "#;
+
+        let mut stmt = self.conn().prepare(sql)?;
+        let mut rows = stmt.query(params![collection, snapshot_id])?;
+
+        let mut chain = Vec::new();
+        while let Some(row) = rows.next()? {
+            let snap_id: String = row.get(0)?;
+            chain.push(snap_id);
+        }
+
+        // Cache the chain for future lookups
+        self.cache()
+            .cache_snapshot_chain(collection, snapshot_id, chain.clone());
+
+        Ok(chain)
     }
 
     /// List all documents at a specific snapshot point in time
@@ -1472,59 +1514,68 @@ impl Storage {
     }
 
     /// Get all document IDs that existed at a specific snapshot
+    ///
+    /// OPTIMIZATION: Uses batched query with snapshot chain from recursive CTE
+    /// Reduces queries from O(chain_depth) to just 2 queries.
     fn get_document_ids_at_snapshot(
         &self,
         collection: &str,
         snapshot_id: &str,
     ) -> Result<HashSet<String>> {
+        // OPTIMIZATION: Get the entire snapshot chain in ONE query using recursive CTE
+        let chain = self.get_snapshot_chain(collection, snapshot_id)?;
+
+        if chain.is_empty() {
+            return Ok(HashSet::new());
+        }
+
+        // Build IN clause for all snapshots in the chain
+        let placeholders: String = (0..chain.len())
+            .map(|i| format!("?{}", i + 2))
+            .collect::<Vec<_>>()
+            .join(",");
+
+        // OPTIMIZATION: Query all document states across the chain in ONE query
+        let sql = format!(
+            "SELECT snapshot_id, doc_id, state FROM _document_states
+             WHERE collection = ?1 AND snapshot_id IN ({})",
+            placeholders
+        );
+
+        let mut all_params: Vec<String> = vec![collection.to_string()];
+        all_params.extend(chain.iter().cloned());
+
+        let mut stmt = self.conn().prepare(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(all_params.iter()))?;
+
+        // Collect all states grouped by snapshot
+        let mut snapshot_states: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let snap_id: String = row.get(0)?;
+            let doc_id: String = row.get(1)?;
+            let state: String = row.get(2)?;
+            snapshot_states
+                .entry(snap_id)
+                .or_default()
+                .push((doc_id, state));
+        }
+
+        // Process states in chain order (most recent first)
         let mut doc_ids = HashSet::new();
         let mut deleted_ids = HashSet::new();
 
-        // Walk up the snapshot chain
-        // OPTIMIZATION: Stop at materialization points since they have complete state
-        let mut current_snapshot = Some(snapshot_id.to_string());
-
-        while let Some(ref snapshot) = current_snapshot {
-            let mut stmt = self.conn().prepare(
-                "SELECT doc_id, state FROM _document_states
-                 WHERE collection = ?1 AND snapshot_id = ?2",
-            )?;
-
-            let mut rows = stmt.query(params![collection, snapshot])?;
-
-            while let Some(row) = rows.next()? {
-                let doc_id: String = row.get(0)?;
-                let state: String = row.get(1)?;
-
-                // Only process if we haven't seen this doc yet
-                if !doc_ids.contains(&doc_id) && !deleted_ids.contains(&doc_id) {
-                    if state == "deleted" {
-                        deleted_ids.insert(doc_id);
-                    } else {
-                        doc_ids.insert(doc_id);
+        for snap_id in &chain {
+            if let Some(states) = snapshot_states.get(snap_id) {
+                for (doc_id, state) in states {
+                    // Only process if we haven't seen this doc yet
+                    if !doc_ids.contains(doc_id) && !deleted_ids.contains(doc_id) {
+                        if state == "deleted" {
+                            deleted_ids.insert(doc_id.clone());
+                        } else {
+                            doc_ids.insert(doc_id.clone());
+                        }
                     }
                 }
-            }
-
-            // Check if this is a materialization point - if so, we're done
-            let snapshot_info: Option<(Option<String>, i64)> = self
-                .conn()
-                .query_row(
-                    "SELECT parent_id, is_materialized FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
-                    params![collection, snapshot],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .ok();
-
-            match snapshot_info {
-                Some((parent, is_materialized)) => {
-                    // If this is a materialization point, we have all the docs
-                    if is_materialized == 1 {
-                        break;
-                    }
-                    current_snapshot = parent;
-                }
-                None => break,
             }
         }
 
@@ -1532,52 +1583,61 @@ impl Storage {
     }
 
     /// Get edges that existed at a specific snapshot
+    ///
+    /// OPTIMIZATION: Uses batched query with snapshot chain from recursive CTE
+    /// Reduces queries from O(chain_depth) to just 2 queries.
     fn get_edges_at_snapshot(&self, collection: &str, snapshot_id: &str) -> Result<Vec<Edge>> {
-        let mut edges_map: HashMap<(String, String, String), bool> = HashMap::new(); // true = active
+        // OPTIMIZATION: Get the entire snapshot chain in ONE query using recursive CTE
+        let chain = self.get_snapshot_chain(collection, snapshot_id)?;
 
-        // Walk up the snapshot chain
-        // OPTIMIZATION: Stop at materialization points since they have complete state
-        let mut current_snapshot = Some(snapshot_id.to_string());
+        if chain.is_empty() {
+            return Ok(Vec::new());
+        }
 
-        while let Some(ref snapshot) = current_snapshot {
-            let mut stmt = self.conn().prepare(
-                "SELECT source, target, edge_type, state FROM _edge_states
-                 WHERE collection = ?1 AND snapshot_id = ?2",
-            )?;
+        // Build IN clause for all snapshots in the chain
+        let placeholders: String = (0..chain.len())
+            .map(|i| format!("?{}", i + 2))
+            .collect::<Vec<_>>()
+            .join(",");
 
-            let mut rows = stmt.query(params![collection, snapshot])?;
+        // OPTIMIZATION: Query all edge states across the chain in ONE query
+        let sql = format!(
+            "SELECT snapshot_id, source, target, edge_type, state FROM _edge_states
+             WHERE collection = ?1 AND snapshot_id IN ({})",
+            placeholders
+        );
 
-            while let Some(row) = rows.next()? {
-                let source: String = row.get(0)?;
-                let target: String = row.get(1)?;
-                let edge_type: String = row.get(2)?;
-                let state: String = row.get(3)?;
+        let mut all_params: Vec<String> = vec![collection.to_string()];
+        all_params.extend(chain.iter().cloned());
 
-                let key = (source, target, edge_type);
+        let mut stmt = self.conn().prepare(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(all_params.iter()))?;
 
-                // Only process if we haven't seen this edge yet
-                edges_map.entry(key).or_insert(state == "active");
-            }
+        // Collect all states grouped by snapshot
+        let mut snapshot_states: HashMap<String, Vec<(String, String, String, String)>> =
+            HashMap::new();
+        while let Some(row) = rows.next()? {
+            let snap_id: String = row.get(0)?;
+            let source: String = row.get(1)?;
+            let target: String = row.get(2)?;
+            let edge_type: String = row.get(3)?;
+            let state: String = row.get(4)?;
+            snapshot_states
+                .entry(snap_id)
+                .or_default()
+                .push((source, target, edge_type, state));
+        }
 
-            // Check if this is a materialization point - if so, we're done
-            let snapshot_info: Option<(Option<String>, i64)> = self
-                .conn()
-                .query_row(
-                    "SELECT parent_id, is_materialized FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
-                    params![collection, snapshot],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .ok();
+        // Process states in chain order (most recent first)
+        let mut edges_map: HashMap<(String, String, String), bool> = HashMap::new();
 
-            match snapshot_info {
-                Some((parent, is_materialized)) => {
-                    // If this is a materialization point, we have all the edges
-                    if is_materialized == 1 {
-                        break;
-                    }
-                    current_snapshot = parent;
+        for snap_id in &chain {
+            if let Some(states) = snapshot_states.get(snap_id) {
+                for (source, target, edge_type, state) in states {
+                    let key = (source.clone(), target.clone(), edge_type.clone());
+                    // Only process if we haven't seen this edge yet
+                    edges_map.entry(key).or_insert(state == "active");
                 }
-                None => break,
             }
         }
 

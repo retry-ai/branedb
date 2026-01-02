@@ -74,24 +74,12 @@
     .carousel-container {
         perspective: 1200px;
         perspective-origin: center center;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .carousel-stage {
-        position: relative;
-        width: 60%;
-        height: 85%;
-        transform-style: preserve-3d;
     }
 
     .brane-panel {
         position: absolute;
         width: 100%;
         height: 100%;
-        left: 0;
-        top: 0;
         border: 2px solid #30363d;
         border-radius: 12px;
         background: linear-gradient(145deg, #161b22 0%, #0d1117 100%);
@@ -99,44 +87,39 @@
         transform-style: preserve-3d;
         transition: all 0.5s ease;
         overflow: hidden;
-        display: flex;
-        flex-direction: column;
     }
 
     .brane-panel.active {
-        transform: translateX(0) scale(1) rotateY(0deg);
         border-color: #f0883e;
         box-shadow: 0 15px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(240, 136, 62, 0.15);
         z-index: 100;
-        opacity: 1;
     }
 
     .brane-panel.prev {
-        transform: translateX(-75%) scale(0.75) rotateY(25deg);
-        opacity: 0.7;
+        transform: translateX(-85%) scale(0.85) rotateY(25deg);
+        opacity: 0.6;
         z-index: 50;
     }
 
     .brane-panel.next {
-        transform: translateX(75%) scale(0.75) rotateY(-25deg);
-        opacity: 0.7;
+        transform: translateX(85%) scale(0.85) rotateY(-25deg);
+        opacity: 0.6;
         z-index: 50;
     }
 
     .brane-panel.far-prev {
-        transform: translateX(-130%) scale(0.6) rotateY(35deg);
-        opacity: 0.4;
+        transform: translateX(-150%) scale(0.7) rotateY(35deg);
+        opacity: 0.3;
         z-index: 25;
     }
 
     .brane-panel.far-next {
-        transform: translateX(130%) scale(0.6) rotateY(-35deg);
-        opacity: 0.4;
+        transform: translateX(150%) scale(0.7) rotateY(-35deg);
+        opacity: 0.3;
         z-index: 25;
     }
 
     .brane-panel.hidden {
-        transform: translateX(-200%) scale(0.4);
         opacity: 0;
         pointer-events: none;
     }
@@ -555,43 +538,40 @@
                 <g id="strings-group"></g>
             </svg>
 
-            <!-- Carousel stage -->
-            <div class="carousel-stage">
-                <!-- Brane panels -->
-                <template x-for="(brane, idx) in braneData" :key="brane.id">
-                    <div class="brane-panel"
-                         :class="getBraneClass(idx)"
-                         @click="if (idx !== currentBraneIndex) navigateToBrane(idx)">
-                        <!-- Header -->
-                        <div class="brane-header">
-                            <div class="flex items-center justify-between">
-                                <div>
-                                    <div class="text-lg font-semibold" :class="idx === currentBraneIndex ? 'text-brane-400' : 'text-blue-400'"
-                                         x-text="brane.name || ('Snapshot ' + (braneData.length - idx))"></div>
-                                    <div class="text-xs text-gray-500 mt-0.5" x-text="formatDate(brane.created_at)"></div>
-                                </div>
-                                <div class="text-sm text-gray-400" x-text="(brane.docCount || '?') + ' docs'"></div>
+            <!-- Brane panels -->
+            <template x-for="(brane, idx) in braneData" :key="brane.id">
+                <div class="brane-panel"
+                     :class="getBraneClass(idx)"
+                     @click="if (idx !== currentBraneIndex) navigateToBrane(idx)">
+                    <!-- Header -->
+                    <div class="brane-header">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <div class="text-lg font-semibold" :class="idx === currentBraneIndex ? 'text-brane-400' : 'text-blue-400'"
+                                     x-text="brane.name || ('Snapshot ' + (idx + 1))"></div>
+                                <div class="text-xs text-gray-500 mt-0.5" x-text="formatDate(brane.created_at)"></div>
                             </div>
-                            <!-- Change badges -->
-                            <div x-show="brane.delta" class="flex gap-2 mt-2">
-                                <span x-show="brane.delta?.summary?.created > 0" class="change-badge created">
-                                    +<span x-text="brane.delta?.summary?.created"></span>
-                                </span>
-                                <span x-show="brane.delta?.summary?.modified > 0" class="change-badge modified">
-                                    ~<span x-text="brane.delta?.summary?.modified"></span>
-                                </span>
-                                <span x-show="brane.delta?.summary?.deleted > 0" class="change-badge deleted">
-                                    -<span x-text="brane.delta?.summary?.deleted"></span>
-                                </span>
-                            </div>
+                            <div class="text-sm text-gray-400" x-text="(brane.docCount || '?') + ' docs'"></div>
                         </div>
-                        <!-- Graph canvas for this brane -->
-                        <div class="flex-1 relative bg-gray-900/50">
-                            <svg :id="'brane-svg-' + idx" class="w-full h-full"></svg>
+                        <!-- Change badges -->
+                        <div x-show="brane.delta" class="flex gap-2 mt-2">
+                            <span x-show="brane.delta?.summary?.created > 0" class="change-badge created">
+                                +<span x-text="brane.delta?.summary?.created"></span>
+                            </span>
+                            <span x-show="brane.delta?.summary?.modified > 0" class="change-badge modified">
+                                ~<span x-text="brane.delta?.summary?.modified"></span>
+                            </span>
+                            <span x-show="brane.delta?.summary?.deleted > 0" class="change-badge deleted">
+                                -<span x-text="brane.delta?.summary?.deleted"></span>
+                            </span>
                         </div>
                     </div>
-                </template>
-            </div>
+                    <!-- Graph canvas for this brane -->
+                    <div class="flex-1 relative bg-gray-900/50">
+                        <svg :id="'brane-svg-' + idx" class="w-full h-full"></svg>
+                    </div>
+                </div>
+            </template>
 
             <!-- Navigation arrows -->
             <button class="nav-arrow prev" @click="navigatePrev()" :disabled="currentBraneIndex === 0">
@@ -1143,8 +1123,7 @@ function graphVisualizer() {
             if (this.currentBraneIndex > 0) {
                 this.currentBraneIndex--;
                 this.renderBraneGraphs();
-                // Wait for CSS transitions before rendering strings
-                setTimeout(() => this.renderStringConnections(), 550);
+                this.renderStringConnections();
             }
         },
 
@@ -1152,8 +1131,7 @@ function graphVisualizer() {
             if (this.currentBraneIndex < this.braneData.length - 1) {
                 this.currentBraneIndex++;
                 this.renderBraneGraphs();
-                // Wait for CSS transitions before rendering strings
-                setTimeout(() => this.renderStringConnections(), 550);
+                this.renderStringConnections();
             }
         },
 
@@ -1162,8 +1140,7 @@ function graphVisualizer() {
             this.selectedChange = null;
             this.selectedTemporalNode = null;
             this.renderBraneGraphs();
-            // Wait for CSS transitions before rendering strings
-            setTimeout(() => this.renderStringConnections(), 550);
+            this.renderStringConnections();
         },
 
         filterTemporalNodes() {
@@ -1181,70 +1158,87 @@ function graphVisualizer() {
             const container = document.querySelector('.carousel-container');
             if (!container) return;
 
-            const containerRect = container.getBoundingClientRect();
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            const centerX = width / 2;
+            const centerY = height / 2;
 
-            // Get all visible brane panels and their actual positions
-            const panels = document.querySelectorAll('.brane-panel');
-            const panelPositions = {};
+            // Calculate brane panel positions based on carousel layout
+            const panelWidth = width * 0.75;
+            const panelHeight = height * 0.85;
 
-            panels.forEach((panel, idx) => {
-                if (idx >= this.braneData.length) return;
-                const rect = panel.getBoundingClientRect();
-                // Convert to container-relative coordinates
-                panelPositions[idx] = {
-                    left: rect.left - containerRect.left,
-                    right: rect.right - containerRect.left,
-                    centerX: (rect.left + rect.right) / 2 - containerRect.left,
-                    centerY: (rect.top + rect.bottom) / 2 - containerRect.top,
-                    width: rect.width,
-                    opacity: parseFloat(window.getComputedStyle(panel).opacity) || 1
-                };
-            });
-
-            // Draw strings between consecutive branes
+            // Draw strings between visible branes
             for (let i = 0; i < this.braneData.length - 1; i++) {
-                const fromPos = panelPositions[i];
-                const toPos = panelPositions[i + 1];
+                const fromIdx = i;
+                const toIdx = i + 1;
+                const toBrane = this.braneData[toIdx];
 
-                if (!fromPos || !toPos) continue;
-                if (fromPos.opacity < 0.1 || toPos.opacity < 0.1) continue;
+                // Calculate relative positions based on carousel
+                const fromDiff = fromIdx - this.currentBraneIndex;
+                const toDiff = toIdx - this.currentBraneIndex;
 
-                const fromX = fromPos.right;
-                const toX = toPos.left;
-                const stringY = fromPos.centerY;
-                const controlY = stringY - 60;
+                // Only draw if at least one end is visible (within 2 positions)
+                if (Math.abs(fromDiff) > 2 && Math.abs(toDiff) > 2) continue;
 
-                // Calculate opacity based on visibility
-                const opacity = Math.min(fromPos.opacity, toPos.opacity) * 0.8;
+                // Calculate x positions based on carousel transform
+                const getXPos = (diff) => {
+                    if (diff === 0) return centerX;
+                    if (diff === -1) return centerX - width * 0.42;
+                    if (diff === 1) return centerX + width * 0.42;
+                    if (diff === -2) return centerX - width * 0.75;
+                    if (diff === 2) return centerX + width * 0.75;
+                    return diff < 0 ? -100 : width + 100;
+                };
 
-                // Create curved path
-                const pathData = `M ${fromX} ${stringY} Q ${(fromX + toX) / 2} ${controlY} ${toX} ${stringY}`;
+                const getOpacity = (diff) => {
+                    const maxDiff = Math.max(Math.abs(fromDiff), Math.abs(toDiff));
+                    if (maxDiff === 0) return 0.9;
+                    if (maxDiff === 1) return 0.6;
+                    if (maxDiff === 2) return 0.3;
+                    return 0;
+                };
+
+                const fromX = getXPos(fromDiff);
+                const toX = getXPos(toDiff);
+                const opacity = getOpacity(Math.max(Math.abs(fromDiff), Math.abs(toDiff)));
+
+                if (opacity === 0) continue;
+
+                // Draw curved string connection
+                const stringY = centerY;
+                const controlY = centerY - 80;
+
+                // Create path
+                const pathData = `M ${fromX + panelWidth * 0.4} ${stringY}
+                                  Q ${(fromX + toX) / 2} ${controlY}
+                                    ${toX - panelWidth * 0.4} ${stringY}`;
 
                 stringsGroup.append('path')
                     .attr('d', pathData)
-                    .attr('class', 'brane-string' + (i === this.currentBraneIndex || i + 1 === this.currentBraneIndex ? ' active' : ''))
-                    .attr('opacity', opacity);
+                    .attr('class', 'brane-string' + (fromIdx === this.currentBraneIndex || toIdx === this.currentBraneIndex ? ' active' : ''))
+                    .attr('opacity', opacity)
+                    .attr('marker-end', 'url(#string-arrow)');
 
                 // Add connection nodes
                 stringsGroup.append('circle')
-                    .attr('cx', fromX)
+                    .attr('cx', fromX + panelWidth * 0.4)
                     .attr('cy', stringY)
                     .attr('r', 4)
                     .attr('class', 'string-node')
                     .attr('opacity', opacity);
 
                 stringsGroup.append('circle')
-                    .attr('cx', toX)
+                    .attr('cx', toX - panelWidth * 0.4)
                     .attr('cy', stringY)
                     .attr('r', 4)
                     .attr('class', 'string-node')
                     .attr('opacity', opacity);
 
                 // Add delta badge if there are changes
-                const delta = this.braneData[i + 1].delta;
+                const delta = toBrane.delta;
                 if (delta && delta.summary) {
                     const midX = (fromX + toX) / 2;
-                    const midY = controlY + 15;
+                    const midY = controlY + 20;
 
                     const changes = [];
                     if (delta.summary.created > 0) changes.push(`+${delta.summary.created}`);
@@ -1259,7 +1253,6 @@ function graphVisualizer() {
                             .attr('class', 'string-delta-badge')
                             .attr('x', midX - badgeWidth / 2)
                             .attr('y', midY - 10)
-                            .attr('rx', 10)
                             .attr('width', badgeWidth)
                             .attr('height', 20)
                             .attr('opacity', opacity);
@@ -1343,7 +1336,10 @@ function graphVisualizer() {
             try {
                 // Load snapshots
                 const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
-                const snapshots = await snapshotsRes.json();
+                let snapshots = await snapshotsRes.json();
+
+                // Reverse order: oldest first (left), newest last (right)
+                snapshots = snapshots.reverse();
 
                 // Load data for each snapshot
                 this.braneData = [];
@@ -1363,11 +1359,11 @@ function graphVisualizer() {
                         console.error('Failed to load snapshot documents:', e);
                     }
 
-                    // Load delta from previous snapshot
+                    // Load delta from previous snapshot (comparing to older snapshot)
                     let delta = null;
-                    if (i < snapshots.length - 1) {
+                    if (i > 0) {
                         try {
-                            const deltaRes = await fetch(`/collections/${this.collection}/delta/${snapshots[i + 1].id}/${snapshot.id}`);
+                            const deltaRes = await fetch(`/collections/${this.collection}/delta/${snapshots[i - 1].id}/${snapshot.id}`);
                             delta = await deltaRes.json();
                         } catch (e) {}
                     }
@@ -1418,7 +1414,8 @@ function graphVisualizer() {
                     }
                 }
 
-                this.currentBraneIndex = 0;
+                // Start at the newest snapshot (last index, on the right)
+                this.currentBraneIndex = this.braneData.length - 1;
                 this.selectedTemporalNode = null;
                 // Delay rendering to allow Alpine to render brane panels first
                 await this.$nextTick();
@@ -1426,7 +1423,7 @@ function graphVisualizer() {
                 setTimeout(() => {
                     this.renderBraneGraphs();
                     // Delay string rendering to allow CSS transitions to complete
-                    setTimeout(() => this.renderStringConnections(), 600);
+                    setTimeout(() => this.renderStringConnections(), 100);
                 }, 100);
 
             } catch (err) {

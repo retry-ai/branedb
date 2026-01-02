@@ -506,6 +506,25 @@
                 <div class="absolute top-4 right-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4">
                     <div id="legend" class="space-y-1.5 text-xs"></div>
                 </div>
+
+                <!-- Connection mode indicator -->
+                <div x-show="connecting && connectSource"
+                     x-transition
+                     class="absolute top-4 left-1/2 -translate-x-1/2 bg-blue-600/95 backdrop-blur-sm border border-blue-400 rounded-xl px-6 py-3 flex items-center gap-4 shadow-lg z-50">
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full animate-pulse" :style="'background:' + getColor(connectSource?.type)"></div>
+                        <span class="text-sm font-medium text-white" x-text="connectSource?.label"></span>
+                    </div>
+                    <svg class="w-5 h-5 text-blue-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/>
+                    </svg>
+                    <span class="text-sm text-blue-100">Click target node...</span>
+                    <button @click="cancelConnection()" class="ml-2 text-blue-200 hover:text-white transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -897,47 +916,51 @@
     <div x-show="showAddRelationModal"
          class="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
          x-transition>
-        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-lg mx-4 shadow-2xl" @click.stop>
+        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-md mx-4 shadow-2xl" @click.stop>
             <div class="px-6 py-4 border-b border-gray-800">
-                <h3 class="text-lg font-semibold">Add Relationship</h3>
+                <h3 class="text-lg font-semibold">Name This Relationship</h3>
             </div>
             <div class="p-6 space-y-4">
-                <div>
-                    <label class="block text-sm text-gray-400 mb-1">From Node</label>
-                    <div class="bg-gray-800 px-3 py-2 rounded-lg text-sm font-mono" x-text="newRelation.source"></div>
+                <!-- Visual connection indicator -->
+                <div class="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full" :style="'background:' + getColor(newRelation.sourceNode?.type)"></div>
+                        <span class="text-sm font-mono truncate max-w-[120px]" x-text="newRelation.sourceNode?.label || newRelation.source"></span>
+                    </div>
+                    <svg class="w-6 h-6 text-brane-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/>
+                    </svg>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full" :style="'background:' + getColor(newRelation.targetNode?.type)"></div>
+                        <span class="text-sm font-mono truncate max-w-[120px]" x-text="newRelation.targetNode?.label || newRelation.target"></span>
+                    </div>
                 </div>
+
+                <!-- Relationship type -->
                 <div>
-                    <label class="block text-sm text-gray-400 mb-1">Relationship Type</label>
-                    <select x-model="newRelation.type"
-                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
-                        <option value="">Select type...</option>
-                        <option value="calls">calls</option>
-                        <option value="uses">uses</option>
-                        <option value="imports">imports</option>
-                        <option value="extends">extends</option>
-                        <option value="implements">implements</option>
-                        <option value="child_of">child_of</option>
-                        <option value="belongs_to">belongs_to</option>
-                        <option value="authored_by">authored_by</option>
-                        <option value="depends_on">depends_on</option>
-                        <option value="related_to">related_to</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm text-gray-400 mb-1">To Node</label>
-                    <select x-model="newRelation.target"
-                            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
-                        <option value="">Select target node...</option>
-                        <template x-for="node in nodes.filter(n => n.id !== newRelation.source)" :key="node.id">
-                            <option :value="node.id" x-text="node.label + ' (' + node.id + ')'"></option>
+                    <label class="block text-sm text-gray-400 mb-2">Relationship Type</label>
+                    <div class="grid grid-cols-3 gap-2 mb-3">
+                        <template x-for="type in ['calls', 'uses', 'imports', 'extends', 'implements', 'depends_on', 'child_of', 'belongs_to', 'related_to']">
+                            <button @click="newRelation.type = type; newRelation.customType = ''"
+                                    :class="newRelation.type === type ? 'bg-brane-500 text-white border-brane-400' : 'bg-gray-800 text-gray-300 border-gray-700 hover:border-gray-500'"
+                                    class="px-2 py-1.5 text-xs rounded border transition-colors"
+                                    x-text="type"></button>
                         </template>
-                    </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-gray-500">or custom:</span>
+                        <input type="text" x-model="newRelation.customType"
+                               @input="newRelation.type = ''"
+                               placeholder="e.g., authored_by, reviewed_by..."
+                               class="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-brane-500">
+                    </div>
                 </div>
+
                 <div x-show="newRelation.error" class="text-red-400 text-sm" x-text="newRelation.error"></div>
             </div>
             <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3">
                 <button @click="cancelConnection()" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">Cancel</button>
-                <button @click="saveRelationship()" class="px-4 py-2 bg-brane-500 hover:bg-brane-600 rounded-lg text-sm font-medium">Create Relationship</button>
+                <button @click="saveRelationship()" class="px-4 py-2 bg-brane-500 hover:bg-brane-600 rounded-lg text-sm font-medium">Create</button>
             </div>
         </div>
     </div>
@@ -993,7 +1016,7 @@ function graphVisualizer() {
         showAddRelationModal: false,
         showEditNodeModal: false,
         newNode: { id: '', type: '', json: '{}', error: '', x: 0, y: 0 },
-        newRelation: { source: '', target: '', type: '', error: '' },
+        newRelation: { source: '', sourceNode: null, target: '', targetNode: null, type: '', customType: '', error: '' },
         editingNode: null,
         editingNodeJson: '',
         editNodeError: '',
@@ -1661,7 +1684,12 @@ function graphVisualizer() {
                 .selectAll('g')
                 .data(nodeData)
                 .join('g')
-                .attr('class', d => 'node' + (this.searchHitIds.has(d.id) ? ' search-match' : ''))
+                .attr('class', d => {
+                    let cls = 'node';
+                    if (this.searchHitIds.has(d.id)) cls += ' search-match';
+                    if (this.connecting && this.connectSource?.id === d.id) cls += ' connect-source';
+                    return cls;
+                })
                 .call(d3.drag()
                     .on('start', (event, d) => {
                         if (!event.active) this.simulation.alphaTarget(0.3).restart();
@@ -1686,6 +1714,20 @@ function graphVisualizer() {
 
             node.on('click', function(event, d) {
                 event.stopPropagation();
+
+                // If in connection mode, this is the target node
+                if (self.connecting && self.connectSource) {
+                    if (d.id === self.connectSource.id) {
+                        // Can't connect to self
+                        return;
+                    }
+                    // Set target and show type modal
+                    self.newRelation.target = d.id;
+                    self.newRelation.targetNode = d;
+                    self.showAddRelationModal = true;
+                    return;
+                }
+
                 node.classed('selected', false);
                 d3.select(this).classed('selected', true);
                 self.selectedNode = d;
@@ -1837,22 +1879,29 @@ function graphVisualizer() {
         },
 
         startConnection(node) {
+            this.connecting = true;
             this.connectSource = node;
-            this.newRelation = { source: node.id, target: '', type: '', error: '' };
-            this.showAddRelationModal = true;
+            this.newRelation = { source: node.id, sourceNode: node, target: '', targetNode: null, type: '', customType: '', error: '' };
+            // Visual feedback - highlight source node
+            this.renderGraph();
         },
 
         cancelConnection() {
             this.connecting = false;
             this.connectSource = null;
+            this.newRelation = { source: '', sourceNode: null, target: '', targetNode: null, type: '', customType: '', error: '' };
             this.showAddRelationModal = false;
+            this.renderGraph();
         },
 
         async saveRelationship() {
             this.newRelation.error = '';
 
-            if (!this.newRelation.type) {
-                this.newRelation.error = 'Relationship type is required';
+            // Get relationship type (prefer custom if filled, otherwise use selected)
+            const relType = (this.newRelation.customType || '').trim() || this.newRelation.type;
+
+            if (!relType) {
+                this.newRelation.error = 'Please select or enter a relationship type';
                 return;
             }
             if (!this.newRelation.target) {
@@ -1868,12 +1917,12 @@ function graphVisualizer() {
             }
 
             const doc = { ...sourceNode.document };
-            const relType = this.newRelation.type;
 
-            // Add relationship to the array field
+            // Add relationship to the array field (allows multiple relationships of same type)
             if (!doc[relType]) {
                 doc[relType] = [];
             }
+            // Always allow adding - multiple relationships between same nodes are OK
             if (!doc[relType].includes(this.newRelation.target)) {
                 doc[relType].push(this.newRelation.target);
             }
@@ -1894,7 +1943,9 @@ function graphVisualizer() {
                 const result = await response.json();
                 if (result.ok) {
                     this.showAddRelationModal = false;
+                    this.connecting = false;
                     this.connectSource = null;
+                    this.newRelation = { source: '', sourceNode: null, target: '', targetNode: null, type: '', customType: '', error: '' };
                     await this.loadGraph();
                 } else {
                     this.newRelation.error = result.message || 'Failed to create relationship';

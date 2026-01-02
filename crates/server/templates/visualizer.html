@@ -1143,7 +1143,8 @@ function graphVisualizer() {
             if (this.currentBraneIndex > 0) {
                 this.currentBraneIndex--;
                 this.renderBraneGraphs();
-                this.renderStringConnections();
+                // Wait for CSS transitions before rendering strings
+                setTimeout(() => this.renderStringConnections(), 550);
             }
         },
 
@@ -1151,7 +1152,8 @@ function graphVisualizer() {
             if (this.currentBraneIndex < this.braneData.length - 1) {
                 this.currentBraneIndex++;
                 this.renderBraneGraphs();
-                this.renderStringConnections();
+                // Wait for CSS transitions before rendering strings
+                setTimeout(() => this.renderStringConnections(), 550);
             }
         },
 
@@ -1160,7 +1162,8 @@ function graphVisualizer() {
             this.selectedChange = null;
             this.selectedTemporalNode = null;
             this.renderBraneGraphs();
-            this.renderStringConnections();
+            // Wait for CSS transitions before rendering strings
+            setTimeout(() => this.renderStringConnections(), 550);
         },
 
         filterTemporalNodes() {
@@ -1176,91 +1179,72 @@ function graphVisualizer() {
             if (this.braneData.length < 2) return;
 
             const container = document.querySelector('.carousel-container');
-            const stage = document.querySelector('.carousel-stage');
-            if (!container || !stage) return;
+            if (!container) return;
 
-            const containerWidth = container.clientWidth;
-            const containerHeight = container.clientHeight;
-            const centerX = containerWidth / 2;
-            const centerY = containerHeight / 2;
+            const containerRect = container.getBoundingClientRect();
 
-            // Stage is 60% of container width
-            const stageWidth = stage.clientWidth;
-            const panelWidth = stageWidth;
+            // Get all visible brane panels and their actual positions
+            const panels = document.querySelectorAll('.brane-panel');
+            const panelPositions = {};
 
-            // Draw strings between visible branes
+            panels.forEach((panel, idx) => {
+                if (idx >= this.braneData.length) return;
+                const rect = panel.getBoundingClientRect();
+                // Convert to container-relative coordinates
+                panelPositions[idx] = {
+                    left: rect.left - containerRect.left,
+                    right: rect.right - containerRect.left,
+                    centerX: (rect.left + rect.right) / 2 - containerRect.left,
+                    centerY: (rect.top + rect.bottom) / 2 - containerRect.top,
+                    width: rect.width,
+                    opacity: parseFloat(window.getComputedStyle(panel).opacity) || 1
+                };
+            });
+
+            // Draw strings between consecutive branes
             for (let i = 0; i < this.braneData.length - 1; i++) {
-                const fromIdx = i;
-                const toIdx = i + 1;
-                const fromBrane = this.braneData[fromIdx];
-                const toBrane = this.braneData[toIdx];
+                const fromPos = panelPositions[i];
+                const toPos = panelPositions[i + 1];
 
-                // Calculate relative positions based on carousel
-                const fromDiff = fromIdx - this.currentBraneIndex;
-                const toDiff = toIdx - this.currentBraneIndex;
+                if (!fromPos || !toPos) continue;
+                if (fromPos.opacity < 0.1 || toPos.opacity < 0.1) continue;
 
-                // Only draw if at least one end is visible (within 2 positions)
-                if (Math.abs(fromDiff) > 2 && Math.abs(toDiff) > 2) continue;
+                const fromX = fromPos.right;
+                const toX = toPos.left;
+                const stringY = fromPos.centerY;
+                const controlY = stringY - 60;
 
-                // Calculate x positions based on carousel transform
-                const getXPos = (diff) => {
-                    if (diff === 0) return centerX;
-                    if (diff === -1) return centerX - panelWidth * 0.75;
-                    if (diff === 1) return centerX + panelWidth * 0.75;
-                    if (diff === -2) return centerX - panelWidth * 1.3;
-                    if (diff === 2) return centerX + panelWidth * 1.3;
-                    return diff < 0 ? -100 : containerWidth + 100;
-                };
+                // Calculate opacity based on visibility
+                const opacity = Math.min(fromPos.opacity, toPos.opacity) * 0.8;
 
-                const getOpacity = (diff) => {
-                    const maxDiff = Math.max(Math.abs(fromDiff), Math.abs(toDiff));
-                    if (maxDiff === 0) return 0.9;
-                    if (maxDiff === 1) return 0.6;
-                    if (maxDiff === 2) return 0.3;
-                    return 0;
-                };
-
-                const fromX = getXPos(fromDiff);
-                const toX = getXPos(toDiff);
-                const opacity = getOpacity(Math.max(Math.abs(fromDiff), Math.abs(toDiff)));
-
-                if (opacity === 0) continue;
-
-                // Draw curved string connection
-                const stringY = centerY;
-                const controlY = centerY - 80;
-
-                // Create path
-                const pathData = `M ${fromX + panelWidth * 0.4} ${stringY}
-                                  Q ${(fromX + toX) / 2} ${controlY}
-                                    ${toX - panelWidth * 0.4} ${stringY}`;
+                // Create curved path
+                const pathData = `M ${fromX} ${stringY} Q ${(fromX + toX) / 2} ${controlY} ${toX} ${stringY}`;
 
                 stringsGroup.append('path')
                     .attr('d', pathData)
-                    .attr('class', 'brane-string' + (fromIdx === this.currentBraneIndex || toIdx === this.currentBraneIndex ? ' active' : ''))
-                    .attr('opacity', opacity)
-                    .attr('marker-end', 'url(#string-arrow)');
+                    .attr('class', 'brane-string' + (i === this.currentBraneIndex || i + 1 === this.currentBraneIndex ? ' active' : ''))
+                    .attr('opacity', opacity);
 
                 // Add connection nodes
                 stringsGroup.append('circle')
-                    .attr('cx', fromX + panelWidth * 0.4)
+                    .attr('cx', fromX)
                     .attr('cy', stringY)
                     .attr('r', 4)
                     .attr('class', 'string-node')
                     .attr('opacity', opacity);
 
                 stringsGroup.append('circle')
-                    .attr('cx', toX - panelWidth * 0.4)
+                    .attr('cx', toX)
                     .attr('cy', stringY)
                     .attr('r', 4)
                     .attr('class', 'string-node')
                     .attr('opacity', opacity);
 
                 // Add delta badge if there are changes
-                const delta = toBrane.delta;
+                const delta = this.braneData[i + 1].delta;
                 if (delta && delta.summary) {
                     const midX = (fromX + toX) / 2;
-                    const midY = controlY + 20;
+                    const midY = controlY + 15;
 
                     const changes = [];
                     if (delta.summary.created > 0) changes.push(`+${delta.summary.created}`);
@@ -1275,6 +1259,7 @@ function graphVisualizer() {
                             .attr('class', 'string-delta-badge')
                             .attr('x', midX - badgeWidth / 2)
                             .attr('y', midY - 10)
+                            .attr('rx', 10)
                             .attr('width', badgeWidth)
                             .attr('height', 20)
                             .attr('opacity', opacity);
@@ -1440,9 +1425,9 @@ function graphVisualizer() {
                 // Additional delay to ensure DOM is ready
                 setTimeout(() => {
                     this.renderBraneGraphs();
-                    // Delay string rendering to allow graphs to render
-                    setTimeout(() => this.renderStringConnections(), 100);
-                }, 50);
+                    // Delay string rendering to allow CSS transitions to complete
+                    setTimeout(() => this.renderStringConnections(), 600);
+                }, 100);
 
             } catch (err) {
                 console.error('Failed to load temporal data:', err);

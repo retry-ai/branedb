@@ -425,6 +425,16 @@
             EDITING
         </div>
 
+        <!-- Commit Snapshot button (edit mode + temporal enabled) -->
+        <button x-show="editMode && hasTemporal"
+                @click="showCommitModal = true"
+                class="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-medium flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            Commit Snapshot
+        </button>
+
         <div class="flex-1"></div>
 
         <!-- Mode toggle -->
@@ -755,21 +765,28 @@
             </div>
         </div>
 
-        <!-- Edit panel (shown in edit mode when node selected) -->
-        <div x-show="editMode && selectedNode"
+        <!-- Node details panel (shown when node selected in current view) -->
+        <div x-show="viewMode === 'current' && selectedNode"
              class="w-80 bg-gray-900/95 border-l border-gray-800 p-4 overflow-y-auto flex-shrink-0">
-            <h3 class="font-semibold mb-4 flex items-center gap-2">
-                <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                </svg>
-                Node Properties
-            </h3>
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-semibold flex items-center gap-2">
+                    <svg class="w-5 h-5 text-brane-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    Node Details
+                </h3>
+                <button @click="selectedNode = null" class="text-gray-500 hover:text-gray-300">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
 
             <div class="space-y-4">
                 <div>
                     <label class="block text-xs text-gray-400 mb-1">ID</label>
-                    <div class="text-sm font-mono bg-gray-800 px-3 py-2 rounded" x-text="selectedNode?.id"></div>
+                    <div class="text-sm font-mono bg-gray-800 px-3 py-2 rounded break-all" x-text="selectedNode?.id"></div>
                 </div>
 
                 <div>
@@ -789,12 +806,13 @@
                 <div>
                     <label class="block text-xs text-gray-400 mb-2">Relationships</label>
                     <div class="space-y-1 max-h-40 overflow-y-auto">
-                        <template x-for="rel in getNodeRelationships(selectedNode?.id)" :key="rel.target + rel.type">
-                            <div class="flex items-center gap-2 text-xs bg-gray-800 px-2 py-1.5 rounded">
+                        <template x-for="rel in getNodeRelationships(selectedNode?.id)" :key="rel.target + rel.type + rel.direction">
+                            <div class="flex items-center gap-2 text-xs bg-gray-800 px-2 py-1.5 rounded group">
                                 <span class="text-gray-500" x-text="rel.direction === 'out' ? '→' : '←'"></span>
                                 <span class="text-blue-400" x-text="rel.type"></span>
                                 <span class="text-gray-400 truncate flex-1" x-text="rel.target"></span>
-                                <button @click="deleteRelationship(rel)" class="text-red-400 hover:text-red-300">
+                                <button x-show="editMode" @click="deleteRelationship(rel)"
+                                        class="text-red-400 hover:text-red-300 opacity-0 group-hover:opacity-100 transition-opacity">
                                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                                     </svg>
@@ -807,8 +825,15 @@
                     </div>
                 </div>
 
-                <!-- Actions -->
-                <div class="pt-4 border-t border-gray-700 space-y-2">
+                <!-- Document data -->
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">Data</label>
+                    <pre class="text-xs bg-gray-800 p-3 rounded overflow-x-auto max-h-48 text-gray-300"
+                         x-text="JSON.stringify(selectedNode?.document, null, 2)"></pre>
+                </div>
+
+                <!-- Edit mode actions -->
+                <div x-show="editMode" class="pt-4 border-t border-gray-700 space-y-2">
                     <button @click="startConnection(selectedNode)"
                             class="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium flex items-center justify-center gap-2">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -985,6 +1010,36 @@
             </div>
         </div>
     </div>
+
+    <!-- Commit Snapshot Modal -->
+    <div x-show="showCommitModal"
+         class="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
+         x-transition>
+        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-md mx-4 shadow-2xl" @click.stop>
+            <div class="px-6 py-4 border-b border-gray-800">
+                <h3 class="text-lg font-semibold flex items-center gap-2">
+                    <svg class="w-5 h-5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    Commit Snapshot
+                </h3>
+            </div>
+            <div class="p-6 space-y-4">
+                <p class="text-sm text-gray-400">Create a new temporal snapshot of the current graph state.</p>
+                <div>
+                    <label class="block text-sm text-gray-400 mb-2">Snapshot Name (optional)</label>
+                    <input type="text" x-model="commitName"
+                           placeholder="e.g., v1.0, before-refactor..."
+                           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-purple-500">
+                </div>
+                <div x-show="commitError" class="text-red-400 text-sm" x-text="commitError"></div>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3">
+                <button @click="showCommitModal = false; commitError = ''" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">Cancel</button>
+                <button @click="commitSnapshot()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm font-medium">Commit</button>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}
 
@@ -1017,6 +1072,9 @@ function graphVisualizer() {
         showEditNodeModal: false,
         newNode: { id: '', type: '', json: '{}', error: '', x: 0, y: 0 },
         newRelation: { source: '', sourceNode: null, target: '', targetNode: null, type: '', customType: '', error: '' },
+        showCommitModal: false,
+        commitName: '',
+        commitError: '',
         editingNode: null,
         editingNodeJson: '',
         editNodeError: '',
@@ -1264,20 +1322,20 @@ function graphVisualizer() {
                     document: doc
                 }));
 
-                // Build edges
-                const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
+                // Build edges from ALL array fields that reference existing nodes
                 this.edges = [];
                 const nodeIds = new Set(this.nodes.map(n => n.id));
+                const skipFields = ['id', 'type', 'name', 'label', 'code', 'description', 'content', 'tags', 'metadata'];
 
                 for (const node of this.nodes) {
-                    for (const field of edgeFields) {
-                        const targets = node.document[field];
-                        if (Array.isArray(targets)) {
-                            for (const target of targets) {
-                                if (nodeIds.has(target)) {
-                                    this.edges.push({ source: node.id, target, type: field });
-                                }
+                    for (const [field, value] of Object.entries(node.document)) {
+                        // Skip non-array fields and known non-relationship fields
+                        if (!Array.isArray(value) || skipFields.includes(field)) continue;
+
+                        // Check if array contains strings that look like node IDs
+                        for (const target of value) {
+                            if (typeof target === 'string' && nodeIds.has(target)) {
+                                this.edges.push({ source: node.id, target, type: field });
                             }
                         }
                     }
@@ -2050,12 +2108,41 @@ function graphVisualizer() {
             }
         },
 
+        async commitSnapshot() {
+            this.commitError = '';
+
+            try {
+                const metadata = {};
+                if (this.commitName.trim()) {
+                    metadata.name = this.commitName.trim();
+                }
+
+                const response = await fetch(`/collections/${this.collection}/snapshots`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ metadata })
+                });
+
+                if (!response.ok) {
+                    const text = await response.text();
+                    this.commitError = text || 'Failed to commit snapshot';
+                    return;
+                }
+
+                const result = await response.json();
+                this.showCommitModal = false;
+                this.commitName = '';
+                // Reload to get updated temporal data
+                await this.loadGraph();
+            } catch (e) {
+                this.commitError = 'Network error: ' + e.message;
+            }
+        },
+
         getNodeRelationships(nodeId) {
             if (!nodeId) return [];
 
             const relationships = [];
-            const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                               'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
 
             // Outgoing relationships
             for (const edge of this.edges) {

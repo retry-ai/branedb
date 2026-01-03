@@ -1695,6 +1695,7 @@
         allBranes = await response.json();
         dataLoaded = true;
         console.log(`Loaded ${allBranes.length} branes for collection ${COLLECTION}`);
+        console.log('Branes data:', JSON.stringify(allBranes, null, 2));
         
         // Update doc count display
         const totalDocs = allBranes.reduce((sum, b) => sum + (b.docs?.length || 0), 0);
@@ -2562,10 +2563,12 @@
 
     // ========== INITIALIZE BRANE GRAPH ==========
     function initBraneGraph(brane, braneIdx) {
+      console.log('initBraneGraph called for brane:', brane.id, 'docs:', brane.docs?.length);
       const graphContainer = document.getElementById('graph-' + brane.id);
       const svg = d3.select(graphContainer).select('svg');
       const width = 400;
       const height = graphContainer.clientHeight || 600;
+      console.log('Graph container dimensions:', width, height);
 
       svg.attr('width', '100%').attr('height', '100%')
          .attr('viewBox', '0 0 ' + width + ' ' + height);
@@ -2672,6 +2675,7 @@
       const maxPR = Math.max(...Object.values(pageRank), 0.001);
       ids.forEach(id => pageRank[id] = pageRank[id] / maxPR);
 
+      console.log('docMap has', Object.keys(docMap).length, 'entries:', Object.keys(docMap));
       const nodes = Object.values(docMap).map((d, i) => {
         const angle = (2 * Math.PI * i) / Object.keys(docMap).length;
         const r = Math.min(width, height) * 0.3;

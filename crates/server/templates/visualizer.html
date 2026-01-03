@@ -1695,7 +1695,6 @@
         allBranes = await response.json();
         dataLoaded = true;
         console.log(`Loaded ${allBranes.length} branes for collection ${COLLECTION}`);
-        console.log('Branes data:', JSON.stringify(allBranes, null, 2));
         
         // Update doc count display
         const totalDocs = allBranes.reduce((sum, b) => sum + (b.docs?.length || 0), 0);
@@ -1756,21 +1755,27 @@
     }
 
     function updateCommitButton() {
-      const total = pendingChanges.addedNodes.length + 
-                    pendingChanges.addedEdges.length + 
+      const total = pendingChanges.addedNodes.length +
+                    pendingChanges.addedEdges.length +
                     pendingChanges.modifiedNodes.length +
                     pendingChanges.deletedNodes.length;
-      
+
       const btnCommit = document.getElementById('btn-commit');
       const badge = document.getElementById('pending-count');
-      
+
+      if (!btnCommit) return;
+
       if (total > 0) {
         btnCommit.disabled = false;
-        badge.style.display = 'inline';
-        badge.textContent = total;
+        if (badge) {
+          badge.style.display = 'inline';
+          badge.textContent = total;
+        }
       } else {
         btnCommit.disabled = true;
-        badge.style.display = 'none';
+        if (badge) {
+          badge.style.display = 'none';
+        }
       }
     }
 
@@ -1899,13 +1904,29 @@
       }
 
       // Rebuild nodes and links from brane.docs and brane.edges
-      const nodes = brane.docs.map(d => ({
-        id: d.id,
-        label: d.name || d.id.split(':').pop(),
-        type: d.type || 'unknown',
-        document: d,
-        isPending: pendingChanges.addedNodes.some(n => n.id === d.id)
-      }));
+      // Get existing node positions to preserve them
+      const existingPositions = {};
+      if (data.nodes) {
+        data.nodes.forEach(n => {
+          existingPositions[n.id] = { x: n.x, y: n.y };
+        });
+      }
+
+      const nodes = brane.docs.map((d, i) => {
+        const existing = existingPositions[d.id];
+        // For new nodes, place them near center with some randomness
+        const x = existing?.x ?? 200 + Math.random() * 50;
+        const y = existing?.y ?? 300 + Math.random() * 50;
+        return {
+          id: d.id,
+          label: d.name || d.id.split(':').pop(),
+          type: d.type || 'unknown',
+          document: d,
+          isPending: pendingChanges.addedNodes.some(n => n.id === d.id),
+          x,
+          y
+        };
+      });
 
       const nodeIds = new Set(nodes.map(n => n.id));
       const links = (brane.edges || [])
@@ -1926,7 +1947,12 @@
       simulation.alpha(0.3).restart();
 
       // Update DOM
-      const svg = d3.select(`#brane-svg-${brane.id}`);
+      const graphContainer = document.getElementById('graph-' + brane.id);
+      if (!graphContainer) {
+        console.warn('Graph container not found for brane:', brane.id);
+        return;
+      }
+      const svg = d3.select(graphContainer).select('svg');
       const linkGroup = svg.select('.links');
       const nodeGroup = svg.select('.nodes');
 
@@ -2563,12 +2589,10 @@
 
     // ========== INITIALIZE BRANE GRAPH ==========
     function initBraneGraph(brane, braneIdx) {
-      console.log('initBraneGraph called for brane:', brane.id, 'docs:', brane.docs?.length);
       const graphContainer = document.getElementById('graph-' + brane.id);
       const svg = d3.select(graphContainer).select('svg');
       const width = 400;
       const height = graphContainer.clientHeight || 600;
-      console.log('Graph container dimensions:', width, height);
 
       svg.attr('width', '100%').attr('height', '100%')
          .attr('viewBox', '0 0 ' + width + ' ' + height);
@@ -2675,7 +2699,6 @@
       const maxPR = Math.max(...Object.values(pageRank), 0.001);
       ids.forEach(id => pageRank[id] = pageRank[id] / maxPR);
 
-      console.log('docMap has', Object.keys(docMap).length, 'entries:', Object.keys(docMap));
       const nodes = Object.values(docMap).map((d, i) => {
         const angle = (2 * Math.PI * i) / Object.keys(docMap).length;
         const r = Math.min(width, height) * 0.3;

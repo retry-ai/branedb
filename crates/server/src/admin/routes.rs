@@ -43,6 +43,8 @@ pub fn router() -> Router<AppState> {
         // Token management API
         .route("/api/tokens", get(list_tokens).post(create_token))
         .route("/api/tokens/:id", delete(revoke_token))
+        // Visualizer data API
+        .route("/api/visualizer/:collection", get(visualizer_data))
         // Static files
         .nest_service("/static", ServeDir::new("static"))
 }
@@ -200,17 +202,154 @@ async fn collection_detail(
     .into_response()
 }
 
-async fn visualizer_page() -> impl IntoResponse {
-    // Serve static visualizer template (with hardcoded demo data for now)
-    VisualizerTemplate
+async fn visualizer_page(State(state): State<AppState>) -> impl IntoResponse {
+    // Get first available collection with temporal data
+    let db = state.db.lock().unwrap();
+    let collection = db
+        .list_collections()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|c| db.has_temporal(&c.name).unwrap_or(false))
+        .map(|c| c.name)
+        .unwrap_or_default();
+
+    VisualizerTemplate { collection }
 }
 
 async fn visualizer_with_collection(
-    Path(_collection): Path<String>,
+    Path(collection): Path<String>,
 ) -> impl IntoResponse {
-    // For now, ignore collection and serve static visualizer
-    // TODO: Re-enable dynamic data loading once static version works
-    VisualizerTemplate
+    VisualizerTemplate { collection }
+}
+
+/// API endpoint that returns visualizer data as JSON
+async fn visualizer_data(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+) -> Response {
+    let db = state.db.lock().unwrap();
+
+    // Check if collection exists and has temporal enabled
+    if db.get_collection(&collection).is_err() {
+        return Json(json!({ "error": "Collection not found" })).into_response();
+    }
+
+    if !db.has_temporal(&collection).unwrap_or(false) {
+        return Json(json!({ "error": "Collection does not have temporal enabled" })).into_response();
+    }
+
+    // Edge field names to look for when building graph relationships
+    let edge_fields = [
+        "calls", "uses", "imports", "extends", "implements",
+        "child_of", "belongs_to", "authored_by", "depends_on", "related_to",
+        "references", "contains", "parent", "children", "classified_as",
+        "located_in", "top_contributors", "depended_by",
+    ];
+
+    // Get all snapshots (oldest first for proper indexing)
+    let snapshots = db.list_snapshots(&collection, None, 1000, 0).unwrap_or_default();
+    let snapshots: Vec<_> = snapshots.into_iter().rev().collect(); // Reverse to oldest-first
+
+    let mut branes_data: Vec<serde_json::Value> = Vec::new();
+
+    for (idx, snapshot) in snapshots.iter().enumerate() {
+        // Get documents at this snapshot
+        let docs = db.list_documents_at(&collection, &snapshot.id, 100000, 0)
+            .unwrap_or_default();
+
+        // Build node IDs set for edge filtering
+        let node_ids: std::collections::HashSet<String> = docs.iter()
+            .filter_map(|d| d.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+            .collect();
+
+        // Build edges from document fields
+        let mut edges: Vec<serde_json::Value> = Vec::new();
+        for doc in &docs {
+            let doc_id = doc.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(obj) = doc.as_object() {
+                for field in &edge_fields {
+                    if let Some(targets) = obj.get(*field) {
+                        if let Some(arr) = targets.as_array() {
+                            for target in arr {
+                                if let Some(target_id) = target.as_str() {
+                                    if node_ids.contains(target_id) {
+                                        edges.push(json!({
+                                            "source": doc_id,
+                                            "target": target_id,
+                                            "type": field
+                                        }));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Get delta/string changes from previous snapshot
+        let string_data = if idx > 0 {
+            let prev_snapshot = &snapshots[idx - 1];
+            match db.get_delta(&collection, &prev_snapshot.id, &snapshot.id) {
+                Ok(delta) => {
+                    use branedb_core::DeltaOperation;
+                    let changes: Vec<serde_json::Value> = delta.changes.iter().map(|change| {
+                        let operation = match &change.operation {
+                            DeltaOperation::Created => "created",
+                            DeltaOperation::Modified => "modified",
+                            DeltaOperation::Deleted => "deleted",
+                            DeltaOperation::Renamed => "modified",
+                        };
+                        json!({
+                            "doc_id": change.doc_id,
+                            "operation": operation,
+                            "field_changes": change.field_changes,
+                            "old_data": change.old_data,
+                            "new_data": change.new_data
+                        })
+                    }).collect();
+                    json!({ "changes": changes })
+                }
+                Err(_) => serde_json::Value::Null,
+            }
+        } else {
+            serde_json::Value::Null
+        };
+
+        // Build report from snapshot report or metadata
+        let report = match db.get_snapshot_report(&collection, &snapshot.id, "summary").ok().flatten() {
+            Some(report) => json!({
+                "content": report.content,
+                "created_at": report.created_at,
+                "report_type": report.report_type
+            }),
+            None => {
+                // Fallback: build from metadata
+                let meta = snapshot.metadata.as_ref();
+                json!({
+                    "content": {
+                        "name": meta.and_then(|m| m.get("name")).and_then(|v| v.as_str()).unwrap_or(""),
+                        "description": meta.and_then(|m| m.get("description")).and_then(|v| v.as_str()).unwrap_or("")
+                    }
+                })
+            }
+        };
+
+        branes_data.push(json!({
+            "id": snapshot.id,
+            "branch": snapshot.branch,
+            "created_at": snapshot.created_at,
+            "parent_id": snapshot.parent_id,
+            "metadata": snapshot.metadata,
+            "report": report,
+            "string": string_data,
+            "index": idx,
+            "docs": docs,
+            "edges": edges
+        }));
+    }
+
+    Json(branes_data).into_response()
 }
 
 async fn tokens_page(State(state): State<AppState>) -> impl IntoResponse {

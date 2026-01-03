@@ -362,17 +362,26 @@ Next week:  YouTube explainer (if doing video)
 
 ## File Structure
 
-```
-docs/papers/
-├── README.md                           # This file
-├── 01-arxiv-branedb-systems.md         # arXiv paper
-├── 01-blog-branedb-systems.md          # Blog post
-├── 01-social-branedb-systems.md        # Twitter/LinkedIn/Reddit drafts
-├── 02-arxiv-temporal-hyper-connections.md
-├── 02-blog-temporal-hyper-connections.md
-├── 02-social-temporal-hyper-connections.md
-├── ... (same pattern for papers 3-6)
-└── assets/                             # Diagrams, images for posts
+```mermaid
+flowchart TB
+    subgraph papers["docs/papers/"]
+        readme["README.md"]
+
+        subgraph paper1["Paper 1: BraneDB Systems"]
+            p1a[01-arxiv-branedb-systems.md]
+            p1b[01-blog-branedb-systems.md]
+        end
+
+        subgraph paper2["Paper 2: Temporal Hyper-Connections"]
+            p2a[02-arxiv-*.md]
+            p2b[02-blog-*.md]
+        end
+
+        more["... Papers 3-6 follow same pattern"]
+
+        social[social-media-templates.md]
+        assets["assets/ (diagrams, images)"]
+    end
 ```
 
 ---

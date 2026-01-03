@@ -255,17 +255,20 @@ The Finnish Patent and Registration Office (PRH) maintains the official business
 
 ### 3.3 Temporal Coverage
 
-```
-2015 ──── 2016 ──── 2017 ──── 2018 ──── 2019 ──── 2020 ──── 2021 ──── 2022 ──── 2023 ──── 2024
-  │         │         │         │         │         │         │         │         │         │
-  ▼         ▼         ▼         ▼         ▼         ▼         ▼         ▼         ▼         ▼
- Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4
-  │                                                 │                             │
-  └─── Registry + DNS ───────────────────────────────┘                             │
-                                                    │                              │
-                                                    └─── + Financial (XBRL) ────────┘
-                                                    │                              │
-                                                    └─── + Lighthouse ─────────────┘
+```mermaid
+gantt
+    title Data Source Availability (2015-2024)
+    dateFormat YYYY
+    axisFormat %Y
+
+    section Registry + DNS
+    Full coverage (Q1-Q4)    :2015, 2025
+
+    section Financial (XBRL)
+    Available from 2020      :2020, 2025
+
+    section Lighthouse
+    Available from 2020      :2020, 2025
 ```
 
 ### 3.4 Signal Correlations
@@ -431,18 +434,24 @@ graph = db.expand('companies', ['company:1234567-8'], depth=2)
 
 ### 6.3 Data Splits
 
-```
-fbtg_plus/
-├── full/                    # Complete dataset
-│   ├── branedb/
-│   ├── parquet/
-│   └── jsonl/
-├── benchmark/               # Task-specific splits
-│   ├── temporal_qa/
-│   ├── prediction/
-│   ├── summarization/
-│   └── relationship/
-└── sample/                  # 1K company subset for development
+```mermaid
+flowchart TB
+    subgraph fbtg_plus["fbtg_plus/"]
+        subgraph full["full/ (Complete dataset)"]
+            f1[branedb/]
+            f2[parquet/]
+            f3[jsonl/]
+        end
+
+        subgraph benchmark["benchmark/ (Task-specific splits)"]
+            b1[temporal_qa/]
+            b2[prediction/]
+            b3[summarization/]
+            b4[relationship/]
+        end
+
+        sample["sample/ (1K company subset)"]
+    end
 ```
 
 ---

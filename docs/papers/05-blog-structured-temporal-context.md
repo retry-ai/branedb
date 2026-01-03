@@ -219,13 +219,14 @@ const context = formatTemporalContext(entity, timeline, deltas);
 
 ### Format Decision Tree
 
-```
-Is the query temporal?
-├─ No → Flat format is fine
-└─ Yes → Use structured format
-         ├─ Simple lookup → State + timestamp
-         ├─ Evolution query → States + deltas + annotations
-         └─ Comparison → Both states + delta between
+```mermaid
+flowchart TD
+    Q{Is the query temporal?}
+    Q -->|No| flat[Flat format is fine]
+    Q -->|Yes| structured[Use structured format]
+    structured --> lookup[Simple lookup<br/>→ State + timestamp]
+    structured --> evolution[Evolution query<br/>→ States + deltas + annotations]
+    structured --> comparison[Comparison<br/>→ Both states + delta between]
 ```
 
 ---

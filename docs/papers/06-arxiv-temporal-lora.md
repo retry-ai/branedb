@@ -46,13 +46,20 @@ These objectives induce weight updates specifically for temporal reasoning.
 
 Temporal LoRA is designed to compose with other adapters:
 
-```
-Base Model
-    + LoRA-Temporal-Business (temporal patterns)
-    + LoRA-Finnish (language)
-    + LoRA-Domain-Specific (industry terminology)
-    ────────────────────────────────────────────
-    = Model with temporal reasoning + domain knowledge
+```mermaid
+flowchart TB
+    base[Base Model]
+    lora1[LoRA-Temporal-Business<br/>temporal patterns]
+    lora2[LoRA-Finnish<br/>language]
+    lora3[LoRA-Domain-Specific<br/>industry terminology]
+    result[Model with temporal reasoning<br/>+ domain knowledge]
+
+    base --> lora1
+    base --> lora2
+    base --> lora3
+    lora1 --> result
+    lora2 --> result
+    lora3 --> result
 ```
 
 ### 1.4 Contributions

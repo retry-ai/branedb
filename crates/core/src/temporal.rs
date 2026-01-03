@@ -669,8 +669,9 @@ impl Storage {
         from_snapshot: &str,
         to_snapshot: &str,
     ) -> Result<()> {
-        // Get documents in from_snapshot
-        let from_docs = self.get_snapshot_documents_internal(collection, from_snapshot)?;
+        // Get documents in from_snapshot by walking the snapshot chain
+        // This properly handles delta-only storage where unchanged docs aren't stored per-snapshot
+        let from_docs = self.resolve_all_documents_at_snapshot(collection, from_snapshot)?;
 
         // Get current documents (to_snapshot state)
         let mut to_docs: HashMap<String, Value> = HashMap::new();
@@ -788,6 +789,8 @@ impl Storage {
     }
 
     /// Get documents at a specific snapshot (internal helper)
+    /// NOTE: This only returns documents explicitly stored in _document_states for this snapshot.
+    /// For delta-only storage, use resolve_all_documents_at_snapshot instead.
     fn get_snapshot_documents_internal(
         &self,
         collection: &str,
@@ -810,6 +813,77 @@ impl Storage {
                 if let Some(data_s) = data_str {
                     docs.insert(doc_id, serde_json::from_str(&data_s)?);
                 }
+            }
+        }
+
+        Ok(docs)
+    }
+
+    /// Resolve all documents at a specific snapshot by walking the snapshot chain.
+    /// This properly handles delta-only storage where unchanged documents
+    /// aren't stored per-snapshot.
+    fn resolve_all_documents_at_snapshot(
+        &self,
+        collection: &str,
+        snapshot_id: &str,
+    ) -> Result<HashMap<String, Value>> {
+        // Get the snapshot chain (from target snapshot back to materialization point or root)
+        let chain = self.get_snapshot_chain(collection, snapshot_id)?;
+
+        if chain.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        // Build IN clause for all snapshots in the chain
+        let placeholders: String = (0..chain.len())
+            .map(|i| format!("?{}", i + 2))
+            .collect::<Vec<_>>()
+            .join(",");
+
+        // Get all document states across the chain in one query
+        let sql = format!(
+            "SELECT doc_id, snapshot_id, state, data FROM _document_states
+             WHERE collection = ?1 AND snapshot_id IN ({})",
+            placeholders
+        );
+
+        let mut all_params: Vec<String> = vec![collection.to_string()];
+        all_params.extend(chain.iter().cloned());
+
+        let mut stmt = self.conn().prepare(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(all_params.iter()))?;
+
+        // Collect all states grouped by doc_id
+        let mut doc_states: HashMap<String, Vec<(usize, String, Option<String>)>> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let doc_id: String = row.get(0)?;
+            let snap_id: String = row.get(1)?;
+            let state: String = row.get(2)?;
+            let data: Option<String> = row.get(3)?;
+
+            // Find the position in chain (lower = more recent)
+            let pos = chain.iter().position(|s| s == &snap_id).unwrap_or(usize::MAX);
+            doc_states
+                .entry(doc_id)
+                .or_default()
+                .push((pos, state, data));
+        }
+
+        // For each document, get the most recent state (lowest chain position)
+        let mut docs: HashMap<String, Value> = HashMap::new();
+        for (doc_id, mut states) in doc_states {
+            // Sort by chain position (most recent first)
+            states.sort_by_key(|(pos, _, _)| *pos);
+
+            if let Some((_, state, data)) = states.first() {
+                if state == "active" {
+                    if let Some(data_str) = data {
+                        if let Ok(val) = serde_json::from_str(data_str) {
+                            docs.insert(doc_id, val);
+                        }
+                    }
+                }
+                // If state is "deleted", don't include in docs
             }
         }
 

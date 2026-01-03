@@ -27,24 +27,49 @@ Existing business datasets have limitations:
 
 ### Data Layers
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        FBTG+ DATA STACK                         │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  REGISTRY (PRH)           FINANCIAL              WEB PRESENCE  │
-│  ├── Company ID           ├── Revenue            ├── DOM diffs │
-│  ├── Status               ├── Profit             ├── Lighthouse│
-│  ├── Employees            ├── Assets             ├── Link graph│
-│  └── Industry             └── Liabilities        └── Content   │
-│                                                                 │
-│  INFRASTRUCTURE           RELATIONSHIPS          GROUND TRUTH  │
-│  ├── DNS records          ├── Subdomain patterns ├── Bankruptcy│
-│  ├── SPF/DMARC/DKIM       ├── Shared contacts    ├── Acquisition│
-│  ├── TLS certificates     ├── Link connections   ├── Dormancy  │
-│  └── Subdomains           └── IP co-location     └── Growth    │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph Registry["REGISTRY (PRH)"]
+        r1[Company ID]
+        r2[Status]
+        r3[Employees]
+        r4[Industry]
+    end
+
+    subgraph Financial["FINANCIAL"]
+        f1[Revenue]
+        f2[Profit]
+        f3[Assets]
+        f4[Liabilities]
+    end
+
+    subgraph Web["WEB PRESENCE"]
+        w1[DOM diffs]
+        w2[Lighthouse]
+        w3[Link graph]
+        w4[Content]
+    end
+
+    subgraph Infra["INFRASTRUCTURE"]
+        i1[DNS records]
+        i2[SPF/DMARC/DKIM]
+        i3[TLS certificates]
+        i4[Subdomains]
+    end
+
+    subgraph Relations["RELATIONSHIPS"]
+        rel1[Subdomain patterns]
+        rel2[Shared contacts]
+        rel3[Link connections]
+        rel4[IP co-location]
+    end
+
+    subgraph Ground["GROUND TRUTH"]
+        g1[Bankruptcy]
+        g2[Acquisition]
+        g3[Dormancy]
+        g4[Growth]
+    end
 ```
 
 ### Scale

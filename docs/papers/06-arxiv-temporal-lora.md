@@ -1,7 +1,7 @@
 # Temporal LoRA: Composable Adapters for Evolution-Aware Language Models
 
 **Paper Type**: Efficient Fine-tuning / ML Methods
-**Target Venues**: COLM, NeurIPS (Efficient ML track), EMNLP
+**Platform**: arXiv (cs.LG, cs.CL)
 **Status**: Draft v0.1
 
 ---

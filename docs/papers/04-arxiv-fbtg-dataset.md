@@ -1,7 +1,7 @@
 # FBTG+: A Multi-Modal Temporal Graph of Finnish Business Evolution
 
 **Paper Type**: Dataset & Benchmark
-**Target Venues**: NeurIPS Datasets Track, VLDB, or bundled with ML paper
+**Platform**: arXiv (cs.DB, cs.LG)
 **Status**: Draft v0.1
 
 ---
@@ -48,28 +48,58 @@ No existing dataset combines:
 
 FBTG+ covers the entire Finnish business ecosystem:
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  FBTG+ DATA LAYERS                                                  │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  REGISTRY (PRH)           FINANCIAL                WEB PRESENCE    │
-│  ├── Company ID           ├── Revenue             ├── DOM (diffed) │
-│  ├── Status               ├── Profit              ├── Lighthouse   │
-│  ├── Employees            ├── Assets              ├── Link graph   │
-│  ├── Industry (TOL)       ├── Liabilities         └── Content      │
-│  ├── Ownership            └── Equity                               │
-│  └── Address                                                        │
-│                                                                     │
-│  INFRASTRUCTURE           RELATIONSHIPS            GROUND TRUTH    │
-│  ├── DNS (A, MX, TXT)     ├── Subdomain patterns  ├── Bankruptcy   │
-│  ├── SPF/DMARC/DKIM       ├── Shared contacts     ├── Acquisition  │
-│  ├── TLS certificates     ├── Link connections    ├── Dormancy     │
-│  └── Subdomains (crt.sh)  └── IP co-location      └── Growth/Decline│
-│                                                                     │
-│  TEMPORAL: Quarterly snapshots, 2015-2024 (40 branes)              │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph Registry["REGISTRY (PRH)"]
+        r1[Company ID]
+        r2[Status]
+        r3[Employees]
+        r4[Industry TOL]
+        r5[Ownership]
+        r6[Address]
+    end
+
+    subgraph Financial["FINANCIAL"]
+        f1[Revenue]
+        f2[Profit]
+        f3[Assets]
+        f4[Liabilities]
+        f5[Equity]
+    end
+
+    subgraph Web["WEB PRESENCE"]
+        w1[DOM diffed]
+        w2[Lighthouse]
+        w3[Link graph]
+        w4[Content]
+    end
+
+    subgraph Infra["INFRASTRUCTURE"]
+        i1[DNS A/MX/TXT]
+        i2[SPF/DMARC/DKIM]
+        i3[TLS certificates]
+        i4[Subdomains crt.sh]
+    end
+
+    subgraph Relations["RELATIONSHIPS"]
+        rel1[Subdomain patterns]
+        rel2[Shared contacts]
+        rel3[Link connections]
+        rel4[IP co-location]
+    end
+
+    subgraph Ground["GROUND TRUTH"]
+        g1[Bankruptcy]
+        g2[Acquisition]
+        g3[Dormancy]
+        g4[Growth/Decline]
+    end
+
+    Temporal[/"TEMPORAL: Quarterly snapshots 2015-2024 (40 branes)"/]
+
+    Registry --- Financial --- Web
+    Infra --- Relations --- Ground
+    Temporal
 ```
 
 ### 1.3 Contributions

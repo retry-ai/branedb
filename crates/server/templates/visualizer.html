@@ -334,6 +334,72 @@
       fill: rgba(48, 54, 61, 0.95);
     }
 
+    /* Node tooltip */
+    .node-tooltip {
+      position: fixed;
+      z-index: 3000;
+      background: #1c2128;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+      max-width: 280px;
+      font-size: 12px;
+    }
+
+    .node-tooltip.hidden {
+      display: none;
+    }
+
+    .node-tooltip .tooltip-title {
+      font-weight: 600;
+      color: #e6edf3;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .node-tooltip .tooltip-type {
+      font-size: 10px;
+      padding: 2px 6px;
+      background: rgba(88, 166, 255, 0.15);
+      color: #58a6ff;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .node-tooltip .tooltip-props {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .node-tooltip .tooltip-prop {
+      display: flex;
+      gap: 8px;
+      font-size: 11px;
+    }
+
+    .node-tooltip .tooltip-prop-key {
+      color: #8b949e;
+      min-width: 60px;
+    }
+
+    .node-tooltip .tooltip-prop-value {
+      color: #c9d1d9;
+      word-break: break-word;
+    }
+
+    .node-tooltip .tooltip-hint {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #30363d;
+      font-size: 10px;
+      color: #6e7681;
+    }
+
     /* String overlay - connects nodes between branes */
     #strings-overlay {
       position: absolute;
@@ -1736,6 +1802,16 @@
         <div class="tooltip-diff"></div>
       </div>
 
+      <!-- Node tooltip -->
+      <div class="node-tooltip hidden" id="node-tooltip">
+        <div class="tooltip-title">
+          <span class="node-name"></span>
+          <span class="tooltip-type"></span>
+        </div>
+        <div class="tooltip-props"></div>
+        <div class="tooltip-hint">Click to select • Double-click to expand</div>
+      </div>
+
       <div class="panel-section">
         <h3>Selected Node</h3>
         <div class="node-inspector" id="node-inspector">
@@ -2967,8 +3043,21 @@
             drawStrings();
           }));
 
+      // Helper to compute node radius based on size mode
+      const maxConn = Math.max(...nodes.map(n => n.connections), 1);
+      function getNodeRadius(d) {
+        if (nodeSizeMode === 'static') return 10;
+        if (nodeSizeMode === 'connections') {
+          return 6 + (d.connections / maxConn) * 14; // 6-20 range
+        }
+        if (nodeSizeMode === 'pagerank') {
+          return 6 + d.pagerank * 14;
+        }
+        return 10;
+      }
+
       node.append('circle')
-        .attr('r', 10)
+        .attr('r', d => getNodeRadius(d))
         .attr('fill', d => typeColors[d.type] || typeColors.default);
 
       node.append('text')
@@ -2979,6 +3068,21 @@
       node.on('click', (e, d) => {
         e.stopPropagation();
         selectNode(d, brane.id);
+      })
+      .on('dblclick', (e, d) => {
+        e.stopPropagation();
+        // Double-click: expand connected nodes (could trigger search for this node)
+        document.getElementById('search').value = d.label || d.id;
+        performSearch();
+      })
+      .on('mouseenter', (e, d) => {
+        showNodeTooltip(e, d);
+      })
+      .on('mousemove', (e) => {
+        moveNodeTooltip(e);
+      })
+      .on('mouseleave', () => {
+        hideNodeTooltip();
       });
 
       // Simulation
@@ -3368,6 +3472,83 @@
           });
         });
       });
+    }
+
+    // ========== NODE TOOLTIP ==========
+    let nodeTooltipTimeout = null;
+
+    function showNodeTooltip(event, d) {
+      // Delay showing tooltip slightly
+      clearTimeout(nodeTooltipTimeout);
+      nodeTooltipTimeout = setTimeout(() => {
+        const tooltip = document.getElementById('node-tooltip');
+        tooltip.classList.remove('hidden');
+
+        // Set content
+        tooltip.querySelector('.node-name').textContent = d.label || d.id;
+        tooltip.querySelector('.tooltip-type').textContent = d.type || 'unknown';
+
+        // Build properties list (excluding common/internal fields)
+        const propsContainer = tooltip.querySelector('.tooltip-props');
+        propsContainer.innerHTML = '';
+
+        const doc = d.document || {};
+        const skipFields = ['id', 'name', 'type', 'label'];
+        const props = Object.entries(doc)
+          .filter(([k]) => !skipFields.includes(k))
+          .slice(0, 5); // Limit to 5 properties
+
+        props.forEach(([key, value]) => {
+          let displayValue = value;
+          if (Array.isArray(value)) {
+            displayValue = value.length + ' items';
+          } else if (typeof value === 'object' && value !== null) {
+            displayValue = '{...}';
+          } else if (typeof value === 'string' && value.length > 30) {
+            displayValue = value.slice(0, 30) + '...';
+          }
+
+          const propEl = document.createElement('div');
+          propEl.className = 'tooltip-prop';
+          propEl.innerHTML = `
+            <span class="tooltip-prop-key">${key}:</span>
+            <span class="tooltip-prop-value">${displayValue}</span>
+          `;
+          propsContainer.appendChild(propEl);
+        });
+
+        // Show connection count
+        if (d.connections > 0) {
+          const connEl = document.createElement('div');
+          connEl.className = 'tooltip-prop';
+          connEl.innerHTML = `
+            <span class="tooltip-prop-key">connections:</span>
+            <span class="tooltip-prop-value">${d.connections}</span>
+          `;
+          propsContainer.appendChild(connEl);
+        }
+
+        moveNodeTooltip(event);
+      }, 300);
+    }
+
+    function moveNodeTooltip(event) {
+      const tooltip = document.getElementById('node-tooltip');
+      const x = event.clientX + 15;
+      const y = event.clientY + 15;
+
+      // Keep tooltip in viewport
+      const rect = tooltip.getBoundingClientRect();
+      const maxX = window.innerWidth - rect.width - 10;
+      const maxY = window.innerHeight - rect.height - 10;
+
+      tooltip.style.left = Math.min(x, maxX) + 'px';
+      tooltip.style.top = Math.min(y, maxY) + 'px';
+    }
+
+    function hideNodeTooltip() {
+      clearTimeout(nodeTooltipTimeout);
+      document.getElementById('node-tooltip').classList.add('hidden');
     }
 
     // ========== STRING LINE TOOLTIP ==========

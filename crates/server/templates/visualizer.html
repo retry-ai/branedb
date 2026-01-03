@@ -2061,11 +2061,59 @@
       cancelEdgeCreation();
     }
 
-    function commitSnapshot() {
+    async function commitSnapshot() {
       if (!editMode) return;
-      // Will be implemented in Phase 4
-      console.log('Commit snapshot - not yet implemented');
-      alert('Commit functionality coming soon');
+
+      const total = pendingChanges.addedNodes.length + pendingChanges.addedEdges.length;
+      if (total === 0) {
+        alert('No changes to commit');
+        return;
+      }
+
+      // Prompt for commit message
+      const message = prompt('Enter commit message (optional):', '');
+      if (message === null) return; // User cancelled
+
+      const btnCommit = document.getElementById('btn-commit');
+      btnCommit.disabled = true;
+      btnCommit.textContent = 'Committing...';
+
+      try {
+        const response = await fetch(`/admin/api/visualizer/${COLLECTION}/commit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: message || null,
+            added_nodes: pendingChanges.addedNodes,
+            added_edges: pendingChanges.addedEdges
+          })
+        });
+
+        const result = await response.json();
+
+        if (result.ok) {
+          alert(`Snapshot committed successfully!\nSnapshot ID: ${result.snapshot_id}\nNodes added: ${result.nodes_added}\nEdges added: ${result.edges_added}`);
+
+          // Clear pending changes
+          pendingChanges.addedNodes = [];
+          pendingChanges.addedEdges = [];
+          pendingChanges.modifiedNodes = [];
+          pendingChanges.deletedNodes = [];
+
+          // Reload the visualizer data
+          await loadVisualizerData();
+
+          updateCommitButton();
+        } else {
+          alert('Commit failed: ' + result.message);
+        }
+      } catch (error) {
+        console.error('Commit error:', error);
+        alert('Commit failed: ' + error.message);
+      } finally {
+        btnCommit.textContent = 'Commit';
+        updateCommitButton();
+      }
     }
 
     // Check if we're on the head brane (only allow edits on head)

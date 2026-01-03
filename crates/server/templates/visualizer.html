@@ -1055,9 +1055,439 @@
     .nav-arrow.hidden, #timeline-indicator.hidden {
       display: none;
     }
+
+    /* Floating edit toolbar */
+    #edit-toolbar {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: rgba(22, 27, 34, 0.95);
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    #edit-toolbar.hidden {
+      display: none;
+    }
+
+    #edit-toolbar .toolbar-label {
+      font-size: 12px;
+      color: #8b949e;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    #edit-toolbar .edit-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    #edit-toolbar .toggle-switch {
+      width: 40px;
+      height: 22px;
+      background: #30363d;
+      border-radius: 11px;
+      position: relative;
+      transition: background 0.2s;
+    }
+
+    #edit-toolbar .toggle-switch::after {
+      content: '';
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      background: #8b949e;
+      border-radius: 50%;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.2s, background 0.2s;
+    }
+
+    #edit-toolbar .toggle-switch.active {
+      background: #238636;
+    }
+
+    #edit-toolbar .toggle-switch.active::after {
+      transform: translateX(18px);
+      background: #fff;
+    }
+
+    #edit-toolbar .edit-status {
+      font-size: 13px;
+      color: #8b949e;
+    }
+
+    #edit-toolbar .edit-status.active {
+      color: #3fb950;
+    }
+
+    #edit-toolbar .separator {
+      width: 1px;
+      height: 24px;
+      background: #30363d;
+    }
+
+    #edit-toolbar button {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #edit-toolbar button:hover {
+      background: #30363d;
+      border-color: #484f58;
+    }
+
+    #edit-toolbar button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    #edit-toolbar button.primary {
+      background: #238636;
+      border-color: #238636;
+    }
+
+    #edit-toolbar button.primary:hover {
+      background: #2ea043;
+      border-color: #2ea043;
+    }
+
+    #edit-toolbar .pending-badge {
+      background: #f0883e;
+      color: #000;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    /* Edit mode visual indicator on canvas */
+    body.edit-mode #branes-container {
+      outline: 2px solid #238636;
+      outline-offset: -2px;
+    }
+
+    body.edit-mode .brane-panel.active {
+      border-color: #238636;
+    }
+
+    /* Node creation modal */
+    #node-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2000;
+    }
+
+    #node-modal.hidden {
+      display: none;
+    }
+
+    #node-modal .modal-content {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 24px;
+      width: 450px;
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+
+    #node-modal h3 {
+      margin: 0 0 16px 0;
+      color: #e6edf3;
+      font-size: 18px;
+    }
+
+    #node-modal .form-group {
+      margin-bottom: 16px;
+    }
+
+    #node-modal label {
+      display: block;
+      color: #8b949e;
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    #node-modal input, #node-modal select {
+      width: 100%;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 10px 12px;
+      color: #e6edf3;
+      font-size: 14px;
+    }
+
+    #node-modal input:focus, #node-modal select:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    #node-modal .field-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    #node-modal .field-row input {
+      flex: 1;
+    }
+
+    #node-modal .field-row button {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #f85149;
+      padding: 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    #node-modal .field-row button:hover {
+      background: #30363d;
+    }
+
+    #node-modal .add-field-btn {
+      background: transparent;
+      border: 1px dashed #30363d;
+      color: #8b949e;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      width: 100%;
+      font-size: 13px;
+    }
+
+    #node-modal .add-field-btn:hover {
+      border-color: #58a6ff;
+      color: #58a6ff;
+    }
+
+    #node-modal .modal-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: flex-end;
+      margin-top: 24px;
+    }
+
+    #node-modal .modal-actions button {
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    #node-modal .btn-cancel {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+    }
+
+    #node-modal .btn-cancel:hover {
+      background: #30363d;
+    }
+
+    #node-modal .btn-create {
+      background: #238636;
+      border: 1px solid #238636;
+      color: #fff;
+    }
+
+    #node-modal .btn-create:hover {
+      background: #2ea043;
+    }
+
+    /* Pending node visual style */
+    .node-pending circle {
+      stroke: #f0883e !important;
+      stroke-width: 3px;
+      stroke-dasharray: 4 2;
+    }
+
+    /* Edge creation mode indicator */
+    .node-edge-source circle {
+      stroke: #58a6ff !important;
+      stroke-width: 3px;
+    }
+
+    .node-edge-target-hint circle {
+      stroke: #58a6ff !important;
+      stroke-width: 2px;
+      stroke-dasharray: 4 2;
+      opacity: 0.7;
+    }
+
+    /* Edge type selector popup */
+    #edge-type-popup {
+      position: fixed;
+      z-index: 2000;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 8px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    #edge-type-popup.hidden {
+      display: none;
+    }
+
+    #edge-type-popup .popup-title {
+      font-size: 11px;
+      color: #8b949e;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    #edge-type-popup button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      color: #c9d1d9;
+      padding: 8px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    #edge-type-popup button:hover {
+      background: #21262d;
+    }
+
+    /* Pending edge visual style */
+    .link-pending {
+      stroke: #f0883e !important;
+      stroke-dasharray: 4 2;
+    }
+
+    /* Edge creation mode hint */
+    #edge-hint {
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(88, 166, 255, 0.9);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      z-index: 1000;
+    }
+
+    #edge-hint.hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
+  <!-- Floating Edit Toolbar -->
+  <div id="edit-toolbar">
+    <span class="toolbar-label">Edit</span>
+    <div class="edit-toggle" onclick="toggleEditMode()">
+      <div class="toggle-switch" id="edit-toggle-switch"></div>
+      <span class="edit-status" id="edit-status">Off</span>
+    </div>
+    <div class="separator"></div>
+    <button id="btn-add-node" disabled onclick="startAddNode()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="8" x2="12" y2="16"/>
+        <line x1="8" y1="12" x2="16" y2="12"/>
+      </svg>
+      Add Node
+    </button>
+    <button id="btn-add-edge" disabled onclick="startAddEdge()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="5" y1="12" x2="19" y2="12"/>
+        <polyline points="12 5 19 12 12 19"/>
+      </svg>
+      Add Edge
+    </button>
+    <div class="separator"></div>
+    <button id="btn-commit" class="primary" disabled onclick="commitSnapshot()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+        <polyline points="17 21 17 13 7 13 7 21"/>
+        <polyline points="7 3 7 8 15 8"/>
+      </svg>
+      Commit
+      <span class="pending-badge" id="pending-count" style="display:none;">0</span>
+    </button>
+  </div>
+
+  <!-- Node Creation Modal -->
+  <div id="node-modal" class="hidden">
+    <div class="modal-content">
+      <h3>Create New Node</h3>
+      <div class="form-group">
+        <label>Node ID *</label>
+        <input type="text" id="node-id" placeholder="e.g., func:myFunction or company:12345">
+      </div>
+      <div class="form-group">
+        <label>Name *</label>
+        <input type="text" id="node-name" placeholder="Display name">
+      </div>
+      <div class="form-group">
+        <label>Type *</label>
+        <input type="text" id="node-type" placeholder="e.g., function, class, company">
+      </div>
+      <div class="form-group">
+        <label>Additional Fields</label>
+        <div id="custom-fields"></div>
+        <button class="add-field-btn" onclick="addCustomField()">+ Add Field</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeNodeModal()">Cancel</button>
+        <button class="btn-create" onclick="createNode()">Create Node</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edge Type Selector -->
+  <div id="edge-type-popup" class="hidden">
+    <div class="popup-title">Edge Type</div>
+    <button onclick="selectEdgeType('calls')">calls</button>
+    <button onclick="selectEdgeType('uses')">uses</button>
+    <button onclick="selectEdgeType('imports')">imports</button>
+    <button onclick="selectEdgeType('extends')">extends</button>
+    <button onclick="selectEdgeType('implements')">implements</button>
+    <button onclick="selectEdgeType('child_of')">child_of</button>
+    <button onclick="selectEdgeType('belongs_to')">belongs_to</button>
+    <button onclick="selectEdgeType('related_to')">related_to</button>
+  </div>
+
+  <!-- Edge creation hint -->
+  <div id="edge-hint" class="hidden">Click target node to create edge</div>
+
   <div id="page-wrapper">
     <!-- Admin Sidebar -->
     <nav class="w-64 bg-gray-900/50 backdrop-blur-sm border-r border-gray-800 flex flex-col flex-shrink-0">
@@ -1279,6 +1709,420 @@
 
     // Load data when page is ready
     loadVisualizerData();
+
+    // ========== EDIT MODE ==========
+    let editMode = false;
+    let pendingChanges = {
+      addedNodes: [],
+      addedEdges: [],
+      modifiedNodes: [],
+      deletedNodes: []
+    };
+
+    function toggleEditMode() {
+      editMode = !editMode;
+      
+      const toggle = document.getElementById('edit-toggle-switch');
+      const status = document.getElementById('edit-status');
+      const btnAddNode = document.getElementById('btn-add-node');
+      const btnAddEdge = document.getElementById('btn-add-edge');
+      const btnCommit = document.getElementById('btn-commit');
+      
+      if (editMode) {
+        toggle.classList.add('active');
+        status.classList.add('active');
+        status.textContent = 'On';
+        document.body.classList.add('edit-mode');
+        btnAddNode.disabled = false;
+        btnAddEdge.disabled = false;
+        updateCommitButton();
+        console.log('Edit mode enabled');
+      } else {
+        toggle.classList.remove('active');
+        status.classList.remove('active');
+        status.textContent = 'Off';
+        document.body.classList.remove('edit-mode');
+        btnAddNode.disabled = true;
+        btnAddEdge.disabled = true;
+        btnCommit.disabled = true;
+        console.log('Edit mode disabled');
+      }
+    }
+
+    function updateCommitButton() {
+      const total = pendingChanges.addedNodes.length + 
+                    pendingChanges.addedEdges.length + 
+                    pendingChanges.modifiedNodes.length +
+                    pendingChanges.deletedNodes.length;
+      
+      const btnCommit = document.getElementById('btn-commit');
+      const badge = document.getElementById('pending-count');
+      
+      if (total > 0) {
+        btnCommit.disabled = false;
+        badge.style.display = 'inline';
+        badge.textContent = total;
+      } else {
+        btnCommit.disabled = true;
+        badge.style.display = 'none';
+      }
+    }
+
+    function startAddNode() {
+      if (!editMode) return;
+      openNodeModal();
+    }
+
+    // Node modal functions
+    let customFieldCount = 0;
+
+    function openNodeModal() {
+      document.getElementById('node-modal').classList.remove('hidden');
+      document.getElementById('node-id').value = '';
+      document.getElementById('node-name').value = '';
+      document.getElementById('node-type').value = '';
+      document.getElementById('custom-fields').innerHTML = '';
+      customFieldCount = 0;
+      document.getElementById('node-id').focus();
+    }
+
+    function closeNodeModal() {
+      document.getElementById('node-modal').classList.add('hidden');
+    }
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      // ESC closes modal or cancels edge creation
+      if (e.key === 'Escape') {
+        if (edgeCreationMode) {
+          cancelEdgeCreation();
+        }
+        closeNodeModal();
+      }
+      // Enter in modal creates node (if modal is open)
+      if (e.key === 'Enter' && !document.getElementById('node-modal').classList.contains('hidden')) {
+        // Don't trigger if focus is on a button
+        if (document.activeElement.tagName !== 'BUTTON') {
+          createNode();
+        }
+      }
+    });
+
+    function addCustomField() {
+      const container = document.getElementById('custom-fields');
+      const fieldId = customFieldCount++;
+      const row = document.createElement('div');
+      row.className = 'field-row';
+      row.id = `field-row-${fieldId}`;
+      row.innerHTML = `
+        <input type="text" placeholder="Field name" id="field-name-${fieldId}">
+        <input type="text" placeholder="Value" id="field-value-${fieldId}">
+        <button onclick="removeCustomField(${fieldId})">×</button>
+      `;
+      container.appendChild(row);
+    }
+
+    function removeCustomField(fieldId) {
+      const row = document.getElementById(`field-row-${fieldId}`);
+      if (row) row.remove();
+    }
+
+    function createNode() {
+      const id = document.getElementById('node-id').value.trim();
+      const name = document.getElementById('node-name').value.trim();
+      const type = document.getElementById('node-type').value.trim();
+
+      if (!id || !name || !type) {
+        alert('Please fill in all required fields (ID, Name, Type)');
+        return;
+      }
+
+      // Check if ID already exists
+      const currentBrane = filteredBranes[activeIndex];
+      if (currentBrane && currentBrane.docs.some(d => d.id === id)) {
+        alert('A node with this ID already exists');
+        return;
+      }
+
+      // Build the node object
+      const newNode = { id, name, type };
+
+      // Add custom fields
+      const customFieldsContainer = document.getElementById('custom-fields');
+      const fieldRows = customFieldsContainer.querySelectorAll('.field-row');
+      fieldRows.forEach(row => {
+        const nameInput = row.querySelector('input:first-child');
+        const valueInput = row.querySelector('input:nth-child(2)');
+        if (nameInput && valueInput && nameInput.value.trim()) {
+          let value = valueInput.value.trim();
+          // Try to parse as JSON for arrays/objects
+          try {
+            if (value.startsWith('[') || value.startsWith('{')) {
+              value = JSON.parse(value);
+            }
+          } catch (e) {}
+          newNode[nameInput.value.trim()] = value;
+        }
+      });
+
+      // Add to pending changes
+      pendingChanges.addedNodes.push(newNode);
+
+      // Add to current brane's docs (in memory)
+      if (currentBrane) {
+        currentBrane.docs.push(newNode);
+      }
+
+      // Re-render the graph to show the new node
+      if (currentBrane && braneNodeData[currentBrane.id]) {
+        updateBraneGraph(currentBrane);
+      }
+
+      updateCommitButton();
+      closeNodeModal();
+      console.log('Created node:', newNode);
+    }
+
+    function updateBraneGraph(brane) {
+      // Get the existing brane data
+      const data = braneNodeData[brane.id];
+      if (!data) return;
+
+      // Rebuild nodes and links from brane.docs and brane.edges
+      const nodes = brane.docs.map(d => ({
+        id: d.id,
+        label: d.name || d.id.split(':').pop(),
+        type: d.type || 'unknown',
+        document: d,
+        isPending: pendingChanges.addedNodes.some(n => n.id === d.id)
+      }));
+
+      const nodeIds = new Set(nodes.map(n => n.id));
+      const links = (brane.edges || [])
+        .filter(e => nodeIds.has(e.source) && nodeIds.has(e.target))
+        .map(e => ({
+          source: e.source,
+          target: e.target,
+          type: e.type,
+          isPending: pendingChanges.addedEdges.some(pe =>
+            pe.source === e.source && pe.target === e.target && pe.type === e.type
+          )
+        }));
+
+      // Update the D3 simulation
+      data.nodes = nodes;
+      data.links = links;
+      data.simulation.nodes(nodes);
+      data.simulation.force('link').links(links);
+      data.simulation.alpha(0.3).restart();
+
+      // Update DOM
+      const svg = d3.select(`#brane-svg-${brane.id}`);
+      const linkGroup = svg.select('.links');
+      const nodeGroup = svg.select('.nodes');
+
+      // Update links
+      const link = linkGroup.selectAll('line').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}`);
+      link.exit().remove();
+      link.enter().append('line')
+        .attr('class', d => `link ${d.isPending ? 'link-pending' : ''}`)
+        .attr('stroke', d => d.isPending ? '#f0883e' : '#30363d')
+        .attr('stroke-width', 1.5)
+        .attr('stroke-dasharray', d => d.isPending ? '4 2' : null);
+
+      // Update nodes
+      const node = nodeGroup.selectAll('g.node').data(nodes, d => d.id);
+      node.exit().remove();
+      
+      const nodeEnter = node.enter().append('g')
+        .attr('class', d => `node ${d.isPending ? 'node-pending' : ''}`)
+        .call(d3.drag()
+          .on('start', (event, d) => dragStarted(event, d, data.simulation))
+          .on('drag', (event, d) => dragged(event, d))
+          .on('end', (event, d) => dragEnded(event, d, data.simulation)))
+        .on('click', (event, d) => selectNode(d, brane));
+
+      nodeEnter.append('circle')
+        .attr('r', 10)
+        .attr('fill', d => typeColors[d.type] || '#6e7681');
+
+      nodeEnter.append('text')
+        .attr('dy', -14)
+        .attr('text-anchor', 'middle')
+        .attr('fill', '#8b949e')
+        .attr('font-size', '11px')
+        .text(d => d.label.length > 15 ? d.label.slice(0, 15) + '...' : d.label);
+
+      // Update existing pending styles
+      nodeGroup.selectAll('g.node')
+        .attr('class', d => `node ${d.isPending ? 'node-pending' : ''}`);
+
+      data.nodeSelection = nodeGroup.selectAll('g.node');
+    }
+
+    // Edge creation state
+    let edgeCreationMode = false;
+    let edgeSourceNode = null;
+    let edgeTargetNode = null;
+
+    function startAddEdge() {
+      if (!editMode) return;
+      if (!isOnHeadBrane()) {
+        alert('Can only add edges to the head (latest) brane');
+        return;
+      }
+      edgeCreationMode = true;
+      edgeSourceNode = null;
+      document.getElementById('edge-hint').classList.remove('hidden');
+      document.getElementById('edge-hint').textContent = 'Click source node';
+      console.log('Edge creation mode started');
+    }
+
+    function cancelEdgeCreation() {
+      edgeCreationMode = false;
+      edgeSourceNode = null;
+      edgeTargetNode = null;
+      document.getElementById('edge-hint').classList.add('hidden');
+      document.getElementById('edge-type-popup').classList.add('hidden');
+      // Remove visual indicators
+      d3.selectAll('.node-edge-source').classed('node-edge-source', false);
+      console.log('Edge creation cancelled');
+    }
+
+    function handleNodeClickForEdge(node, brane) {
+      if (!edgeCreationMode) return false;
+
+      if (!edgeSourceNode) {
+        // First click - select source
+        edgeSourceNode = node;
+        document.getElementById('edge-hint').textContent = 'Click target node (ESC to cancel)';
+        // Visual indicator
+        d3.selectAll('.node').filter(d => d.id === node.id).classed('node-edge-source', true);
+        console.log('Edge source selected:', node.id);
+        return true;
+      } else {
+        // Second click - select target
+        if (node.id === edgeSourceNode.id) {
+          alert('Cannot create edge to same node');
+          return true;
+        }
+        edgeTargetNode = node;
+        // Show edge type popup near cursor
+        showEdgeTypePopup();
+        return true;
+      }
+    }
+
+    function showEdgeTypePopup() {
+      const popup = document.getElementById('edge-type-popup');
+      popup.style.left = (event.clientX + 10) + 'px';
+      popup.style.top = (event.clientY - 50) + 'px';
+      popup.classList.remove('hidden');
+    }
+
+    function selectEdgeType(edgeType) {
+      if (!edgeSourceNode || !edgeTargetNode) return;
+
+      const currentBrane = filteredBranes[activeIndex];
+      if (!currentBrane) return;
+
+      // Check if edge already exists
+      const existingEdge = (currentBrane.edges || []).find(e => 
+        (e.source === edgeSourceNode.id || e.source.id === edgeSourceNode.id) &&
+        (e.target === edgeTargetNode.id || e.target.id === edgeTargetNode.id) &&
+        e.type === edgeType
+      );
+
+      if (existingEdge) {
+        alert('This edge already exists');
+        cancelEdgeCreation();
+        return;
+      }
+
+      // Create the edge
+      const newEdge = {
+        source: edgeSourceNode.id,
+        target: edgeTargetNode.id,
+        type: edgeType
+      };
+
+      // Add to pending changes
+      pendingChanges.addedEdges.push(newEdge);
+
+      // Add to current brane's edges
+      if (!currentBrane.edges) currentBrane.edges = [];
+      currentBrane.edges.push(newEdge);
+
+      // Update the graph visualization
+      updateBraneGraph(currentBrane);
+      updateCommitButton();
+
+      console.log('Created edge:', newEdge);
+      cancelEdgeCreation();
+    }
+
+    async function commitSnapshot() {
+      if (!editMode) return;
+
+      const total = pendingChanges.addedNodes.length + pendingChanges.addedEdges.length;
+      if (total === 0) {
+        alert('No changes to commit');
+        return;
+      }
+
+      // Prompt for commit message
+      const message = prompt('Enter commit message (optional):', '');
+      if (message === null) return; // User cancelled
+
+      const btnCommit = document.getElementById('btn-commit');
+      btnCommit.disabled = true;
+      btnCommit.textContent = 'Committing...';
+
+      try {
+        const response = await fetch(`/admin/api/visualizer/${COLLECTION}/commit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: message || null,
+            added_nodes: pendingChanges.addedNodes,
+            added_edges: pendingChanges.addedEdges
+          })
+        });
+
+        const result = await response.json();
+
+        if (result.ok) {
+          alert(`Snapshot committed successfully!\nSnapshot ID: ${result.snapshot_id}\nNodes added: ${result.nodes_added}\nEdges added: ${result.edges_added}`);
+
+          // Clear pending changes
+          pendingChanges.addedNodes = [];
+          pendingChanges.addedEdges = [];
+          pendingChanges.modifiedNodes = [];
+          pendingChanges.deletedNodes = [];
+
+          // Reload the visualizer data
+          await loadVisualizerData();
+
+          updateCommitButton();
+        } else {
+          alert('Commit failed: ' + result.message);
+        }
+      } catch (error) {
+        console.error('Commit error:', error);
+        alert('Commit failed: ' + error.message);
+      } finally {
+        btnCommit.textContent = 'Commit';
+        updateCommitButton();
+      }
+    }
+
+    // Check if we're on the head brane (only allow edits on head)
+    function isOnHeadBrane() {
+      if (!allBranes || allBranes.length === 0) return false;
+      const headBrane = allBranes[allBranes.length - 1];
+      const currentBrane = filteredBranes[activeIndex];
+      return currentBrane && headBrane && currentBrane.id === headBrane.id;
+    }
 
     const typeColors = {
       // Codebase types
@@ -1718,6 +2562,18 @@
           drawStrings();
         });
       svg.call(zoom);
+
+      // Double-click to add node (edit mode only)
+      svg.on('dblclick', function(event) {
+        if (!editMode) return;
+        if (!isOnHeadBrane()) {
+          alert('Can only add nodes to the head (latest) brane');
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        openNodeModal();
+      });
 
       // Arrow marker
       svg.append('defs').append('marker')
@@ -2250,6 +3106,14 @@
     }
 
     function selectNode(d, braneId) {
+      // Check if we're in edge creation mode
+      if (edgeCreationMode) {
+        const brane = filteredBranes[activeIndex];
+        if (handleNodeClickForEdge(d, brane)) {
+          return; // Edge creation handled the click
+        }
+      }
+
       selectedNode = d;
       selectedStringDocId = null; // Clear string selection when selecting a new node
 

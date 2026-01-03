@@ -45,6 +45,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/tokens/:id", delete(revoke_token))
         // Visualizer data API
         .route("/api/visualizer/:collection", get(visualizer_data))
+        .route("/api/visualizer/:collection/commit", post(visualizer_commit))
         // Static files
         .nest_service("/static", ServeDir::new("static"))
 }
@@ -350,6 +351,136 @@ async fn visualizer_data(
     }
 
     Json(branes_data).into_response()
+}
+
+/// Request body for visualizer commit
+#[derive(Debug, Deserialize)]
+struct VisualizerCommitRequest {
+    message: Option<String>,
+    added_nodes: Vec<serde_json::Value>,
+    added_edges: Vec<VisualizerEdge>,
+}
+
+#[derive(Debug, Deserialize)]
+struct VisualizerEdge {
+    source: String,
+    target: String,
+    #[serde(rename = "type")]
+    edge_type: String,
+}
+
+/// Commit changes from the visualizer (create new documents, edges, and snapshot)
+async fn visualizer_commit(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(req): Json<VisualizerCommitRequest>,
+) -> impl IntoResponse {
+    use branedb_core::{CommitSnapshotOptions, Document};
+
+    let db = state.db.lock().unwrap();
+
+    // Check if collection has temporal enabled
+    if !db.has_temporal(&collection).unwrap_or(false) {
+        return Json(json!({
+            "ok": false,
+            "message": "Collection does not have temporal features enabled"
+        }));
+    }
+
+    // Add new documents
+    for node in &req.added_nodes {
+        let id = node.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        if id.is_empty() {
+            return Json(json!({
+                "ok": false,
+                "message": "Node missing 'id' field"
+            }));
+        }
+
+        let doc = Document {
+            id: id.to_string(),
+            data: node.clone(),
+        };
+
+        if let Err(e) = db.upsert_document(&collection, doc) {
+            return Json(json!({
+                "ok": false,
+                "message": format!("Failed to create node '{}': {}", id, e)
+            }));
+        }
+    }
+
+    // Add edges (update source documents to include edge relationships)
+    for edge in &req.added_edges {
+        // Get the source document
+        let source_doc = match db.get_document(&collection, &edge.source) {
+            Ok(doc) => doc,
+            Err(e) => {
+                return Json(json!({
+                    "ok": false,
+                    "message": format!("Source document '{}' not found: {}", edge.source, e)
+                }));
+            }
+        };
+
+        // Update the source document to add the edge
+        let mut data = source_doc.data.clone();
+        if let Some(obj) = data.as_object_mut() {
+            let field = &edge.edge_type;
+            let existing = obj.get(field).cloned();
+
+            match existing {
+                Some(serde_json::Value::Array(mut arr)) => {
+                    let target_val = serde_json::Value::String(edge.target.clone());
+                    if !arr.contains(&target_val) {
+                        arr.push(target_val);
+                        obj.insert(field.clone(), serde_json::Value::Array(arr));
+                    }
+                }
+                Some(_) => {
+                    return Json(json!({
+                        "ok": false,
+                        "message": format!("Field '{}' exists but is not an array", field)
+                    }));
+                }
+                None => {
+                    obj.insert(field.clone(), serde_json::json!([edge.target.clone()]));
+                }
+            }
+        }
+
+        let updated_doc = Document {
+            id: edge.source.clone(),
+            data,
+        };
+
+        if let Err(e) = db.upsert_document(&collection, updated_doc) {
+            return Json(json!({
+                "ok": false,
+                "message": format!("Failed to add edge: {}", e)
+            }));
+        }
+    }
+
+    // Commit a new snapshot
+    let options = CommitSnapshotOptions {
+        name: req.message.clone(),
+        description: req.message,
+        metadata: None,
+    };
+
+    match db.commit_snapshot(&collection, &options) {
+        Ok(snapshot_id) => Json(json!({
+            "ok": true,
+            "snapshot_id": snapshot_id,
+            "nodes_added": req.added_nodes.len(),
+            "edges_added": req.added_edges.len()
+        })),
+        Err(e) => Json(json!({
+            "ok": false,
+            "message": format!("Failed to commit snapshot: {}", e)
+        })),
+    }
 }
 
 async fn tokens_page(State(state): State<AppState>) -> impl IntoResponse {

@@ -3283,12 +3283,12 @@
         hideNodeTooltip();
       });
 
-      // Simulation
+      // Simulation with larger link distance for readable edge labels
       const simulation = d3.forceSimulation(nodes)
-        .force('link', d3.forceLink(links).id(d => d.id).distance(60))
-        .force('charge', d3.forceManyBody().strength(-150))
+        .force('link', d3.forceLink(links).id(d => d.id).distance(120).strength(0.3))
+        .force('charge', d3.forceManyBody().strength(-200))
         .force('center', d3.forceCenter(width / 2, height / 2))
-        .force('collision', d3.forceCollide(20));
+        .force('collision', d3.forceCollide(25));
 
       braneSimulations[brane.id] = simulation;
       braneNodeElements[brane.id] = {};

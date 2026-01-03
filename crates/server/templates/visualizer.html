@@ -1914,9 +1914,13 @@
 
       const nodes = brane.docs.map((d, i) => {
         const existing = existingPositions[d.id];
-        // For new nodes, place them near center with some randomness
-        const x = existing?.x ?? 200 + Math.random() * 50;
-        const y = existing?.y ?? 300 + Math.random() * 50;
+        // For new nodes, spread them in a circle around center
+        const newNodeCount = brane.docs.filter(doc => !existingPositions[doc.id]).length;
+        const newNodeIndex = brane.docs.slice(0, i + 1).filter(doc => !existingPositions[doc.id]).length - 1;
+        const angle = (2 * Math.PI * newNodeIndex) / Math.max(newNodeCount, 1);
+        const radius = 50 + newNodeCount * 10;
+        const x = existing?.x ?? 200 + radius * Math.cos(angle);
+        const y = existing?.y ?? 300 + radius * Math.sin(angle);
         return {
           id: d.id,
           label: d.name || d.id.split(':').pop(),
@@ -1956,14 +1960,16 @@
       const linkGroup = svg.select('.links');
       const nodeGroup = svg.select('.nodes');
 
-      // Update links
-      const link = linkGroup.selectAll('line').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}`);
+      // Update links (use path to match initBraneGraph)
+      const link = linkGroup.selectAll('path').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}`);
       link.exit().remove();
-      link.enter().append('line')
+      link.enter().append('path')
         .attr('class', d => `link ${d.isPending ? 'link-pending' : ''}`)
         .attr('stroke', d => d.isPending ? '#f0883e' : '#30363d')
         .attr('stroke-width', 1.5)
-        .attr('stroke-dasharray', d => d.isPending ? '4 2' : null);
+        .attr('stroke-dasharray', d => d.isPending ? '4 2' : null)
+        .attr('fill', 'none')
+        .attr('marker-end', `url(#arrow-${brane.id})`);
 
       // Update nodes
       const node = nodeGroup.selectAll('g.node').data(nodes, d => d.id);
@@ -1972,9 +1978,20 @@
       const nodeEnter = node.enter().append('g')
         .attr('class', d => `node ${d.isPending ? 'node-pending' : ''}`)
         .call(d3.drag()
-          .on('start', (event, d) => dragStarted(event, d, simulation))
-          .on('drag', (event, d) => dragged(event, d))
-          .on('end', (event, d) => dragEnded(event, d, simulation)))
+          .on('start', (event, d) => {
+            if (!event.active) simulation.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+          })
+          .on('drag', (event, d) => {
+            d.fx = event.x;
+            d.fy = event.y;
+          })
+          .on('end', (event, d) => {
+            if (!event.active) simulation.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+          }))
         .on('click', (event, d) => selectNode(d, brane));
 
       nodeEnter.append('circle')
@@ -1992,7 +2009,9 @@
       nodeGroup.selectAll('g.node')
         .attr('class', d => `node ${d.isPending ? 'node-pending' : ''}`);
 
+      // Store updated selections for tick handler
       data.nodeSelection = nodeGroup.selectAll('g.node');
+      data.linkSelection = linkGroup.selectAll('path');
     }
 
     // Edge creation state
@@ -2419,10 +2438,10 @@
         panel.dataset.index = idx;
 
         const r = brane.report?.content || {};
-        const hasChanges = brane.string && brane.string.changes.length > 0;
+        const hasChanges = brane.string && brane.string.changes && brane.string.changes.length > 0;
 
         let badgesHtml = '';
-        if (hasChanges) {
+        if (hasChanges && brane.string.summary) {
           const s = brane.string.summary;
           if (s.created > 0) badgesHtml += '<span class="change-badge created">+' + s.created + '</span>';
           if (s.modified > 0) badgesHtml += '<span class="change-badge modified">~' + s.modified + '</span>';
@@ -2777,22 +2796,32 @@
       braneSimulations[brane.id] = simulation;
       braneNodeElements[brane.id] = {};
 
-      // Store node element references and data for resizing
-      braneNodeData[brane.id] = { nodes, nodeSelection: node, maxConnections: Math.max(...nodes.map(n => n.connections), 1) };
+      // Store node and link element references and data for resizing
+      braneNodeData[brane.id] = {
+        nodes,
+        nodeSelection: node,
+        linkSelection: link,
+        maxConnections: Math.max(...nodes.map(n => n.connections), 1)
+      };
       node.each(function(d) {
         braneNodeElements[brane.id][d.id] = this;
       });
 
       let tickCount = 0;
       simulation.on('tick', () => {
-        link.attr('d', d => {
+        // Re-select to include any dynamically added elements
+        const data = braneNodeData[brane.id];
+        const currentLinks = data?.linkSelection || link;
+        const currentNodes = data?.nodeSelection || node;
+
+        currentLinks.attr('d', d => {
           const dx = d.target.x - d.source.x;
           const dy = d.target.y - d.source.y;
           const dist = Math.sqrt(dx * dx + dy * dy) || 1;
           const r = (dist - 12) / dist;
           return 'M' + d.source.x + ',' + d.source.y + 'L' + (d.source.x + dx * r) + ',' + (d.source.y + dy * r);
         });
-        node.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
+        currentNodes.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
 
         // Redraw strings every 10 ticks for performance
         tickCount++;

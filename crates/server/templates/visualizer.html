@@ -1889,9 +1889,13 @@
     }
 
     function updateBraneGraph(brane) {
-      // Get the existing brane data
+      // Get the existing brane data and simulation
       const data = braneNodeData[brane.id];
-      if (!data) return;
+      const simulation = braneSimulations[brane.id];
+      if (!data || !simulation) {
+        console.warn('Cannot update brane graph - data or simulation not found for', brane.id);
+        return;
+      }
 
       // Rebuild nodes and links from brane.docs and brane.edges
       const nodes = brane.docs.map(d => ({
@@ -1916,10 +1920,9 @@
 
       // Update the D3 simulation
       data.nodes = nodes;
-      data.links = links;
-      data.simulation.nodes(nodes);
-      data.simulation.force('link').links(links);
-      data.simulation.alpha(0.3).restart();
+      simulation.nodes(nodes);
+      simulation.force('link').links(links);
+      simulation.alpha(0.3).restart();
 
       // Update DOM
       const svg = d3.select(`#brane-svg-${brane.id}`);
@@ -1942,9 +1945,9 @@
       const nodeEnter = node.enter().append('g')
         .attr('class', d => `node ${d.isPending ? 'node-pending' : ''}`)
         .call(d3.drag()
-          .on('start', (event, d) => dragStarted(event, d, data.simulation))
+          .on('start', (event, d) => dragStarted(event, d, simulation))
           .on('drag', (event, d) => dragged(event, d))
-          .on('end', (event, d) => dragEnded(event, d, data.simulation)))
+          .on('end', (event, d) => dragEnded(event, d, simulation)))
         .on('click', (event, d) => selectNode(d, brane));
 
       nodeEnter.append('circle')

@@ -1055,9 +1055,178 @@
     .nav-arrow.hidden, #timeline-indicator.hidden {
       display: none;
     }
+
+    /* Floating edit toolbar */
+    #edit-toolbar {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: rgba(22, 27, 34, 0.95);
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    #edit-toolbar.hidden {
+      display: none;
+    }
+
+    #edit-toolbar .toolbar-label {
+      font-size: 12px;
+      color: #8b949e;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    #edit-toolbar .edit-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    #edit-toolbar .toggle-switch {
+      width: 40px;
+      height: 22px;
+      background: #30363d;
+      border-radius: 11px;
+      position: relative;
+      transition: background 0.2s;
+    }
+
+    #edit-toolbar .toggle-switch::after {
+      content: '';
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      background: #8b949e;
+      border-radius: 50%;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.2s, background 0.2s;
+    }
+
+    #edit-toolbar .toggle-switch.active {
+      background: #238636;
+    }
+
+    #edit-toolbar .toggle-switch.active::after {
+      transform: translateX(18px);
+      background: #fff;
+    }
+
+    #edit-toolbar .edit-status {
+      font-size: 13px;
+      color: #8b949e;
+    }
+
+    #edit-toolbar .edit-status.active {
+      color: #3fb950;
+    }
+
+    #edit-toolbar .separator {
+      width: 1px;
+      height: 24px;
+      background: #30363d;
+    }
+
+    #edit-toolbar button {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #edit-toolbar button:hover {
+      background: #30363d;
+      border-color: #484f58;
+    }
+
+    #edit-toolbar button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    #edit-toolbar button.primary {
+      background: #238636;
+      border-color: #238636;
+    }
+
+    #edit-toolbar button.primary:hover {
+      background: #2ea043;
+      border-color: #2ea043;
+    }
+
+    #edit-toolbar .pending-badge {
+      background: #f0883e;
+      color: #000;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    /* Edit mode visual indicator on canvas */
+    body.edit-mode #branes-container {
+      outline: 2px solid #238636;
+      outline-offset: -2px;
+    }
+
+    body.edit-mode .brane-panel.active {
+      border-color: #238636;
+    }
   </style>
 </head>
 <body>
+  <!-- Floating Edit Toolbar -->
+  <div id="edit-toolbar">
+    <span class="toolbar-label">Edit</span>
+    <div class="edit-toggle" onclick="toggleEditMode()">
+      <div class="toggle-switch" id="edit-toggle-switch"></div>
+      <span class="edit-status" id="edit-status">Off</span>
+    </div>
+    <div class="separator"></div>
+    <button id="btn-add-node" disabled onclick="startAddNode()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="8" x2="12" y2="16"/>
+        <line x1="8" y1="12" x2="16" y2="12"/>
+      </svg>
+      Add Node
+    </button>
+    <button id="btn-add-edge" disabled onclick="startAddEdge()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="5" y1="12" x2="19" y2="12"/>
+        <polyline points="12 5 19 12 12 19"/>
+      </svg>
+      Add Edge
+    </button>
+    <div class="separator"></div>
+    <button id="btn-commit" class="primary" disabled onclick="commitSnapshot()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+        <polyline points="17 21 17 13 7 13 7 21"/>
+        <polyline points="7 3 7 8 15 8"/>
+      </svg>
+      Commit
+      <span class="pending-badge" id="pending-count" style="display:none;">0</span>
+    </button>
+  </div>
+
   <div id="page-wrapper">
     <!-- Admin Sidebar -->
     <nav class="w-64 bg-gray-900/50 backdrop-blur-sm border-r border-gray-800 flex flex-col flex-shrink-0">
@@ -1279,6 +1448,93 @@
 
     // Load data when page is ready
     loadVisualizerData();
+
+    // ========== EDIT MODE ==========
+    let editMode = false;
+    let pendingChanges = {
+      addedNodes: [],
+      addedEdges: [],
+      modifiedNodes: [],
+      deletedNodes: []
+    };
+
+    function toggleEditMode() {
+      editMode = !editMode;
+      
+      const toggle = document.getElementById('edit-toggle-switch');
+      const status = document.getElementById('edit-status');
+      const btnAddNode = document.getElementById('btn-add-node');
+      const btnAddEdge = document.getElementById('btn-add-edge');
+      const btnCommit = document.getElementById('btn-commit');
+      
+      if (editMode) {
+        toggle.classList.add('active');
+        status.classList.add('active');
+        status.textContent = 'On';
+        document.body.classList.add('edit-mode');
+        btnAddNode.disabled = false;
+        btnAddEdge.disabled = false;
+        updateCommitButton();
+        console.log('Edit mode enabled');
+      } else {
+        toggle.classList.remove('active');
+        status.classList.remove('active');
+        status.textContent = 'Off';
+        document.body.classList.remove('edit-mode');
+        btnAddNode.disabled = true;
+        btnAddEdge.disabled = true;
+        btnCommit.disabled = true;
+        console.log('Edit mode disabled');
+      }
+    }
+
+    function updateCommitButton() {
+      const total = pendingChanges.addedNodes.length + 
+                    pendingChanges.addedEdges.length + 
+                    pendingChanges.modifiedNodes.length +
+                    pendingChanges.deletedNodes.length;
+      
+      const btnCommit = document.getElementById('btn-commit');
+      const badge = document.getElementById('pending-count');
+      
+      if (total > 0) {
+        btnCommit.disabled = false;
+        badge.style.display = 'inline';
+        badge.textContent = total;
+      } else {
+        btnCommit.disabled = true;
+        badge.style.display = 'none';
+      }
+    }
+
+    function startAddNode() {
+      if (!editMode) return;
+      // Will be implemented in Phase 2
+      console.log('Add node - not yet implemented');
+      alert('Double-click on the graph canvas to add a node (coming soon)');
+    }
+
+    function startAddEdge() {
+      if (!editMode) return;
+      // Will be implemented in Phase 3
+      console.log('Add edge - not yet implemented');
+      alert('Click two nodes to create an edge (coming soon)');
+    }
+
+    function commitSnapshot() {
+      if (!editMode) return;
+      // Will be implemented in Phase 4
+      console.log('Commit snapshot - not yet implemented');
+      alert('Commit functionality coming soon');
+    }
+
+    // Check if we're on the head brane (only allow edits on head)
+    function isOnHeadBrane() {
+      if (!allBranes || allBranes.length === 0) return false;
+      const headBrane = allBranes[allBranes.length - 1];
+      const currentBrane = filteredBranes[activeIndex];
+      return currentBrane && headBrane && currentBrane.id === headBrane.id;
+    }
 
     const typeColors = {
       // Codebase types

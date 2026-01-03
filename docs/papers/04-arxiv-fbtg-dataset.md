@@ -255,17 +255,20 @@ The Finnish Patent and Registration Office (PRH) maintains the official business
 
 ### 3.3 Temporal Coverage
 
-```
-2015 ──── 2016 ──── 2017 ──── 2018 ──── 2019 ──── 2020 ──── 2021 ──── 2022 ──── 2023 ──── 2024
-  │         │         │         │         │         │         │         │         │         │
-  ▼         ▼         ▼         ▼         ▼         ▼         ▼         ▼         ▼         ▼
- Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4      Q1-4
-  │                                                 │                             │
-  └─── Registry + DNS ───────────────────────────────┘                             │
-                                                    │                              │
-                                                    └─── + Financial (XBRL) ────────┘
-                                                    │                              │
-                                                    └─── + Lighthouse ─────────────┘
+```mermaid
+gantt
+    title Data Source Availability (2015-2024)
+    dateFormat YYYY
+    axisFormat %Y
+
+    section Registry + DNS
+    Full coverage (Q1-Q4)    :2015, 2025
+
+    section Financial (XBRL)
+    Available from 2020      :2020, 2025
+
+    section Lighthouse
+    Available from 2020      :2020, 2025
 ```
 
 ### 3.4 Signal Correlations

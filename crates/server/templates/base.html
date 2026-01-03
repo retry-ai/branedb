@@ -43,12 +43,21 @@
             min-height: 100vh;
         }
 
+        /* Sidebar navigation links */
         .sidebar-link {
-            @apply block px-4 py-2.5 rounded-lg text-gray-400 hover:bg-gray-800 hover:text-gray-200 transition-colors;
+            display: block;
+            padding: 0.625rem 1rem;
+            border-radius: 0.5rem;
+            color: #9ca3af;
+            transition: background-color 0.15s, color 0.15s;
         }
-
+        .sidebar-link:hover {
+            background-color: #1f2937;
+            color: #e5e7eb;
+        }
         .sidebar-link.active {
-            @apply bg-gray-800 text-brane-500;
+            background-color: #1f2937;
+            color: #f0883e;
         }
 
         /* Custom scrollbar */

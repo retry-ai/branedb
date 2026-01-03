@@ -1676,8 +1676,13 @@
 
     // Fetch data from API
     async function loadVisualizerData() {
+      const overlay = document.getElementById('empty-state-overlay');
       if (!COLLECTION) {
         console.log('No collection specified');
+        if (overlay) {
+          overlay.classList.remove('hidden');
+          overlay.innerHTML = '<div class="empty-message">No collection with temporal features found.<br>Enable temporal on a collection from the Collections page to use the visualizer.</div>';
+        }
         return;
       }
       try {
@@ -2317,6 +2322,16 @@
 
       // Use all branes
       filteredBranes = allBranes.slice();
+
+      // Guard: if no branes, show empty state
+      if (filteredBranes.length === 0) {
+        const overlay = document.getElementById('empty-state-overlay');
+        if (overlay) {
+          overlay.classList.remove('hidden');
+          overlay.innerHTML = '<div class="empty-message">No snapshots found in this collection.<br>Create documents and commit a snapshot to see them here.</div>';
+        }
+        return;
+      }
 
       // Mark all nodes as expanded
       filteredBranes.forEach(brane => {

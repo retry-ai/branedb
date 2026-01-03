@@ -1189,6 +1189,147 @@
     body.edit-mode .brane-panel.active {
       border-color: #238636;
     }
+
+    /* Node creation modal */
+    #node-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2000;
+    }
+
+    #node-modal.hidden {
+      display: none;
+    }
+
+    #node-modal .modal-content {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 24px;
+      width: 450px;
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+
+    #node-modal h3 {
+      margin: 0 0 16px 0;
+      color: #e6edf3;
+      font-size: 18px;
+    }
+
+    #node-modal .form-group {
+      margin-bottom: 16px;
+    }
+
+    #node-modal label {
+      display: block;
+      color: #8b949e;
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    #node-modal input, #node-modal select {
+      width: 100%;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 10px 12px;
+      color: #e6edf3;
+      font-size: 14px;
+    }
+
+    #node-modal input:focus, #node-modal select:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    #node-modal .field-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    #node-modal .field-row input {
+      flex: 1;
+    }
+
+    #node-modal .field-row button {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #f85149;
+      padding: 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    #node-modal .field-row button:hover {
+      background: #30363d;
+    }
+
+    #node-modal .add-field-btn {
+      background: transparent;
+      border: 1px dashed #30363d;
+      color: #8b949e;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      width: 100%;
+      font-size: 13px;
+    }
+
+    #node-modal .add-field-btn:hover {
+      border-color: #58a6ff;
+      color: #58a6ff;
+    }
+
+    #node-modal .modal-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: flex-end;
+      margin-top: 24px;
+    }
+
+    #node-modal .modal-actions button {
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    #node-modal .btn-cancel {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+    }
+
+    #node-modal .btn-cancel:hover {
+      background: #30363d;
+    }
+
+    #node-modal .btn-create {
+      background: #238636;
+      border: 1px solid #238636;
+      color: #fff;
+    }
+
+    #node-modal .btn-create:hover {
+      background: #2ea043;
+    }
+
+    /* Pending node visual style */
+    .node-pending circle {
+      stroke: #f0883e !important;
+      stroke-width: 3px;
+      stroke-dasharray: 4 2;
+    }
   </style>
 </head>
 <body>
@@ -1225,6 +1366,34 @@
       Commit
       <span class="pending-badge" id="pending-count" style="display:none;">0</span>
     </button>
+  </div>
+
+  <!-- Node Creation Modal -->
+  <div id="node-modal" class="hidden">
+    <div class="modal-content">
+      <h3>Create New Node</h3>
+      <div class="form-group">
+        <label>Node ID *</label>
+        <input type="text" id="node-id" placeholder="e.g., func:myFunction or company:12345">
+      </div>
+      <div class="form-group">
+        <label>Name *</label>
+        <input type="text" id="node-name" placeholder="Display name">
+      </div>
+      <div class="form-group">
+        <label>Type *</label>
+        <input type="text" id="node-type" placeholder="e.g., function, class, company">
+      </div>
+      <div class="form-group">
+        <label>Additional Fields</label>
+        <div id="custom-fields"></div>
+        <button class="add-field-btn" onclick="addCustomField()">+ Add Field</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeNodeModal()">Cancel</button>
+        <button class="btn-create" onclick="createNode()">Create Node</button>
+      </div>
+    </div>
   </div>
 
   <div id="page-wrapper">
@@ -1509,9 +1678,186 @@
 
     function startAddNode() {
       if (!editMode) return;
-      // Will be implemented in Phase 2
-      console.log('Add node - not yet implemented');
-      alert('Double-click on the graph canvas to add a node (coming soon)');
+      openNodeModal();
+    }
+
+    // Node modal functions
+    let customFieldCount = 0;
+
+    function openNodeModal() {
+      document.getElementById('node-modal').classList.remove('hidden');
+      document.getElementById('node-id').value = '';
+      document.getElementById('node-name').value = '';
+      document.getElementById('node-type').value = '';
+      document.getElementById('custom-fields').innerHTML = '';
+      customFieldCount = 0;
+      document.getElementById('node-id').focus();
+    }
+
+    function closeNodeModal() {
+      document.getElementById('node-modal').classList.add('hidden');
+    }
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      // ESC closes modal
+      if (e.key === 'Escape') {
+        closeNodeModal();
+      }
+      // Enter in modal creates node (if modal is open)
+      if (e.key === 'Enter' && !document.getElementById('node-modal').classList.contains('hidden')) {
+        // Don't trigger if focus is on a button
+        if (document.activeElement.tagName !== 'BUTTON') {
+          createNode();
+        }
+      }
+    });
+
+    function addCustomField() {
+      const container = document.getElementById('custom-fields');
+      const fieldId = customFieldCount++;
+      const row = document.createElement('div');
+      row.className = 'field-row';
+      row.id = `field-row-${fieldId}`;
+      row.innerHTML = `
+        <input type="text" placeholder="Field name" id="field-name-${fieldId}">
+        <input type="text" placeholder="Value" id="field-value-${fieldId}">
+        <button onclick="removeCustomField(${fieldId})">×</button>
+      `;
+      container.appendChild(row);
+    }
+
+    function removeCustomField(fieldId) {
+      const row = document.getElementById(`field-row-${fieldId}`);
+      if (row) row.remove();
+    }
+
+    function createNode() {
+      const id = document.getElementById('node-id').value.trim();
+      const name = document.getElementById('node-name').value.trim();
+      const type = document.getElementById('node-type').value.trim();
+
+      if (!id || !name || !type) {
+        alert('Please fill in all required fields (ID, Name, Type)');
+        return;
+      }
+
+      // Check if ID already exists
+      const currentBrane = filteredBranes[activeIndex];
+      if (currentBrane && currentBrane.docs.some(d => d.id === id)) {
+        alert('A node with this ID already exists');
+        return;
+      }
+
+      // Build the node object
+      const newNode = { id, name, type };
+
+      // Add custom fields
+      const customFieldsContainer = document.getElementById('custom-fields');
+      const fieldRows = customFieldsContainer.querySelectorAll('.field-row');
+      fieldRows.forEach(row => {
+        const nameInput = row.querySelector('input:first-child');
+        const valueInput = row.querySelector('input:nth-child(2)');
+        if (nameInput && valueInput && nameInput.value.trim()) {
+          let value = valueInput.value.trim();
+          // Try to parse as JSON for arrays/objects
+          try {
+            if (value.startsWith('[') || value.startsWith('{')) {
+              value = JSON.parse(value);
+            }
+          } catch (e) {}
+          newNode[nameInput.value.trim()] = value;
+        }
+      });
+
+      // Add to pending changes
+      pendingChanges.addedNodes.push(newNode);
+
+      // Add to current brane's docs (in memory)
+      if (currentBrane) {
+        currentBrane.docs.push(newNode);
+      }
+
+      // Re-render the graph to show the new node
+      if (currentBrane && braneNodeData[currentBrane.id]) {
+        updateBraneGraph(currentBrane);
+      }
+
+      updateCommitButton();
+      closeNodeModal();
+      console.log('Created node:', newNode);
+    }
+
+    function updateBraneGraph(brane) {
+      // Get the existing brane data
+      const data = braneNodeData[brane.id];
+      if (!data) return;
+
+      // Rebuild nodes and links from brane.docs and brane.edges
+      const nodes = brane.docs.map(d => ({
+        id: d.id,
+        label: d.name || d.id.split(':').pop(),
+        type: d.type || 'unknown',
+        document: d,
+        isPending: pendingChanges.addedNodes.some(n => n.id === d.id)
+      }));
+
+      const nodeIds = new Set(nodes.map(n => n.id));
+      const links = (brane.edges || [])
+        .filter(e => nodeIds.has(e.source) && nodeIds.has(e.target))
+        .map(e => ({
+          source: e.source,
+          target: e.target,
+          type: e.type
+        }));
+
+      // Update the D3 simulation
+      data.nodes = nodes;
+      data.links = links;
+      data.simulation.nodes(nodes);
+      data.simulation.force('link').links(links);
+      data.simulation.alpha(0.3).restart();
+
+      // Update DOM
+      const svg = d3.select(`#brane-svg-${brane.id}`);
+      const linkGroup = svg.select('.links');
+      const nodeGroup = svg.select('.nodes');
+
+      // Update links
+      const link = linkGroup.selectAll('line').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}`);
+      link.exit().remove();
+      link.enter().append('line')
+        .attr('stroke', '#30363d')
+        .attr('stroke-width', 1.5);
+
+      // Update nodes
+      const node = nodeGroup.selectAll('g.node').data(nodes, d => d.id);
+      node.exit().remove();
+      
+      const nodeEnter = node.enter().append('g')
+        .attr('class', d => `node ${d.isPending ? 'node-pending' : ''}`)
+        .call(d3.drag()
+          .on('start', (event, d) => dragStarted(event, d, data.simulation))
+          .on('drag', (event, d) => dragged(event, d))
+          .on('end', (event, d) => dragEnded(event, d, data.simulation)))
+        .on('click', (event, d) => selectNode(d, brane));
+
+      nodeEnter.append('circle')
+        .attr('r', 10)
+        .attr('fill', d => typeColors[d.type] || '#6e7681');
+
+      nodeEnter.append('text')
+        .attr('dy', -14)
+        .attr('text-anchor', 'middle')
+        .attr('fill', '#8b949e')
+        .attr('font-size', '11px')
+        .text(d => d.label.length > 15 ? d.label.slice(0, 15) + '...' : d.label);
+
+      // Update existing pending styles
+      nodeGroup.selectAll('g.node')
+        .attr('class', d => `node ${d.isPending ? 'node-pending' : ''}`);
+
+      data.nodeSelection = nodeGroup.selectAll('g.node');
     }
 
     function startAddEdge() {
@@ -1974,6 +2320,18 @@
           drawStrings();
         });
       svg.call(zoom);
+
+      // Double-click to add node (edit mode only)
+      svg.on('dblclick', function(event) {
+        if (!editMode) return;
+        if (!isOnHeadBrane()) {
+          alert('Can only add nodes to the head (latest) brane');
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        openNodeModal();
+      });
 
       // Arrow marker
       svg.append('defs').append('marker')

@@ -335,7 +335,7 @@ Different intents require different temporal hyper-context:
 
 ### 5.1 Problem
 
-LLMs fine-tuned on temporal data often produce inconsistent outputs:
+Without explicit consistency objectives, LLMs produce temporally contradictory outputs—even when fine-tuned on temporal data:
 
 ❌ "In 2020, they had 50 employees. The company has always had 30."
 ❌ "TokenValidator was removed in v2.0. TokenValidator is currently the main validator."

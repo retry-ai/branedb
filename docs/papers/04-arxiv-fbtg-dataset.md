@@ -434,18 +434,24 @@ graph = db.expand('companies', ['company:1234567-8'], depth=2)
 
 ### 6.3 Data Splits
 
-```
-fbtg_plus/
-├── full/                    # Complete dataset
-│   ├── branedb/
-│   ├── parquet/
-│   └── jsonl/
-├── benchmark/               # Task-specific splits
-│   ├── temporal_qa/
-│   ├── prediction/
-│   ├── summarization/
-│   └── relationship/
-└── sample/                  # 1K company subset for development
+```mermaid
+flowchart TB
+    subgraph fbtg_plus["fbtg_plus/"]
+        subgraph full["full/ (Complete dataset)"]
+            f1[branedb/]
+            f2[parquet/]
+            f3[jsonl/]
+        end
+
+        subgraph benchmark["benchmark/ (Task-specific splits)"]
+            b1[temporal_qa/]
+            b2[prediction/]
+            b3[summarization/]
+            b4[relationship/]
+        end
+
+        sample["sample/ (1K company subset)"]
+    end
 ```
 
 ---

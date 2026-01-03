@@ -8,43 +8,36 @@
 
 Each paper becomes a **content package** distributed across platforms, tailored to each audience:
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         CONTENT PIPELINE                            │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  RESEARCH                     LONG-FORM                  SHORT-FORM │
-│  ─────────                    ─────────                  ────────── │
-│                                                                     │
-│  ┌─────────┐                 ┌─────────┐                ┌─────────┐ │
-│  │  arXiv  │ ───────────────▶│  Blog   │───────────────▶│ Twitter │ │
-│  │  Paper  │                 │  Post   │                │ Thread  │ │
-│  └─────────┘                 └─────────┘                └─────────┘ │
-│       │                           │                          │      │
-│       │                           ▼                          │      │
-│       │                      ┌─────────┐                     │      │
-│       │                      │ Medium  │                     │      │
-│       │                      └─────────┘                     │      │
-│       │                           │                          │      │
-│       ▼                           ▼                          ▼      │
-│  ┌─────────┐                 ┌─────────┐                ┌─────────┐ │
-│  │ GitHub  │                 │LinkedIn │                │ Reddit  │ │
-│  │   +     │                 │ Article │                │  Post   │ │
-│  │HuggingFa│                 └─────────┘                └─────────┘ │
-│  └─────────┘                      │                          │      │
-│       │                           ▼                          ▼      │
-│       │                      ┌─────────┐                ┌─────────┐ │
-│       │                      │  Dev.to │                │   HN    │ │
-│       │                      │Tutorial │                │  Post   │ │
-│       │                      └─────────┘                └─────────┘ │
-│       │                                                             │
-│       ▼                                                             │
-│  ┌─────────┐                                                        │
-│  │ YouTube │  (optional - high effort, high impact)                 │
-│  │ Explainer│                                                       │
-│  └─────────┘                                                        │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph Research["RESEARCH"]
+        arxiv[arXiv Paper]
+        github[GitHub + HuggingFace]
+        youtube[YouTube Explainer]
+    end
+
+    subgraph LongForm["LONG-FORM"]
+        blog[Blog Post]
+        medium[Medium]
+        linkedin[LinkedIn Article]
+        devto[Dev.to Tutorial]
+    end
+
+    subgraph ShortForm["SHORT-FORM"]
+        twitter[Twitter Thread]
+        reddit[Reddit Post]
+        hn[HN Post]
+    end
+
+    arxiv --> blog
+    blog --> twitter
+    blog --> medium
+    arxiv --> github
+    medium --> linkedin
+    linkedin --> devto
+    twitter --> reddit
+    reddit --> hn
+    github --> youtube
 ```
 
 ---

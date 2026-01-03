@@ -1,7 +1,7 @@
 # Temporal Hyper-Connections: Structured Evolution as Training Signal for LLMs
 
 **Paper Type**: ML/Training Research
-**Target Venues**: NeurIPS, ICML, COLM
+**Platform**: arXiv (cs.LG, cs.CL)
 **Status**: Draft v0.1
 
 ---

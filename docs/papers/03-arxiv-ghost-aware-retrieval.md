@@ -1,7 +1,7 @@
 # Ghost-Aware Retrieval for Temporal Knowledge Graphs
 
 **Paper Type**: Information Retrieval / NLP
-**Target Venues**: SIGIR, EMNLP, ACL
+**Platform**: arXiv (cs.IR, cs.CL)
 **Status**: Draft v0.1
 
 ---
@@ -207,22 +207,30 @@ evolution: [
 
 ### 4.1 Index Structure
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  GHOST-AWARE RETRIEVAL SYSTEM                               │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐         │
-│  │   CURRENT   │  │    GHOST    │  │    DELTA    │         │
-│  │    INDEX    │  │    INDEX    │  │    INDEX    │         │
-│  ├─────────────┤  ├─────────────┤  ├─────────────┤         │
-│  │ • Entity ID │  │ • Entity ID │  │ • From/To   │         │
-│  │ • State     │  │ • Last state│  │ • Changes   │         │
-│  │ • Embedding │  │ • Deleted at│  │ • Embedding │         │
-│  │ • Metadata  │  │ • References│  │ • Summary   │         │
-│  └─────────────┘  └─────────────┘  └─────────────┘         │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph System["GHOST-AWARE RETRIEVAL SYSTEM"]
+        subgraph Current["CURRENT INDEX"]
+            c1["• Entity ID"]
+            c2["• State"]
+            c3["• Embedding"]
+            c4["• Metadata"]
+        end
+
+        subgraph Ghost["GHOST INDEX"]
+            g1["• Entity ID"]
+            g2["• Last state"]
+            g3["• Deleted at"]
+            g4["• References"]
+        end
+
+        subgraph Delta["DELTA INDEX"]
+            d1["• From/To"]
+            d2["• Changes"]
+            d3["• Embedding"]
+            d4["• Summary"]
+        end
+    end
 ```
 
 ### 4.2 Index Construction

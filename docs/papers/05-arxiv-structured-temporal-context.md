@@ -1,7 +1,7 @@
 # Does Structured Temporal Context Improve LLM Reasoning?
 
 **Paper Type**: Empirical Study
-**Target Venues**: EMNLP, ACL, NAACL
+**Platform**: arXiv (cs.CL, cs.LG)
 **Status**: Draft v0.1
 
 ---

@@ -1,7 +1,7 @@
 # BraneDB: Temporal Knowledge Graphs for AI-Native Applications
 
 **Paper Type**: Systems Paper
-**Target Venues**: VLDB, SIGMOD, OSDI
+**Platform**: arXiv (cs.DB, cs.SE)
 **Status**: Draft v0.1
 
 ---

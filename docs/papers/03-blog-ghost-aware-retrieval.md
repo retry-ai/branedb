@@ -67,16 +67,21 @@ Standard retrieval handles only `current_state`. Ghost-aware retrieval handles a
 
 We use three separate indices:
 
-```
-┌─────────────┐  ┌─────────────┐  ┌─────────────┐
-│   CURRENT   │  │    GHOST    │  │    DELTA    │
-│    INDEX    │  │    INDEX    │  │    INDEX    │
-├─────────────┤  ├─────────────┤  ├─────────────┤
-│ Active      │  │ Deleted     │  │ Changes     │
-│ entities    │  │ entities    │  │ between     │
-│             │  │ with last   │  │ snapshots   │
-│             │  │ state       │  │             │
-└─────────────┘  └─────────────┘  └─────────────┘
+```mermaid
+flowchart LR
+    subgraph Current["CURRENT INDEX"]
+        c1[Active entities]
+    end
+
+    subgraph Ghost["GHOST INDEX"]
+        g1[Deleted entities]
+        g2[with last state]
+    end
+
+    subgraph Delta["DELTA INDEX"]
+        d1[Changes between]
+        d2[snapshots]
+    end
 ```
 
 ### Intent-Based Routing

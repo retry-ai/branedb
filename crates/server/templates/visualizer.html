@@ -457,6 +457,46 @@
       stroke-width: 3px;
     }
 
+    /* Graph controls overlay */
+    .graph-controls {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 50;
+    }
+
+    .graph-control-btn {
+      width: 32px;
+      height: 32px;
+      background: rgba(22, 27, 34, 0.9);
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #8b949e;
+      font-size: 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+    }
+
+    .graph-control-btn:hover {
+      background: #30363d;
+      color: #e6edf3;
+      border-color: #484f58;
+    }
+
+    .graph-control-btn:active {
+      transform: scale(0.95);
+    }
+
+    .graph-control-btn.separator {
+      margin-top: 4px;
+    }
+
     /* String overlay - connects nodes between branes */
     #strings-overlay {
       position: absolute;
@@ -2914,6 +2954,69 @@
           drawStrings();
         });
       svg.call(zoom);
+
+      // Add graph control buttons
+      let controlsContainer = graphContainer.querySelector('.graph-controls');
+      if (!controlsContainer) {
+        controlsContainer = document.createElement('div');
+        controlsContainer.className = 'graph-controls';
+        controlsContainer.innerHTML = `
+          <button class="graph-control-btn" data-action="zoom-in" title="Zoom in">+</button>
+          <button class="graph-control-btn" data-action="zoom-out" title="Zoom out">−</button>
+          <button class="graph-control-btn separator" data-action="fit" title="Fit to screen">⊡</button>
+          <button class="graph-control-btn" data-action="reset" title="Reset view">↺</button>
+        `;
+        graphContainer.appendChild(controlsContainer);
+
+        // Handle control button clicks
+        controlsContainer.addEventListener('click', (e) => {
+          const btn = e.target.closest('.graph-control-btn');
+          if (!btn) return;
+
+          const action = btn.dataset.action;
+          const currentTransform = d3.zoomTransform(svg.node());
+
+          switch (action) {
+            case 'zoom-in':
+              svg.transition().duration(300).call(zoom.scaleBy, 1.4);
+              break;
+            case 'zoom-out':
+              svg.transition().duration(300).call(zoom.scaleBy, 0.7);
+              break;
+            case 'fit':
+              fitGraphToView();
+              break;
+            case 'reset':
+              svg.transition().duration(300).call(zoom.transform, d3.zoomIdentity);
+              break;
+          }
+        });
+      }
+
+      // Fit graph to view function
+      function fitGraphToView() {
+        const data = braneNodeData[brane.id];
+        if (!data || !data.nodes || data.nodes.length === 0) return;
+
+        const nodes = data.nodes;
+        const padding = 40;
+        const xs = nodes.map(n => n.x);
+        const ys = nodes.map(n => n.y);
+        const bounds = {
+          minX: Math.min(...xs) - padding,
+          maxX: Math.max(...xs) + padding,
+          minY: Math.min(...ys) - padding,
+          maxY: Math.max(...ys) + padding
+        };
+        const bw = bounds.maxX - bounds.minX;
+        const bh = bounds.maxY - bounds.minY;
+        const scale = Math.min(width / bw, height / bh, 2);
+        const tx = (width - bw * scale) / 2 - bounds.minX * scale;
+        const ty = (height - bh * scale) / 2 - bounds.minY * scale;
+
+        svg.transition().duration(500)
+          .call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+      }
 
       // Double-click to add node (edit mode only)
       svg.on('dblclick', function(event) {

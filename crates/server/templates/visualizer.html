@@ -400,6 +400,63 @@
       color: #6e7681;
     }
 
+    /* Context menu */
+    .context-menu {
+      position: fixed;
+      z-index: 4000;
+      background: #1c2128;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 4px 0;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      min-width: 160px;
+    }
+
+    .context-menu.hidden {
+      display: none;
+    }
+
+    .context-menu-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 13px;
+      color: #c9d1d9;
+      transition: background 0.15s;
+    }
+
+    .context-menu-item:hover {
+      background: #30363d;
+    }
+
+    .context-menu-item .icon {
+      width: 16px;
+      text-align: center;
+      color: #8b949e;
+    }
+
+    .context-menu-separator {
+      height: 1px;
+      background: #30363d;
+      margin: 4px 0;
+    }
+
+    .context-menu-item.danger {
+      color: #f85149;
+    }
+
+    .context-menu-item.danger .icon {
+      color: #f85149;
+    }
+
+    /* Multi-select highlight */
+    .node.multi-selected circle {
+      stroke: #a371f7;
+      stroke-width: 3px;
+    }
+
     /* String overlay - connects nodes between branes */
     #strings-overlay {
       position: absolute;
@@ -1812,6 +1869,33 @@
         <div class="tooltip-hint">Click to select • Double-click to expand</div>
       </div>
 
+      <!-- Context menu -->
+      <div class="context-menu hidden" id="context-menu">
+        <div class="context-menu-item" data-action="expand">
+          <span class="icon">⊕</span> Expand neighbors
+        </div>
+        <div class="context-menu-item" data-action="select-neighbors">
+          <span class="icon">◎</span> Select neighbors
+        </div>
+        <div class="context-menu-item" data-action="search">
+          <span class="icon">🔍</span> Search this node
+        </div>
+        <div class="context-menu-separator"></div>
+        <div class="context-menu-item" data-action="copy-id">
+          <span class="icon">📋</span> Copy ID
+        </div>
+        <div class="context-menu-item" data-action="copy-json">
+          <span class="icon">{ }</span> Copy as JSON
+        </div>
+        <div class="context-menu-separator"></div>
+        <div class="context-menu-item" data-action="hide">
+          <span class="icon">👁</span> Hide node
+        </div>
+        <div class="context-menu-item danger" data-action="clear-selection">
+          <span class="icon">✕</span> Clear selection
+        </div>
+      </div>
+
       <div class="panel-section">
         <h3>Selected Node</h3>
         <div class="node-inspector" id="node-inspector">
@@ -3067,13 +3151,24 @@
 
       node.on('click', (e, d) => {
         e.stopPropagation();
-        selectNode(d, brane.id);
+        if (e.shiftKey) {
+          // Shift+click: toggle multi-select
+          toggleMultiSelect(d, true);
+        } else {
+          // Regular click: select single node
+          multiSelectedNodes.clear();
+          updateMultiSelectVisuals();
+          selectNode(d, brane.id);
+        }
       })
       .on('dblclick', (e, d) => {
         e.stopPropagation();
         // Double-click: expand connected nodes (could trigger search for this node)
         document.getElementById('search').value = d.label || d.id;
         performSearch();
+      })
+      .on('contextmenu', (e, d) => {
+        showContextMenu(e, d);
       })
       .on('mouseenter', (e, d) => {
         showNodeTooltip(e, d);
@@ -3550,6 +3645,131 @@
       clearTimeout(nodeTooltipTimeout);
       document.getElementById('node-tooltip').classList.add('hidden');
     }
+
+    // ========== CONTEXT MENU ==========
+    let contextMenuNode = null;
+    let multiSelectedNodes = new Set();
+
+    function showContextMenu(event, d) {
+      event.preventDefault();
+      event.stopPropagation();
+      contextMenuNode = d;
+
+      const menu = document.getElementById('context-menu');
+      menu.classList.remove('hidden');
+
+      // Position menu
+      let x = event.clientX;
+      let y = event.clientY;
+
+      // Keep menu in viewport
+      setTimeout(() => {
+        const rect = menu.getBoundingClientRect();
+        if (x + rect.width > window.innerWidth) x = window.innerWidth - rect.width - 10;
+        if (y + rect.height > window.innerHeight) y = window.innerHeight - rect.height - 10;
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
+      }, 0);
+
+      hideNodeTooltip();
+    }
+
+    function hideContextMenu() {
+      document.getElementById('context-menu').classList.add('hidden');
+      contextMenuNode = null;
+    }
+
+    function handleContextMenuAction(action) {
+      if (!contextMenuNode) return;
+
+      const brane = filteredBranes[activeIndex];
+      if (!brane) return;
+
+      switch (action) {
+        case 'expand':
+          // Search for this node to expand its neighborhood
+          document.getElementById('search').value = contextMenuNode.label || contextMenuNode.id;
+          performSearch();
+          break;
+
+        case 'select-neighbors':
+          // Find all neighbors and add to multi-select
+          const adj = buildAdjacencyMap(brane);
+          const neighbors = adj[contextMenuNode.id] || new Set();
+          neighbors.forEach(id => multiSelectedNodes.add(id));
+          multiSelectedNodes.add(contextMenuNode.id);
+          updateMultiSelectVisuals();
+          break;
+
+        case 'search':
+          document.getElementById('search').value = contextMenuNode.label || contextMenuNode.id;
+          performSearch();
+          break;
+
+        case 'copy-id':
+          navigator.clipboard.writeText(contextMenuNode.id).then(() => {
+            console.log('Copied ID:', contextMenuNode.id);
+          });
+          break;
+
+        case 'copy-json':
+          const json = JSON.stringify(contextMenuNode.document || contextMenuNode, null, 2);
+          navigator.clipboard.writeText(json).then(() => {
+            console.log('Copied JSON');
+          });
+          break;
+
+        case 'hide':
+          // Remove from current filtered view (doesn't persist)
+          const expandedIds = brane._expandedIds;
+          if (expandedIds) {
+            expandedIds.delete(contextMenuNode.id);
+            // Re-render the current brane
+            initBraneGraph(brane, activeIndex);
+          }
+          break;
+
+        case 'clear-selection':
+          multiSelectedNodes.clear();
+          selectedNode = null;
+          updateMultiSelectVisuals();
+          document.getElementById('node-inspector').innerHTML = '<div class="empty-state">Click a node to inspect</div>';
+          break;
+      }
+
+      hideContextMenu();
+    }
+
+    function updateMultiSelectVisuals() {
+      d3.selectAll('.node')
+        .classed('multi-selected', d => multiSelectedNodes.has(d.id));
+    }
+
+    function toggleMultiSelect(d, additive) {
+      if (additive) {
+        if (multiSelectedNodes.has(d.id)) {
+          multiSelectedNodes.delete(d.id);
+        } else {
+          multiSelectedNodes.add(d.id);
+        }
+        updateMultiSelectVisuals();
+      }
+    }
+
+    // Close context menu on click outside
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.context-menu')) {
+        hideContextMenu();
+      }
+    });
+
+    // Handle context menu item clicks
+    document.getElementById('context-menu').addEventListener('click', (e) => {
+      const item = e.target.closest('.context-menu-item');
+      if (item) {
+        handleContextMenuAction(item.dataset.action);
+      }
+    });
 
     // ========== STRING LINE TOOLTIP ==========
     function showStringTooltip(event, change) {

@@ -1168,7 +1168,7 @@
     /* Search panel */
     #search-panel {
       position: fixed;
-      bottom: 24px;
+      bottom: 60px;
       left: 24px;
       background: #161b22;
       border: 1px solid #30363d;
@@ -3283,12 +3283,12 @@
         hideNodeTooltip();
       });
 
-      // Simulation
+      // Simulation with larger link distance for readable edge labels
       const simulation = d3.forceSimulation(nodes)
-        .force('link', d3.forceLink(links).id(d => d.id).distance(60))
-        .force('charge', d3.forceManyBody().strength(-150))
+        .force('link', d3.forceLink(links).id(d => d.id).distance(120).strength(0.3))
+        .force('charge', d3.forceManyBody().strength(-200))
         .force('center', d3.forceCenter(width / 2, height / 2))
-        .force('collision', d3.forceCollide(20));
+        .force('collision', d3.forceCollide(25));
 
       braneSimulations[brane.id] = simulation;
       braneNodeElements[brane.id] = {};
@@ -3823,12 +3823,39 @@
           break;
 
         case 'hide':
-          // Remove from current filtered view (doesn't persist)
-          const expandedIds = brane._expandedIds;
-          if (expandedIds) {
-            expandedIds.delete(contextMenuNode.id);
-            // Re-render the current brane
-            initBraneGraph(brane, activeIndex);
+          // Remove node from current view (doesn't persist)
+          const hideId = contextMenuNode.id;
+          if (brane._expandedIds) {
+            brane._expandedIds.delete(hideId);
+          }
+
+          // Remove from DOM directly without re-initializing
+          const graphContainer = document.getElementById('graph-' + brane.id);
+          if (graphContainer) {
+            const svgG = d3.select(graphContainer).select('svg g');
+            // Remove the node element
+            svgG.selectAll('.node').filter(d => d.id === hideId).remove();
+            // Remove connected edges
+            svgG.selectAll('.link').filter(d =>
+              (d.source.id || d.source) === hideId ||
+              (d.target.id || d.target) === hideId
+            ).remove();
+            // Remove edge labels for hidden edges
+            svgG.selectAll('.edge-label-group').filter(d =>
+              (d.source.id || d.source) === hideId ||
+              (d.target.id || d.target) === hideId
+            ).remove();
+          }
+
+          // Update simulation data
+          const hideData = braneNodeData[brane.id];
+          if (hideData && hideData.nodes) {
+            hideData.nodes = hideData.nodes.filter(n => n.id !== hideId);
+            const sim = braneSimulations[brane.id];
+            if (sim) {
+              sim.nodes(hideData.nodes);
+              sim.alpha(0.3).restart();
+            }
           }
           break;
 

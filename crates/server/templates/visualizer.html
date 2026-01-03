@@ -1383,6 +1383,40 @@
       background: #21262d;
     }
 
+    #edge-type-popup .custom-edge-type {
+      display: flex;
+      gap: 4px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #30363d;
+    }
+
+    #edge-type-popup .custom-edge-type input {
+      flex: 1;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      padding: 6px 8px;
+      color: #c9d1d9;
+      font-size: 12px;
+    }
+
+    #edge-type-popup .custom-edge-type input:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    #edge-type-popup .custom-edge-type button {
+      width: auto;
+      padding: 6px 12px;
+      background: #238636;
+      border-radius: 4px;
+    }
+
+    #edge-type-popup .custom-edge-type button:hover {
+      background: #2ea043;
+    }
+
     /* Pending edge visual style */
     .link-pending {
       stroke: #f0883e !important;
@@ -1474,15 +1508,17 @@
 
   <!-- Edge Type Selector -->
   <div id="edge-type-popup" class="hidden">
-    <div class="popup-title">Edge Type</div>
-    <button onclick="selectEdgeType('calls')">calls</button>
-    <button onclick="selectEdgeType('uses')">uses</button>
-    <button onclick="selectEdgeType('imports')">imports</button>
-    <button onclick="selectEdgeType('extends')">extends</button>
-    <button onclick="selectEdgeType('implements')">implements</button>
+    <div class="popup-title">Relationship Type</div>
+    <button onclick="selectEdgeType('owns')">owns</button>
+    <button onclick="selectEdgeType('has_domain')">has_domain</button>
+    <button onclick="selectEdgeType('depends_on')">depends_on</button>
+    <button onclick="selectEdgeType('related_to')">related_to</button>
     <button onclick="selectEdgeType('child_of')">child_of</button>
     <button onclick="selectEdgeType('belongs_to')">belongs_to</button>
-    <button onclick="selectEdgeType('related_to')">related_to</button>
+    <div class="custom-edge-type">
+      <input type="text" id="custom-edge-type" placeholder="Custom type..." onkeydown="if(event.key==='Enter')selectEdgeType(this.value)">
+      <button onclick="selectEdgeType(document.getElementById('custom-edge-type').value)">Add</button>
+    </div>
   </div>
 
   <!-- Edge creation hint -->
@@ -1568,8 +1604,8 @@
         <div class="empty-state-content">
           <h1>BraneDB Temporal Explorer</h1>
           <p>Start typing to search for nodes.</p>
-          <p>Matching branes will appear in the timeline.</p>
-          <p class="doc-count">4148 documents across 6 branes</p>
+          <p>Matching snapshots will appear in the timeline.</p>
+          <p class="doc-count">4148 documents across 6 snapshots</p>
         </div>
       </div>
     </div>
@@ -1603,7 +1639,7 @@
         <button class="primary" onclick="performSearch()">Search</button>
         <button onclick="clearSearch()">Clear</button>
       </div>
-      <button class="show-all-btn" onclick="showAllBranes()" style="margin-top: 8px;">Show All Branes</button>
+      <button class="show-all-btn" onclick="showAllBranes()" style="margin-top: 8px;">Show All Snapshots</button>
       <p class="search-hint">Graph updates live as you type</p>
     </div>
 
@@ -1622,17 +1658,17 @@
 
       <div class="panel-section" id="strings-section">
         <div class="string-panel-header">
-          <h3>String Changes</h3>
+          <h3>Changes</h3>
           <div class="string-controls">
             <select class="string-filter" id="string-filter" onchange="updateStringFilter()">
               <option value="selected">Selected Node</option>
-              <option value="all">All Strings</option>
+              <option value="all">All Changes</option>
             </select>
             <div class="toggle-switch active" id="string-toggle" onclick="toggleStrings()" title="Toggle string visibility"></div>
           </div>
         </div>
         <div id="strings-content">
-          <div class="empty-state">Click a node to see its string changes</div>
+          <div class="empty-state">Click a node to see its changes</div>
         </div>
       </div>
 
@@ -1640,7 +1676,7 @@
       <div class="modal-overlay hidden" id="show-all-modal">
         <div class="modal">
           <h4>Performance Warning</h4>
-          <p>Showing all <span id="modal-string-count">0</span> strings may slow down your browser. Continue?</p>
+          <p>Showing all <span id="modal-string-count">0</span> changes may slow down your browser. Continue?</p>
           <div class="btn-group">
             <button onclick="closeShowAllModal()">Cancel</button>
             <button class="primary" onclick="confirmShowAll()">Show All</button>
@@ -1700,7 +1736,7 @@
         const totalDocs = allBranes.reduce((sum, b) => sum + (b.docs?.length || 0), 0);
         const docCountEl = document.querySelector('.doc-count');
         if (docCountEl) {
-          docCountEl.textContent = `${totalDocs} documents across ${allBranes.length} branes`;
+          docCountEl.textContent = `${totalDocs} documents across ${allBranes.length} snapshots`;
         }
         
         // Auto-show all branes if data loaded successfully
@@ -2022,7 +2058,7 @@
     function startAddEdge() {
       if (!editMode) return;
       if (!isOnHeadBrane()) {
-        alert('Can only add edges to the head (latest) brane');
+        alert('Can only add edges to the head (latest) snapshot');
         return;
       }
       edgeCreationMode = true;
@@ -2076,6 +2112,17 @@
 
     function selectEdgeType(edgeType) {
       if (!edgeSourceNode || !edgeTargetNode) return;
+
+      // Validate edge type
+      edgeType = (edgeType || '').trim();
+      if (!edgeType) {
+        alert('Please enter a relationship type');
+        return;
+      }
+
+      // Clear custom input
+      const customInput = document.getElementById('custom-edge-type');
+      if (customInput) customInput.value = '';
 
       const currentBrane = filteredBranes[activeIndex];
       if (!currentBrane) return;
@@ -2335,13 +2382,17 @@
     function clearSearch() {
       document.getElementById('search').value = '';
       currentSearchQuery = '';
-      filteredBranes = [];
-      filteredNodeIds = new Set();
       selectedNode = null;
       selectedStringDocId = null;
-      clearBranePanels();
-      emptyStateOverlay.classList.remove('hidden');
-      emptyStateOverlay.querySelector('p').textContent = 'Start typing to search for nodes.';
+      // Instead of showing empty state, show all snapshots
+      if (allBranes.length > 0) {
+        executeShowAllBranes();
+      } else {
+        filteredBranes = [];
+        filteredNodeIds = new Set();
+        clearBranePanels();
+        document.getElementById('empty-state-overlay').classList.remove('hidden');
+      }
     }
 
     function showAllBranes() {
@@ -2353,7 +2404,7 @@
 
       // Show warning if there are many documents/strings
       if (totalDocs > 500 || totalStrings > SHOW_ALL_WARNING_THRESHOLD) {
-        document.getElementById('modal-string-count').textContent = totalDocs + ' documents and ' + totalStrings + ' strings';
+        document.getElementById('modal-string-count').textContent = totalDocs + ' documents and ' + totalStrings + ' changes';
         document.getElementById('show-all-modal').classList.remove('hidden');
         // Store that we're doing a "show all branes" operation
         window._pendingShowAllBranes = true;
@@ -2450,7 +2501,7 @@
 
         panel.innerHTML = `
           <div class="brane-header">
-            <div class="version">${r.version || 'Brane ' + (idx + 1)}</div>
+            <div class="version">${r.version || 'Snapshot ' + (idx + 1)}</div>
             <div class="description">${r.description || brane.name || ''}</div>
             <div class="meta">
               <span class="commit">${r.commit || brane.id.slice(0, 8)}</span>
@@ -2472,7 +2523,7 @@
         // Create timeline dot
         const dot = document.createElement('div');
         dot.className = 'timeline-dot' + (idx === activeIndex ? ' active' : '');
-        dot.title = r.version || 'Brane ' + (idx + 1);
+        dot.title = r.version || 'Snapshot ' + (idx + 1);
         dot.addEventListener('click', () => selectBraneByIndex(idx));
         timelineIndicator.appendChild(dot);
 
@@ -2631,7 +2682,7 @@
       svg.on('dblclick', function(event) {
         if (!editMode) return;
         if (!isOnHeadBrane()) {
-          alert('Can only add nodes to the head (latest) brane');
+          alert('Can only add nodes to the head (latest) snapshot');
           return;
         }
         event.preventDefault();
@@ -3216,7 +3267,7 @@
       const el = document.getElementById('strings-content');
 
       if (!brane || !brane.string || brane.string.changes.length === 0) {
-        el.innerHTML = '<div class="empty-state">No changes in this brane</div>';
+        el.innerHTML = '<div class="empty-state">No changes in this snapshot</div>';
         return;
       }
 
@@ -3228,11 +3279,11 @@
 
       if (changes.length === 0) {
         if (stringFilter === 'selected' && selectedNode) {
-          el.innerHTML = '<div class="empty-state">Selected node has no changes in this brane</div>';
+          el.innerHTML = '<div class="empty-state">Selected node has no changes in this snapshot</div>';
         } else if (stringFilter === 'selected') {
-          el.innerHTML = '<div class="empty-state">Click a node to see its string changes</div>';
+          el.innerHTML = '<div class="empty-state">Click a node to see its changes</div>';
         } else {
-          el.innerHTML = '<div class="empty-state">No changes in this brane</div>';
+          el.innerHTML = '<div class="empty-state">No changes in this snapshot</div>';
         }
         return;
       }
@@ -3277,7 +3328,7 @@
       // Add "Show All" button if in selected mode and there are more changes
       if (stringFilter === 'selected' && brane.string.changes.length > changes.length) {
         const totalCount = brane.string.changes.length;
-        html += `<button class="show-all-btn" onclick="showAllStringsFromButton(${totalCount})">Show All Strings (${totalCount})</button>`;
+        html += `<button class="show-all-btn" onclick="showAllStringsFromButton(${totalCount})">Show All Changes (${totalCount})</button>`;
       }
 
       el.innerHTML = html;

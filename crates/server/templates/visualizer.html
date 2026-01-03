@@ -3,6 +3,24 @@
 <head>
   <title>BraneDB Temporal Visualizer</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+  <!-- Tailwind CSS for sidebar -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brane: {
+              50: '#fef3e2', 100: '#fde4c4', 200: '#fbc78a', 300: '#f9a54f',
+              400: '#f7882e', 500: '#f0883e', 600: '#d96c1f', 700: '#b4531a',
+              800: '#92431c', 900: '#773a1b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  </div> <!-- end #page-wrapper -->
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -12,11 +30,34 @@
       overflow: hidden;
     }
 
-    /* Main layout */
+    /* Admin sidebar styles */
+    .sidebar-link {
+      display: block;
+      padding: 0.625rem 1rem;
+      border-radius: 0.5rem;
+      color: #9ca3af;
+      transition: background-color 0.15s, color 0.15s;
+    }
+    .sidebar-link:hover {
+      background-color: #1f2937;
+      color: #e5e7eb;
+    }
+    .sidebar-link.active {
+      background-color: #1f2937;
+      color: #f0883e;
+    }
+
+    /* Main layout - now uses flex for sidebar + content */
+    #page-wrapper {
+      display: flex;
+      height: 100vh;
+    }
+
     #app {
       display: grid;
       grid-template-columns: 1fr 320px;
-      height: 100vh;
+      height: 100%;
+      flex: 1;
     }
 
     /* Branes container - carousel with 3D perspective */
@@ -1017,7 +1058,74 @@
   </style>
 </head>
 <body>
-  <div id="app">
+  <div id="page-wrapper">
+    <!-- Admin Sidebar -->
+    <nav class="w-64 bg-gray-900/50 backdrop-blur-sm border-r border-gray-800 flex flex-col flex-shrink-0">
+      <!-- Logo -->
+      <div class="p-5 border-b border-gray-800">
+        <a href="/admin" class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-gradient-to-br from-brane-400 to-brane-600 rounded-lg flex items-center justify-center">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7c-2 0-3 1-3 3z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6M12 9v6"/>
+            </svg>
+          </div>
+          <div>
+            <div class="font-bold text-lg text-white">BraneDB</div>
+            <div class="text-xs text-gray-500">Admin</div>
+          </div>
+        </a>
+      </div>
+
+      <!-- Navigation -->
+      <div class="flex-1 p-4 space-y-1">
+        <a href="/admin" class="sidebar-link">
+          <span class="flex items-center gap-3">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+            </svg>
+            Dashboard
+          </span>
+        </a>
+
+        <a href="/admin/collections" class="sidebar-link">
+          <span class="flex items-center gap-3">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+            </svg>
+            Collections
+          </span>
+        </a>
+
+        <a href="/admin/visualize" class="sidebar-link active">
+          <span class="flex items-center gap-3">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+            </svg>
+            Graph Visualizer
+          </span>
+        </a>
+
+        <a href="/admin/tokens" class="sidebar-link">
+          <span class="flex items-center gap-3">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
+            </svg>
+            API Tokens
+          </span>
+        </a>
+      </div>
+
+      <!-- Footer -->
+      <div class="p-4 border-t border-gray-800 text-xs text-gray-500">
+        <a href="/health" target="_blank" class="hover:text-gray-400">API Health</a>
+        <span class="mx-2">|</span>
+        <a href="https://github.com/branedb/branedb" target="_blank" class="hover:text-gray-400">Docs</a>
+      </div>
+    </nav>
+
+    <!-- Visualizer Content -->
+    <div id="app">
     <div id="branes-container">
       <button class="nav-arrow prev" onclick="navigateBrane(-1)">&#8249;</button>
       <div id="carousel-track"></div>
@@ -2465,5 +2573,6 @@
       updateCarouselPositions();
     });
   </script>
+  </div> <!-- end #page-wrapper -->
 </body>
 </html> 

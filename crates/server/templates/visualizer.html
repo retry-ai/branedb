@@ -289,6 +289,212 @@
       stroke: #30363d;
       stroke-width: 1.5px;
       fill: none;
+      transition: stroke 0.2s, stroke-width 0.2s;
+    }
+
+    .link:hover {
+      stroke: #58a6ff;
+      stroke-width: 2.5px;
+    }
+
+    .link.selected {
+      stroke: #f0883e;
+      stroke-width: 2.5px;
+    }
+
+    /* Edge labels */
+    .edge-label {
+      font-size: 8px;
+      fill: #8b949e;
+      pointer-events: none;
+      text-anchor: middle;
+      dominant-baseline: middle;
+    }
+
+    .edge-label-bg {
+      fill: rgba(13, 17, 23, 0.85);
+      rx: 3;
+      ry: 3;
+    }
+
+    .link:hover + .edge-label-group .edge-label {
+      fill: #58a6ff;
+    }
+
+    .edge-label-group {
+      pointer-events: all;
+      cursor: pointer;
+    }
+
+    .edge-label-group:hover .edge-label {
+      fill: #e6edf3;
+    }
+
+    .edge-label-group:hover .edge-label-bg {
+      fill: rgba(48, 54, 61, 0.95);
+    }
+
+    /* Node tooltip */
+    .node-tooltip {
+      position: fixed;
+      z-index: 3000;
+      background: #1c2128;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+      max-width: 280px;
+      font-size: 12px;
+    }
+
+    .node-tooltip.hidden {
+      display: none;
+    }
+
+    .node-tooltip .tooltip-title {
+      font-weight: 600;
+      color: #e6edf3;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .node-tooltip .tooltip-type {
+      font-size: 10px;
+      padding: 2px 6px;
+      background: rgba(88, 166, 255, 0.15);
+      color: #58a6ff;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .node-tooltip .tooltip-props {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .node-tooltip .tooltip-prop {
+      display: flex;
+      gap: 8px;
+      font-size: 11px;
+    }
+
+    .node-tooltip .tooltip-prop-key {
+      color: #8b949e;
+      min-width: 60px;
+    }
+
+    .node-tooltip .tooltip-prop-value {
+      color: #c9d1d9;
+      word-break: break-word;
+    }
+
+    .node-tooltip .tooltip-hint {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #30363d;
+      font-size: 10px;
+      color: #6e7681;
+    }
+
+    /* Context menu */
+    .context-menu {
+      position: fixed;
+      z-index: 4000;
+      background: #1c2128;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 4px 0;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      min-width: 160px;
+    }
+
+    .context-menu.hidden {
+      display: none;
+    }
+
+    .context-menu-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 13px;
+      color: #c9d1d9;
+      transition: background 0.15s;
+    }
+
+    .context-menu-item:hover {
+      background: #30363d;
+    }
+
+    .context-menu-item .icon {
+      width: 16px;
+      text-align: center;
+      color: #8b949e;
+    }
+
+    .context-menu-separator {
+      height: 1px;
+      background: #30363d;
+      margin: 4px 0;
+    }
+
+    .context-menu-item.danger {
+      color: #f85149;
+    }
+
+    .context-menu-item.danger .icon {
+      color: #f85149;
+    }
+
+    /* Multi-select highlight */
+    .node.multi-selected circle {
+      stroke: #a371f7;
+      stroke-width: 3px;
+    }
+
+    /* Graph controls overlay */
+    .graph-controls {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 50;
+    }
+
+    .graph-control-btn {
+      width: 32px;
+      height: 32px;
+      background: rgba(22, 27, 34, 0.9);
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #8b949e;
+      font-size: 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+    }
+
+    .graph-control-btn:hover {
+      background: #30363d;
+      color: #e6edf3;
+      border-color: #484f58;
+    }
+
+    .graph-control-btn:active {
+      transform: scale(0.95);
+    }
+
+    .graph-control-btn.separator {
+      margin-top: 4px;
     }
 
     /* String overlay - connects nodes between branes */
@@ -1693,6 +1899,43 @@
         <div class="tooltip-diff"></div>
       </div>
 
+      <!-- Node tooltip -->
+      <div class="node-tooltip hidden" id="node-tooltip">
+        <div class="tooltip-title">
+          <span class="node-name"></span>
+          <span class="tooltip-type"></span>
+        </div>
+        <div class="tooltip-props"></div>
+        <div class="tooltip-hint">Click to select • Double-click to expand</div>
+      </div>
+
+      <!-- Context menu -->
+      <div class="context-menu hidden" id="context-menu">
+        <div class="context-menu-item" data-action="expand">
+          <span class="icon">⊕</span> Expand neighbors
+        </div>
+        <div class="context-menu-item" data-action="select-neighbors">
+          <span class="icon">◎</span> Select neighbors
+        </div>
+        <div class="context-menu-item" data-action="search">
+          <span class="icon">🔍</span> Search this node
+        </div>
+        <div class="context-menu-separator"></div>
+        <div class="context-menu-item" data-action="copy-id">
+          <span class="icon">📋</span> Copy ID
+        </div>
+        <div class="context-menu-item" data-action="copy-json">
+          <span class="icon">{ }</span> Copy as JSON
+        </div>
+        <div class="context-menu-separator"></div>
+        <div class="context-menu-item" data-action="hide">
+          <span class="icon">👁</span> Hide node
+        </div>
+        <div class="context-menu-item danger" data-action="clear-selection">
+          <span class="icon">✕</span> Clear selection
+        </div>
+      </div>
+
       <div class="panel-section">
         <h3>Selected Node</h3>
         <div class="node-inspector" id="node-inspector">
@@ -1980,6 +2223,22 @@
           )
         }));
 
+      // Pre-process links to detect parallel edges and assign curve offsets
+      const linkCounts = {};
+      links.forEach(l => {
+        const srcId = typeof l.source === 'object' ? l.source.id : l.source;
+        const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
+        const key = [srcId, tgtId].sort().join('|');
+        if (!linkCounts[key]) linkCounts[key] = [];
+        linkCounts[key].push(l);
+      });
+      Object.values(linkCounts).forEach(group => {
+        const n = group.length;
+        group.forEach((l, i) => {
+          l.curveOffset = n === 1 ? 0 : ((i - (n - 1) / 2) * 40);
+        });
+      });
+
       // Update the D3 simulation
       data.nodes = nodes;
       simulation.nodes(nodes);
@@ -1995,9 +2254,13 @@
       const svg = d3.select(graphContainer).select('svg');
       const linkGroup = svg.select('.links');
       const nodeGroup = svg.select('.nodes');
+      let edgeLabelGroup = svg.select('.edge-labels');
+      if (edgeLabelGroup.empty()) {
+        edgeLabelGroup = svg.select('g').append('g').attr('class', 'edge-labels');
+      }
 
       // Update links (use path to match initBraneGraph)
-      const link = linkGroup.selectAll('path').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}`);
+      const link = linkGroup.selectAll('path').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}-${d.type}`);
       link.exit().remove();
       link.enter().append('path')
         .attr('class', d => `link ${d.isPending ? 'link-pending' : ''}`)
@@ -2006,6 +2269,19 @@
         .attr('stroke-dasharray', d => d.isPending ? '4 2' : null)
         .attr('fill', 'none')
         .attr('marker-end', `url(#arrow-${brane.id})`);
+
+      // Update edge labels
+      const edgeLabel = edgeLabelGroup.selectAll('g.edge-label-group').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}-${d.type}`);
+      edgeLabel.exit().remove();
+      const edgeLabelEnter = edgeLabel.enter().append('g')
+        .attr('class', 'edge-label-group');
+      edgeLabelEnter.append('rect')
+        .attr('class', 'edge-label-bg')
+        .attr('height', 12)
+        .attr('y', -6);
+      edgeLabelEnter.append('text')
+        .attr('class', 'edge-label')
+        .text(d => d.type || '');
 
       // Update nodes
       const node = nodeGroup.selectAll('g.node').data(nodes, d => d.id);
@@ -2048,6 +2324,7 @@
       // Store updated selections for tick handler
       data.nodeSelection = nodeGroup.selectAll('g.node');
       data.linkSelection = linkGroup.selectAll('path');
+      data.edgeLabelSelection = edgeLabelGroup.selectAll('g.edge-label-group');
     }
 
     // Edge creation state
@@ -2678,6 +2955,69 @@
         });
       svg.call(zoom);
 
+      // Add graph control buttons
+      let controlsContainer = graphContainer.querySelector('.graph-controls');
+      if (!controlsContainer) {
+        controlsContainer = document.createElement('div');
+        controlsContainer.className = 'graph-controls';
+        controlsContainer.innerHTML = `
+          <button class="graph-control-btn" data-action="zoom-in" title="Zoom in">+</button>
+          <button class="graph-control-btn" data-action="zoom-out" title="Zoom out">−</button>
+          <button class="graph-control-btn separator" data-action="fit" title="Fit to screen">⊡</button>
+          <button class="graph-control-btn" data-action="reset" title="Reset view">↺</button>
+        `;
+        graphContainer.appendChild(controlsContainer);
+
+        // Handle control button clicks
+        controlsContainer.addEventListener('click', (e) => {
+          const btn = e.target.closest('.graph-control-btn');
+          if (!btn) return;
+
+          const action = btn.dataset.action;
+          const currentTransform = d3.zoomTransform(svg.node());
+
+          switch (action) {
+            case 'zoom-in':
+              svg.transition().duration(300).call(zoom.scaleBy, 1.4);
+              break;
+            case 'zoom-out':
+              svg.transition().duration(300).call(zoom.scaleBy, 0.7);
+              break;
+            case 'fit':
+              fitGraphToView();
+              break;
+            case 'reset':
+              svg.transition().duration(300).call(zoom.transform, d3.zoomIdentity);
+              break;
+          }
+        });
+      }
+
+      // Fit graph to view function
+      function fitGraphToView() {
+        const data = braneNodeData[brane.id];
+        if (!data || !data.nodes || data.nodes.length === 0) return;
+
+        const nodes = data.nodes;
+        const padding = 40;
+        const xs = nodes.map(n => n.x);
+        const ys = nodes.map(n => n.y);
+        const bounds = {
+          minX: Math.min(...xs) - padding,
+          maxX: Math.max(...xs) + padding,
+          minY: Math.min(...ys) - padding,
+          maxY: Math.max(...ys) + padding
+        };
+        const bw = bounds.maxX - bounds.minX;
+        const bh = bounds.maxY - bounds.minY;
+        const scale = Math.min(width / bw, height / bh, 2);
+        const tx = (width - bw * scale) / 2 - bounds.minX * scale;
+        const ty = (height - bh * scale) / 2 - bounds.minY * scale;
+
+        svg.transition().duration(500)
+          .call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+      }
+
       // Double-click to add node (edit mode only)
       svg.on('dblclick', function(event) {
         if (!editMode) return;
@@ -2690,17 +3030,30 @@
         openNodeModal();
       });
 
-      // Arrow marker
-      svg.append('defs').append('marker')
+      // Arrow marker - refined Neo4j style
+      const defs = svg.append('defs');
+      defs.append('marker')
         .attr('id', 'arrow-' + brane.id)
-        .attr('viewBox', '0 -5 10 10')
-        .attr('refX', 18)
-        .attr('markerWidth', 5)
-        .attr('markerHeight', 5)
+        .attr('viewBox', '0 -4 8 8')
+        .attr('refX', 6)
+        .attr('markerWidth', 6)
+        .attr('markerHeight', 6)
         .attr('orient', 'auto')
         .append('path')
-        .attr('d', 'M0,-5L10,0L0,5')
-        .attr('fill', '#30363d');
+        .attr('d', 'M0,-3L6,0L0,3')
+        .attr('fill', '#484f58');
+
+      // Highlighted arrow marker for hover states
+      defs.append('marker')
+        .attr('id', 'arrow-hover-' + brane.id)
+        .attr('viewBox', '0 -4 8 8')
+        .attr('refX', 6)
+        .attr('markerWidth', 6)
+        .attr('markerHeight', 6)
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('d', 'M0,-3L6,0L0,3')
+        .attr('fill', '#58a6ff');
 
       // Build nodes and links for this brane (filtered by search results)
       const expandedIds = brane._expandedIds || new Set(brane.docs.map(d => d.id));
@@ -2784,14 +3137,68 @@
         };
       });
 
+      // Pre-process links to detect parallel edges and assign curve offsets
+      const linkCounts = {};
+      links.forEach(l => {
+        const srcId = typeof l.source === 'object' ? l.source.id : l.source;
+        const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
+        const key = [srcId, tgtId].sort().join('|');
+        if (!linkCounts[key]) linkCounts[key] = [];
+        linkCounts[key].push(l);
+      });
+
+      // Assign curve offset to each link
+      Object.values(linkCounts).forEach(group => {
+        const n = group.length;
+        group.forEach((l, i) => {
+          if (n === 1) {
+            l.curveOffset = 0;
+          } else {
+            // Spread curves: -30, 30 for 2 links; -30, 0, 30 for 3, etc.
+            l.curveOffset = ((i - (n - 1) / 2) * 40);
+          }
+        });
+      });
+
       // Links
       const linkGroup = g.append('g').attr('class', 'links');
       const link = linkGroup.selectAll('path')
         .data(links)
         .join('path')
         .attr('class', 'link')
-        .attr('stroke', '#30363d')
-        .attr('marker-end', 'url(#arrow-' + brane.id + ')');
+        .attr('stroke', '#484f58')
+        .attr('marker-end', 'url(#arrow-' + brane.id + ')')
+        .style('pointer-events', 'stroke')
+        .on('mouseenter', function() {
+          d3.select(this)
+            .attr('stroke', '#58a6ff')
+            .attr('stroke-width', 2.5)
+            .attr('marker-end', 'url(#arrow-hover-' + brane.id + ')');
+        })
+        .on('mouseleave', function() {
+          d3.select(this)
+            .attr('stroke', '#484f58')
+            .attr('stroke-width', 1.5)
+            .attr('marker-end', 'url(#arrow-' + brane.id + ')');
+        });
+
+      // Edge labels group (rendered after links so they appear on top)
+      const edgeLabelGroup = g.append('g').attr('class', 'edge-labels');
+      const edgeLabels = edgeLabelGroup.selectAll('g.edge-label-group')
+        .data(links)
+        .join('g')
+        .attr('class', 'edge-label-group');
+
+      // Background rect for label readability
+      edgeLabels.append('rect')
+        .attr('class', 'edge-label-bg')
+        .attr('height', 12)
+        .attr('y', -6);
+
+      // Label text
+      edgeLabels.append('text')
+        .attr('class', 'edge-label')
+        .text(d => d.type || '');
 
       // Nodes
       const nodeGroup = g.append('g').attr('class', 'nodes');
@@ -2823,8 +3230,21 @@
             drawStrings();
           }));
 
+      // Helper to compute node radius based on size mode
+      const maxConn = Math.max(...nodes.map(n => n.connections), 1);
+      function getNodeRadius(d) {
+        if (nodeSizeMode === 'static') return 10;
+        if (nodeSizeMode === 'connections') {
+          return 6 + (d.connections / maxConn) * 14; // 6-20 range
+        }
+        if (nodeSizeMode === 'pagerank') {
+          return 6 + d.pagerank * 14;
+        }
+        return 10;
+      }
+
       node.append('circle')
-        .attr('r', 10)
+        .attr('r', d => getNodeRadius(d))
         .attr('fill', d => typeColors[d.type] || typeColors.default);
 
       node.append('text')
@@ -2834,7 +3254,33 @@
 
       node.on('click', (e, d) => {
         e.stopPropagation();
-        selectNode(d, brane.id);
+        if (e.shiftKey) {
+          // Shift+click: toggle multi-select
+          toggleMultiSelect(d, true);
+        } else {
+          // Regular click: select single node
+          multiSelectedNodes.clear();
+          updateMultiSelectVisuals();
+          selectNode(d, brane.id);
+        }
+      })
+      .on('dblclick', (e, d) => {
+        e.stopPropagation();
+        // Double-click: expand connected nodes (could trigger search for this node)
+        document.getElementById('search').value = d.label || d.id;
+        performSearch();
+      })
+      .on('contextmenu', (e, d) => {
+        showContextMenu(e, d);
+      })
+      .on('mouseenter', (e, d) => {
+        showNodeTooltip(e, d);
+      })
+      .on('mousemove', (e) => {
+        moveNodeTooltip(e);
+      })
+      .on('mouseleave', () => {
+        hideNodeTooltip();
       });
 
       // Simulation
@@ -2852,11 +3298,72 @@
         nodes,
         nodeSelection: node,
         linkSelection: link,
+        edgeLabelSelection: edgeLabels,
         maxConnections: Math.max(...nodes.map(n => n.connections), 1)
       };
       node.each(function(d) {
         braneNodeElements[brane.id][d.id] = this;
       });
+
+      // Helper function to compute curved path
+      function computeLinkPath(d) {
+        const sx = d.source.x, sy = d.source.y;
+        const tx = d.target.x, ty = d.target.y;
+        const dx = tx - sx, dy = ty - sy;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+
+        // Shorten path to stop at node edge (radius ~12)
+        const nodeRadius = 12;
+        const shortenRatio = (dist - nodeRadius) / dist;
+        const endX = sx + dx * shortenRatio;
+        const endY = sy + dy * shortenRatio;
+
+        if (d.curveOffset === 0) {
+          // Straight line
+          return `M${sx},${sy}L${endX},${endY}`;
+        } else {
+          // Quadratic curve - compute control point perpendicular to line
+          const midX = (sx + tx) / 2;
+          const midY = (sy + ty) / 2;
+          // Perpendicular unit vector
+          const perpX = -dy / dist;
+          const perpY = dx / dist;
+          // Control point
+          const cpX = midX + perpX * d.curveOffset;
+          const cpY = midY + perpY * d.curveOffset;
+          return `M${sx},${sy}Q${cpX},${cpY} ${endX},${endY}`;
+        }
+      }
+
+      // Helper to compute label position (midpoint of curve)
+      function computeLabelPosition(d) {
+        const sx = d.source.x, sy = d.source.y;
+        const tx = d.target.x, ty = d.target.y;
+        const dx = tx - sx, dy = ty - sy;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+
+        if (d.curveOffset === 0) {
+          return { x: (sx + tx) / 2, y: (sy + ty) / 2, angle: Math.atan2(dy, dx) * 180 / Math.PI };
+        } else {
+          // For quadratic curve, the visual midpoint is at t=0.5
+          const midX = (sx + tx) / 2;
+          const midY = (sy + ty) / 2;
+          const perpX = -dy / dist;
+          const perpY = dx / dist;
+          // At t=0.5, bezier point is: (1-t)²P0 + 2(1-t)tP1 + t²P2 = 0.25*P0 + 0.5*P1 + 0.25*P2
+          const cpX = midX + perpX * d.curveOffset;
+          const cpY = midY + perpY * d.curveOffset;
+          const labelX = 0.25 * sx + 0.5 * cpX + 0.25 * tx;
+          const labelY = 0.25 * sy + 0.5 * cpY + 0.25 * ty;
+          // Angle tangent to curve at midpoint
+          const tangentX = tx - sx;
+          const tangentY = ty - sy;
+          let angle = Math.atan2(tangentY, tangentX) * 180 / Math.PI;
+          // Keep text right-side up
+          if (angle > 90 || angle < -90) angle += 180;
+          return { x: labelX, y: labelY, angle };
+        }
+      }
 
       let tickCount = 0;
       simulation.on('tick', () => {
@@ -2864,14 +3371,27 @@
         const data = braneNodeData[brane.id];
         const currentLinks = data?.linkSelection || link;
         const currentNodes = data?.nodeSelection || node;
+        const currentLabels = data?.edgeLabelSelection || edgeLabels;
 
-        currentLinks.attr('d', d => {
-          const dx = d.target.x - d.source.x;
-          const dy = d.target.y - d.source.y;
-          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          const r = (dist - 12) / dist;
-          return 'M' + d.source.x + ',' + d.source.y + 'L' + (d.source.x + dx * r) + ',' + (d.source.y + dy * r);
+        // Update link paths with curves
+        currentLinks.attr('d', computeLinkPath);
+
+        // Update edge label positions
+        currentLabels.each(function(d) {
+          const pos = computeLabelPosition(d);
+          const g = d3.select(this);
+          g.attr('transform', `translate(${pos.x},${pos.y}) rotate(${pos.angle})`);
+
+          // Size background to fit text
+          const text = g.select('text').node();
+          if (text) {
+            const bbox = text.getBBox();
+            g.select('rect')
+              .attr('x', -bbox.width / 2 - 3)
+              .attr('width', bbox.width + 6);
+          }
         });
+
         currentNodes.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
 
         // Redraw strings every 10 ticks for performance
@@ -3151,6 +3671,208 @@
         });
       });
     }
+
+    // ========== NODE TOOLTIP ==========
+    let nodeTooltipTimeout = null;
+
+    function showNodeTooltip(event, d) {
+      // Delay showing tooltip slightly
+      clearTimeout(nodeTooltipTimeout);
+      nodeTooltipTimeout = setTimeout(() => {
+        const tooltip = document.getElementById('node-tooltip');
+        tooltip.classList.remove('hidden');
+
+        // Set content
+        tooltip.querySelector('.node-name').textContent = d.label || d.id;
+        tooltip.querySelector('.tooltip-type').textContent = d.type || 'unknown';
+
+        // Build properties list (excluding common/internal fields)
+        const propsContainer = tooltip.querySelector('.tooltip-props');
+        propsContainer.innerHTML = '';
+
+        const doc = d.document || {};
+        const skipFields = ['id', 'name', 'type', 'label'];
+        const props = Object.entries(doc)
+          .filter(([k]) => !skipFields.includes(k))
+          .slice(0, 5); // Limit to 5 properties
+
+        props.forEach(([key, value]) => {
+          let displayValue = value;
+          if (Array.isArray(value)) {
+            displayValue = value.length + ' items';
+          } else if (typeof value === 'object' && value !== null) {
+            displayValue = '{...}';
+          } else if (typeof value === 'string' && value.length > 30) {
+            displayValue = value.slice(0, 30) + '...';
+          }
+
+          const propEl = document.createElement('div');
+          propEl.className = 'tooltip-prop';
+          propEl.innerHTML = `
+            <span class="tooltip-prop-key">${key}:</span>
+            <span class="tooltip-prop-value">${displayValue}</span>
+          `;
+          propsContainer.appendChild(propEl);
+        });
+
+        // Show connection count
+        if (d.connections > 0) {
+          const connEl = document.createElement('div');
+          connEl.className = 'tooltip-prop';
+          connEl.innerHTML = `
+            <span class="tooltip-prop-key">connections:</span>
+            <span class="tooltip-prop-value">${d.connections}</span>
+          `;
+          propsContainer.appendChild(connEl);
+        }
+
+        moveNodeTooltip(event);
+      }, 300);
+    }
+
+    function moveNodeTooltip(event) {
+      const tooltip = document.getElementById('node-tooltip');
+      const x = event.clientX + 15;
+      const y = event.clientY + 15;
+
+      // Keep tooltip in viewport
+      const rect = tooltip.getBoundingClientRect();
+      const maxX = window.innerWidth - rect.width - 10;
+      const maxY = window.innerHeight - rect.height - 10;
+
+      tooltip.style.left = Math.min(x, maxX) + 'px';
+      tooltip.style.top = Math.min(y, maxY) + 'px';
+    }
+
+    function hideNodeTooltip() {
+      clearTimeout(nodeTooltipTimeout);
+      document.getElementById('node-tooltip').classList.add('hidden');
+    }
+
+    // ========== CONTEXT MENU ==========
+    let contextMenuNode = null;
+    let multiSelectedNodes = new Set();
+
+    function showContextMenu(event, d) {
+      event.preventDefault();
+      event.stopPropagation();
+      contextMenuNode = d;
+
+      const menu = document.getElementById('context-menu');
+      menu.classList.remove('hidden');
+
+      // Position menu
+      let x = event.clientX;
+      let y = event.clientY;
+
+      // Keep menu in viewport
+      setTimeout(() => {
+        const rect = menu.getBoundingClientRect();
+        if (x + rect.width > window.innerWidth) x = window.innerWidth - rect.width - 10;
+        if (y + rect.height > window.innerHeight) y = window.innerHeight - rect.height - 10;
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
+      }, 0);
+
+      hideNodeTooltip();
+    }
+
+    function hideContextMenu() {
+      document.getElementById('context-menu').classList.add('hidden');
+      contextMenuNode = null;
+    }
+
+    function handleContextMenuAction(action) {
+      if (!contextMenuNode) return;
+
+      const brane = filteredBranes[activeIndex];
+      if (!brane) return;
+
+      switch (action) {
+        case 'expand':
+          // Search for this node to expand its neighborhood
+          document.getElementById('search').value = contextMenuNode.label || contextMenuNode.id;
+          performSearch();
+          break;
+
+        case 'select-neighbors':
+          // Find all neighbors and add to multi-select
+          const adj = buildAdjacencyMap(brane);
+          const neighbors = adj[contextMenuNode.id] || new Set();
+          neighbors.forEach(id => multiSelectedNodes.add(id));
+          multiSelectedNodes.add(contextMenuNode.id);
+          updateMultiSelectVisuals();
+          break;
+
+        case 'search':
+          document.getElementById('search').value = contextMenuNode.label || contextMenuNode.id;
+          performSearch();
+          break;
+
+        case 'copy-id':
+          navigator.clipboard.writeText(contextMenuNode.id).then(() => {
+            console.log('Copied ID:', contextMenuNode.id);
+          });
+          break;
+
+        case 'copy-json':
+          const json = JSON.stringify(contextMenuNode.document || contextMenuNode, null, 2);
+          navigator.clipboard.writeText(json).then(() => {
+            console.log('Copied JSON');
+          });
+          break;
+
+        case 'hide':
+          // Remove from current filtered view (doesn't persist)
+          const expandedIds = brane._expandedIds;
+          if (expandedIds) {
+            expandedIds.delete(contextMenuNode.id);
+            // Re-render the current brane
+            initBraneGraph(brane, activeIndex);
+          }
+          break;
+
+        case 'clear-selection':
+          multiSelectedNodes.clear();
+          selectedNode = null;
+          updateMultiSelectVisuals();
+          document.getElementById('node-inspector').innerHTML = '<div class="empty-state">Click a node to inspect</div>';
+          break;
+      }
+
+      hideContextMenu();
+    }
+
+    function updateMultiSelectVisuals() {
+      d3.selectAll('.node')
+        .classed('multi-selected', d => multiSelectedNodes.has(d.id));
+    }
+
+    function toggleMultiSelect(d, additive) {
+      if (additive) {
+        if (multiSelectedNodes.has(d.id)) {
+          multiSelectedNodes.delete(d.id);
+        } else {
+          multiSelectedNodes.add(d.id);
+        }
+        updateMultiSelectVisuals();
+      }
+    }
+
+    // Close context menu on click outside
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.context-menu')) {
+        hideContextMenu();
+      }
+    });
+
+    // Handle context menu item clicks
+    document.getElementById('context-menu').addEventListener('click', (e) => {
+      const item = e.target.closest('.context-menu-item');
+      if (item) {
+        handleContextMenuAction(item.dataset.action);
+      }
+    });
 
     // ========== STRING LINE TOOLTIP ==========
     function showStringTooltip(event, change) {

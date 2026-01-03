@@ -63,13 +63,10 @@ pub struct CollectionDetailTemplate {
     pub total_pages: usize,
 }
 
-/// Visualizer page (temporal view)
+/// Visualizer page (temporal view) - static HTML for now
 #[derive(Template)]
 #[template(path = "visualizer.html")]
-pub struct VisualizerTemplate {
-    pub branes_json: String,
-    pub collection: String,
-}
+pub struct VisualizerTemplate;
 
 /// Token management page
 #[derive(Template)]

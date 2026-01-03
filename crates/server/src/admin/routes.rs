@@ -240,11 +240,15 @@ async fn visualizer_data(
     }
 
     // Edge field names to look for when building graph relationships
+    // This should include all relationship types used in the visualizer
     let edge_fields = [
+        // Standard relationship types
         "calls", "uses", "imports", "extends", "implements",
         "child_of", "belongs_to", "authored_by", "depends_on", "related_to",
         "references", "contains", "parent", "children", "classified_as",
         "located_in", "top_contributors", "depended_by",
+        // Additional types from visualizer edge popup
+        "owns", "has_domain",
     ];
 
     // Get all snapshots (oldest first for proper indexing)
@@ -264,10 +268,12 @@ async fn visualizer_data(
             .collect();
 
         // Build edges from document fields
+        // First check known edge fields, then dynamically detect any field with array of node IDs
         let mut edges: Vec<serde_json::Value> = Vec::new();
         for doc in &docs {
             let doc_id = doc.get("id").and_then(|v| v.as_str()).unwrap_or("");
             if let Some(obj) = doc.as_object() {
+                // Check known edge fields first
                 for field in &edge_fields {
                     if let Some(targets) = obj.get(*field) {
                         if let Some(arr) = targets.as_array() {
@@ -280,6 +286,30 @@ async fn visualizer_data(
                                             "type": field
                                         }));
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Also check any other fields that might be edge arrays (for custom edge types)
+                for (field_name, field_value) in obj.iter() {
+                    // Skip known non-edge fields
+                    if field_name == "id" || field_name == "name" || field_name == "type"
+                        || field_name == "code" || field_name == "description"
+                        || edge_fields.contains(&field_name.as_str()) {
+                        continue;
+                    }
+                    // Check if it's an array of strings that reference other nodes
+                    if let Some(arr) = field_value.as_array() {
+                        for target in arr {
+                            if let Some(target_id) = target.as_str() {
+                                if node_ids.contains(target_id) {
+                                    edges.push(json!({
+                                        "source": doc_id,
+                                        "target": target_id,
+                                        "type": field_name
+                                    }));
                                 }
                             }
                         }

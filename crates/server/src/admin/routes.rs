@@ -200,41 +200,165 @@ async fn collection_detail(
     .into_response()
 }
 
-async fn visualizer_page(State(state): State<AppState>) -> impl IntoResponse {
+async fn visualizer_page(State(state): State<AppState>) -> Response {
+    // Get first available collection with temporal data
     let db = state.db.lock().unwrap();
     let collections: Vec<String> = db
         .list_collections()
         .unwrap_or_default()
         .into_iter()
+        .filter(|c| db.has_temporal(&c.name).unwrap_or(false))
         .map(|c| c.name)
         .collect();
 
-    VisualizerTemplate {
-        base: BaseContext::default(),
-        collections,
-        current_collection: String::new(),
-        current_collection_value: String::new(),
-    }
+    let collection = collections.first().cloned().unwrap_or_default();
+    drop(db);
+
+    build_visualizer_response(&state, collection)
 }
 
 async fn visualizer_with_collection(
     State(state): State<AppState>,
     Path(collection): Path<String>,
-) -> impl IntoResponse {
+) -> Response {
+    build_visualizer_response(&state, collection)
+}
+
+fn build_visualizer_response(state: &AppState, collection: String) -> Response {
     let db = state.db.lock().unwrap();
-    let collections: Vec<String> = db
-        .list_collections()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|c| c.name)
-        .collect();
+
+    // Edge field names to look for when building graph relationships
+    let edge_fields = [
+        "calls", "uses", "imports", "extends", "implements",
+        "child_of", "belongs_to", "authored_by", "depends_on", "related_to",
+        "references", "contains", "parent", "children",
+    ];
+
+    let mut branes_data: Vec<serde_json::Value> = Vec::new();
+
+    if !collection.is_empty() && db.has_temporal(&collection).unwrap_or(false) {
+        // Get all snapshots
+        let snapshots = db.list_snapshots(&collection, None, 1000, 0).unwrap_or_default();
+
+        for (idx, snapshot) in snapshots.iter().enumerate() {
+            // Get documents at this snapshot (returns Vec<Value> with "id" field)
+            let docs = db.list_documents_at(&collection, &snapshot.id, 10000, 0)
+                .unwrap_or_default();
+
+            // Build node IDs set
+            let node_ids: std::collections::HashSet<String> = docs.iter()
+                .filter_map(|d| d.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                .collect();
+
+            // Build edges from documents
+            let mut edges: Vec<serde_json::Value> = Vec::new();
+            for doc in &docs {
+                let doc_id = doc.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                if let Some(obj) = doc.as_object() {
+                    for field in &edge_fields {
+                        if let Some(targets) = obj.get(*field) {
+                            if let Some(arr) = targets.as_array() {
+                                for target in arr {
+                                    if let Some(target_id) = target.as_str() {
+                                        if node_ids.contains(target_id) {
+                                            edges.push(json!({
+                                                "source": doc_id,
+                                                "target": target_id,
+                                                "type": field
+                                            }));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Get delta/string changes from previous snapshot
+            let mut string_data = json!({
+                "summary": { "created": 0, "modified": 0, "deleted": 0 },
+                "changes": []
+            });
+
+            if idx < snapshots.len() - 1 {
+                let prev_snapshot = &snapshots[idx + 1];
+                if let Ok(delta) = db.get_delta(&collection, &prev_snapshot.id, &snapshot.id) {
+                    use branedb_core::DeltaOperation;
+                    let mut created = 0;
+                    let mut modified = 0;
+                    let mut deleted = 0;
+                    let mut changes: Vec<serde_json::Value> = Vec::new();
+
+                    for change in delta.changes {
+                        let operation = match &change.operation {
+                            DeltaOperation::Created => { created += 1; "created" }
+                            DeltaOperation::Modified => { modified += 1; "modified" }
+                            DeltaOperation::Deleted => { deleted += 1; "deleted" }
+                            DeltaOperation::Renamed => { modified += 1; "modified" }
+                        };
+
+                        changes.push(json!({
+                            "doc_id": change.doc_id,
+                            "operation": operation,
+                            "field_changes": change.field_changes,
+                            "old_data": change.old_data,
+                            "new_data": change.new_data
+                        }));
+                    }
+
+                    string_data = json!({
+                        "summary": { "created": created, "modified": modified, "deleted": deleted },
+                        "changes": changes
+                    });
+                }
+            }
+
+            // Build report/metadata (metadata is Option<Value>)
+            let meta = snapshot.metadata.as_ref();
+            let default_version = format!("Snapshot {}", snapshots.len() - idx);
+            let report = json!({
+                "content": {
+                    "version": meta.and_then(|m| m.get("name"))
+                        .or_else(|| meta.and_then(|m| m.get("version")))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&default_version),
+                    "description": meta.and_then(|m| m.get("description"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(""),
+                    "commit": &snapshot.id[..8.min(snapshot.id.len())],
+                    "author": meta.and_then(|m| m.get("author"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(""),
+                    "date": meta.and_then(|m| m.get("date"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                }
+            });
+
+            // Build docs array (documents already have "id" field)
+            let docs_json: Vec<serde_json::Value> = docs.clone();
+
+            let brane_name = meta.and_then(|m| m.get("name")).and_then(|v| v.as_str());
+            branes_data.push(json!({
+                "id": snapshot.id,
+                "name": brane_name,
+                "created_at": snapshot.created_at,
+                "parent_id": snapshot.parent_id,
+                "docs": docs_json,
+                "edges": edges,
+                "string": string_data,
+                "report": report
+            }));
+        }
+    }
+
+    let branes_json = serde_json::to_string(&branes_data).unwrap_or_else(|_| "[]".to_string());
 
     VisualizerTemplate {
-        base: BaseContext::default(),
-        collections,
-        current_collection: collection.clone(),
-        current_collection_value: collection,
-    }
+        branes_json,
+        collection,
+    }.into_response()
 }
 
 async fn tokens_page(State(state): State<AppState>) -> impl IntoResponse {

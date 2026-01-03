@@ -63,14 +63,12 @@ pub struct CollectionDetailTemplate {
     pub total_pages: usize,
 }
 
-/// Visualizer page
+/// Visualizer page (temporal view)
 #[derive(Template)]
 #[template(path = "visualizer.html")]
 pub struct VisualizerTemplate {
-    pub base: BaseContext,
-    pub collections: Vec<String>,
-    pub current_collection: String,
-    pub current_collection_value: String,
+    pub branes_json: String,
+    pub collection: String,
 }
 
 /// Token management page

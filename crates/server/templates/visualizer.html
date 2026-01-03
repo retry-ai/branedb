@@ -1,1193 +1,2419 @@
-{% extends "base.html" %}
-
-{% block nav_visualizer %}active{% endblock %}
-
-{% block title %}Graph Visualizer | BraneDB Admin{% endblock %}
-
-{% block head %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<style>
-    .graph-container {
-        background: linear-gradient(135deg, #0a0c10 0%, #161b22 50%, #0d1117 100%);
+<!DOCTYPE html>
+<html>
+<head>
+  <title>BraneDB Temporal Visualizer</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+      overflow: hidden;
     }
 
-    .node circle {
-        stroke: #30363d;
-        stroke-width: 2px;
-        cursor: pointer;
-        transition: all 0.2s;
+    /* Main layout */
+    #app {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      height: 100vh;
     }
 
-    .node:hover circle {
-        stroke-width: 4px;
-        filter: brightness(1.2);
+    /* Branes container - carousel with 3D perspective */
+    #branes-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      background: linear-gradient(135deg, #0a0c10 0%, #161b22 50%, #0d1117 100%);
+      position: relative;
+      perspective: 1200px;
+      perspective-origin: center center;
     }
 
-    .node.selected circle {
-        stroke: #58a6ff;
-        stroke-width: 4px;
+    /* Carousel track - holds all branes */
+    #carousel-track {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      height: 100%;
+      transition: transform 0.5s ease;
+      transform-style: preserve-3d;
     }
 
-    .node.search-match circle {
-        stroke: #fbbf24;
-        stroke-width: 3px;
-        filter: drop-shadow(0 0 6px currentColor);
-    }
-
-    .node text {
-        font-size: 10px;
-        fill: #e6edf3;
-        paint-order: stroke;
-        stroke: #0d1117;
-        stroke-width: 3px;
-        pointer-events: none;
-    }
-
-    .link {
-        stroke: #475569;
-        stroke-opacity: 0.6;
-        fill: none;
-    }
-
-    /* Node change indicators */
-    .node.created circle {
-        stroke: #22c55e;
-        stroke-width: 3px;
-        filter: drop-shadow(0 0 4px rgba(34, 197, 94, 0.5));
-    }
-
-    .node.modified circle {
-        stroke: #eab308;
-        stroke-width: 3px;
-        filter: drop-shadow(0 0 4px rgba(234, 179, 8, 0.5));
-    }
-
-    .node.deleted circle {
-        stroke: #ef4444;
-        stroke-width: 3px;
-        stroke-dasharray: 4 2;
-        opacity: 0.6;
-        filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.5));
-    }
-
-    /* Carousel styles */
-    .carousel-container {
-        perspective: 1200px;
-        perspective-origin: center center;
-    }
-
+    /* Individual brane panel - positioned via JS */
     .brane-panel {
-        position: absolute;
-        width: 100%;
-        height: 100%;
-        border: 2px solid #30363d;
-        border-radius: 12px;
-        background: linear-gradient(145deg, #161b22 0%, #0d1117 100%);
-        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
-        transform-style: preserve-3d;
-        transition: all 0.5s ease;
-        overflow: hidden;
+      position: absolute;
+      width: 700px;
+      height: 85vh;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(145deg, #161b22 0%, #0d1117 100%);
+      box-shadow:
+        0 10px 40px rgba(0, 0, 0, 0.4);
+      transform-style: preserve-3d;
+      transition: all 0.5s ease;
+      cursor: pointer;
     }
 
+    /* Active brane - center, no tilt, prominent */
     .brane-panel.active {
-        border-color: #f0883e;
-        box-shadow: 0 15px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(240, 136, 62, 0.15);
-        z-index: 100;
+      width: 750px;
+      border-color: #f0883e;
+      box-shadow:
+        0 15px 50px rgba(0, 0, 0, 0.5),
+        0 0 40px rgba(240, 136, 62, 0.15);
+      z-index: 100;
     }
 
-    .brane-panel.prev {
-        transform: translateX(-85%) scale(0.85) rotateY(25deg);
-        opacity: 0.6;
-        z-index: 50;
+    .brane-panel:hover:not(.active) {
+      box-shadow:
+        0 15px 50px rgba(0, 0, 0, 0.5);
     }
 
-    .brane-panel.next {
-        transform: translateX(85%) scale(0.85) rotateY(-25deg);
-        opacity: 0.6;
-        z-index: 50;
-    }
-
-    .brane-panel.far-prev {
-        transform: translateX(-150%) scale(0.7) rotateY(35deg);
-        opacity: 0.3;
-        z-index: 25;
-    }
-
-    .brane-panel.far-next {
-        transform: translateX(150%) scale(0.7) rotateY(-35deg);
-        opacity: 0.3;
-        z-index: 25;
-    }
-
-    .brane-panel.hidden {
-        opacity: 0;
-        pointer-events: none;
-    }
-
+    /* Brane header */
     .brane-header {
-        padding: 12px 16px;
-        background: linear-gradient(180deg, #1c2128 0%, #161b22 100%);
-        border-bottom: 1px solid #30363d;
+      padding: 12px 16px;
+      background: linear-gradient(180deg, #1c2128 0%, #161b22 100%);
+      border-bottom: 1px solid #30363d;
+      border-radius: 12px 12px 0 0;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .brane-header:hover {
+      background: #21262d;
     }
 
     .brane-panel.active .brane-header {
-        border-bottom-color: #f0883e;
-        background: linear-gradient(180deg, #252d38 0%, #1c2128 100%);
+      border-bottom-color: #f0883e;
+      background: linear-gradient(180deg, #252d38 0%, #1c2128 100%);
     }
 
-    /* Nav arrows */
+    .brane-header .version {
+      font-size: 16px;
+      font-weight: 600;
+      color: #58a6ff;
+      margin-bottom: 2px;
+    }
+
+    .brane-panel.active .brane-header .version {
+      color: #f0883e;
+    }
+
+    .brane-header .description {
+      font-size: 12px;
+      color: #8b949e;
+    }
+
+    .brane-header .meta {
+      display: flex;
+      gap: 12px;
+      font-size: 10px;
+      color: #6e7681;
+      margin-top: 4px;
+    }
+
+    .brane-header .commit {
+      font-family: 'SF Mono', Monaco, monospace;
+      color: #58a6ff;
+    }
+
+    /* Change summary in header */
+    .change-badges {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .change-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 500;
+    }
+
+    .change-badge.created { background: rgba(35, 134, 54, 0.2); color: #238636; }
+    .change-badge.modified { background: rgba(240, 136, 62, 0.2); color: #f0883e; }
+    .change-badge.deleted { background: rgba(218, 54, 51, 0.2); color: #da3633; }
+
+    /* Graph area within each brane */
+    .brane-graph {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      border-radius: 0 0 12px 12px;
+      background: rgba(13, 17, 23, 0.8);
+    }
+
+    .brane-graph svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Navigation arrows */
     .nav-arrow {
-        position: absolute;
-        top: 50%;
-        transform: translateY(-50%);
-        width: 50px;
-        height: 50px;
-        background: rgba(48, 54, 61, 0.9);
-        border: 1px solid #484f58;
-        border-radius: 50%;
-        color: #e6edf3;
-        font-size: 20px;
-        cursor: pointer;
-        z-index: 200;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: all 0.2s;
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 50px;
+      height: 50px;
+      background: rgba(48, 54, 61, 0.8);
+      border: 1px solid #484f58;
+      border-radius: 50%;
+      color: #e6edf3;
+      font-size: 24px;
+      cursor: pointer;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
     }
 
-    .nav-arrow:hover:not(:disabled) {
-        background: rgba(88, 166, 255, 0.3);
-        border-color: #58a6ff;
+    .nav-arrow:hover {
+      background: rgba(88, 166, 255, 0.3);
+      border-color: #58a6ff;
     }
 
     .nav-arrow:disabled {
-        opacity: 0.3;
-        cursor: not-allowed;
+      opacity: 0.3;
+      cursor: not-allowed;
     }
 
     .nav-arrow.prev { left: 20px; }
-    .nav-arrow.next { right: 20px; }
+    .nav-arrow.next { right: 340px; }
 
-    /* Timeline */
-    .timeline-indicator {
-        position: absolute;
-        bottom: 20px;
-        left: 50%;
-        transform: translateX(-50%);
-        display: flex;
-        gap: 8px;
-        z-index: 200;
-        background: rgba(22, 27, 34, 0.95);
-        padding: 10px 20px;
-        border-radius: 24px;
-        border: 1px solid #30363d;
-    }
-
-    /* String connections between branes */
-    .string-connections {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        pointer-events: none;
-        z-index: 10;
-    }
-
-    .brane-string {
-        fill: none;
-        stroke: url(#string-gradient);
-        stroke-width: 2;
-        opacity: 0.6;
-        filter: drop-shadow(0 0 6px rgba(240, 136, 62, 0.4));
-    }
-
-    .brane-string.active {
-        stroke-width: 3;
-        opacity: 0.9;
-        animation: string-pulse 2s ease-in-out infinite;
-    }
-
-    @keyframes string-pulse {
-        0%, 100% { opacity: 0.7; filter: drop-shadow(0 0 6px rgba(240, 136, 62, 0.4)); }
-        50% { opacity: 1; filter: drop-shadow(0 0 12px rgba(240, 136, 62, 0.8)); }
-    }
-
-    .string-node {
-        fill: #f0883e;
-        filter: drop-shadow(0 0 4px rgba(240, 136, 62, 0.6));
-    }
-
-    .string-delta-label {
-        font-size: 10px;
-        fill: #e6edf3;
-        text-anchor: middle;
-        dominant-baseline: middle;
-        pointer-events: none;
-    }
-
-    .string-delta-badge {
-        fill: rgba(22, 27, 34, 0.9);
-        stroke: #30363d;
-        stroke-width: 1;
-        rx: 8;
+    /* Timeline indicator */
+    #timeline-indicator {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      z-index: 200;
+      background: rgba(22, 27, 34, 0.9);
+      padding: 8px 16px;
+      border-radius: 20px;
+      border: 1px solid #30363d;
     }
 
     .timeline-dot {
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-        background: #30363d;
-        cursor: pointer;
-        transition: all 0.2s;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #30363d;
+      cursor: pointer;
+      transition: all 0.2s;
     }
 
     .timeline-dot:hover {
-        background: #484f58;
-        transform: scale(1.2);
+      background: #484f58;
     }
 
     .timeline-dot.active {
-        background: #f0883e;
-        box-shadow: 0 0 10px rgba(240, 136, 62, 0.6);
+      background: #f0883e;
+      box-shadow: 0 0 8px rgba(240, 136, 62, 0.5);
     }
 
-    /* Change badges */
-    .change-badge {
-        font-size: 10px;
-        padding: 2px 8px;
-        border-radius: 4px;
-        font-weight: 600;
+    /* Graph nodes */
+    .node circle {
+      stroke: #30363d;
+      stroke-width: 2px;
+      transition: all 0.3s;
+      cursor: pointer;
+    }
+    .node.created circle { stroke: #238636; stroke-width: 3px; }
+    .node.modified circle { stroke: #f0883e; stroke-width: 3px; }
+    .node.deleted circle { stroke: #da3633; stroke-width: 3px; stroke-dasharray: 4 2; opacity: 0.5; }
+    .node.selected circle { stroke: #58a6ff; stroke-width: 4px; }
+    .node.search-match circle {
+      filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 0 12px currentColor);
+    }
+    .node:hover circle { stroke-width: 4px; }
+    .node text {
+      font-size: 9px;
+      fill: #e6edf3;
+      paint-order: stroke;
+      stroke: #0d1117;
+      stroke-width: 3px;
+      pointer-events: none;
     }
 
-    .change-badge.created { background: rgba(34, 197, 94, 0.2); color: #22c55e; }
-    .change-badge.modified { background: rgba(234, 179, 8, 0.2); color: #eab308; }
-    .change-badge.deleted { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
-</style>
-{% endblock %}
+    .link {
+      stroke: #30363d;
+      stroke-width: 1.5px;
+      fill: none;
+    }
 
-{% block content %}
-<div class="h-[calc(100vh-4rem)] flex flex-col -m-8"
-     x-data="graphVisualizer()"
-     x-init="init()">
+    /* String overlay - connects nodes between branes */
+    #strings-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+      opacity: 1;
+      transition: opacity 0.25s ease-out;
+    }
 
-    <!-- Top bar with collection selector -->
-    <div class="bg-gray-900/80 backdrop-blur border-b border-gray-800 px-6 py-3 flex items-center gap-4 z-50">
-        <select x-model="collection"
-                @change="loadGraph()"
-                class="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-brane-500">
-            <option value="">Select collection...</option>
-            {% for c in collections %}
-            <option value="{{ c }}">{{ c }}</option>
-            {% endfor %}
-        </select>
+    #strings-overlay.fading {
+      opacity: 0;
+    }
 
-        <div class="flex-1"></div>
+    .string-line {
+      fill: none;
+      stroke: #388bfd;
+      stroke-width: 2px;
+      opacity: 0.7;
+      stroke-dasharray: 6 4;
+      animation: string-flow 1.5s linear infinite;
+    }
 
-        <!-- Mode toggle -->
-        <div class="flex items-center gap-2 bg-gray-800 rounded-lg p-1">
-            <button @click="viewMode = 'current'"
-                    :class="viewMode === 'current' ? 'bg-brane-500 text-white' : 'text-gray-400 hover:text-white'"
-                    class="px-3 py-1.5 rounded text-sm font-medium transition-colors">
-                Current
-            </button>
-            <button @click="viewMode = 'temporal'; loadTemporalData()"
-                    :class="viewMode === 'temporal' ? 'bg-brane-500 text-white' : 'text-gray-400 hover:text-white'"
-                    :disabled="!hasTemporal"
-                    class="px-3 py-1.5 rounded text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-                Temporal
-            </button>
+    .string-line.created { stroke: #238636; }
+    .string-line.modified { stroke: #f0883e; }
+    .string-line.deleted { stroke: #da3633; }
+
+    /* Flowing animation - direction controlled by animation-direction */
+    @keyframes string-flow {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: -20; }
+    }
+
+    .string-line.flow-left {
+      animation-direction: reverse;
+    }
+
+    /* Side panel */
+    #side-panel {
+      background: #161b22;
+      border-left: 1px solid #30363d;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-section {
+      border-bottom: 1px solid #21262d;
+      padding: 16px;
+    }
+
+    .panel-section h3 {
+      font-size: 11px;
+      color: #8b949e;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 12px;
+    }
+
+    /* Legend */
+    .legend {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .legend-line {
+      width: 20px;
+      height: 2px;
+      border-radius: 1px;
+      position: relative;
+    }
+
+    .legend-line::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: repeating-linear-gradient(
+        90deg,
+        currentColor 0px,
+        currentColor 6px,
+        transparent 6px,
+        transparent 10px
+      );
+    }
+
+    .legend-line.created { color: #238636; }
+    .legend-line.modified { color: #f0883e; }
+    .legend-line.deleted { color: #da3633; }
+
+    /* String changes list */
+    .string-info {
+      background: #21262d;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 8px;
+    }
+
+    .string-info .title {
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .string-info .arrow {
+      color: #8b949e;
+    }
+
+    .change-list {
+      max-height: 400px;
+      overflow-y: auto;
+    }
+
+    .change-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.2s;
+      flex-wrap: wrap;
+    }
+
+    .change-item:hover {
+      background: #30363d;
+    }
+
+    .change-item.selected {
+      background: #388bfd33;
+      border: 1px solid #388bfd;
+    }
+
+    .change-item .indicator {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .change-item .indicator.created { background: #238636; }
+    .change-item .indicator.modified { background: #f0883e; }
+    .change-item .indicator.deleted { background: #da3633; }
+
+    .change-item .doc-id {
+      font-family: 'SF Mono', Monaco, monospace;
+      color: #58a6ff;
+      font-size: 10px;
+      flex: 1;
+    }
+
+    .change-item .expand-icon {
+      font-size: 10px;
+      color: #8b949e;
+      transition: transform 0.2s;
+    }
+
+    .change-item.expanded .expand-icon {
+      transform: rotate(90deg);
+    }
+
+    /* Inline diff view */
+    .diff-view {
+      width: 100%;
+      margin-top: 8px;
+      background: #0d1117;
+      border-radius: 4px;
+      padding: 8px;
+      font-family: 'SF Mono', Monaco, monospace;
+      font-size: 10px;
+      display: none;
+    }
+
+    .change-item.expanded .diff-view {
+      display: block;
+    }
+
+    .diff-field {
+      margin-bottom: 6px;
+    }
+
+    .diff-field:last-child {
+      margin-bottom: 0;
+    }
+
+    .diff-field-name {
+      color: #8b949e;
+      margin-bottom: 2px;
+    }
+
+    .diff-line {
+      padding: 2px 4px;
+      border-radius: 2px;
+    }
+
+    .diff-line.removed {
+      background: rgba(218, 54, 51, 0.15);
+      color: #f85149;
+    }
+
+    .diff-line.added {
+      background: rgba(35, 134, 54, 0.15);
+      color: #3fb950;
+    }
+
+    /* Side by side diff */
+    .diff-side-by-side {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    .diff-side-by-side .diff-col {
+      background: #161b22;
+      padding: 4px;
+      border-radius: 2px;
+      overflow-x: auto;
+    }
+
+    .diff-side-by-side .diff-col.old {
+      border-left: 2px solid #da3633;
+    }
+
+    .diff-side-by-side .diff-col.new {
+      border-left: 2px solid #238636;
+    }
+
+    /* String panel header controls */
+    .string-panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .string-panel-header h3 {
+      margin-bottom: 0;
+    }
+
+    .string-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Toggle switch */
+    .toggle-switch {
+      position: relative;
+      width: 32px;
+      height: 18px;
+      background: #30363d;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .toggle-switch.active {
+      background: #238636;
+    }
+
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      background: #e6edf3;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+
+    .toggle-switch.active::after {
+      transform: translateX(14px);
+    }
+
+    /* Filter dropdown */
+    .string-filter {
+      padding: 4px 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      color: #e6edf3;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .string-filter:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    /* Diff format toggle */
+    .diff-format-toggle {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .diff-format-btn {
+      padding: 4px 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      color: #8b949e;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .diff-format-btn.active {
+      background: #388bfd33;
+      border-color: #388bfd;
+      color: #58a6ff;
+    }
+
+    /* Show All button */
+    .show-all-btn {
+      width: 100%;
+      padding: 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      color: #8b949e;
+      font-size: 11px;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: all 0.2s;
+    }
+
+    .show-all-btn:hover {
+      background: #30363d;
+      color: #e6edf3;
+    }
+
+    /* Warning modal */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+
+    .modal-overlay.hidden {
+      display: none;
+    }
+
+    .modal {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 24px;
+      max-width: 400px;
+      text-align: center;
+    }
+
+    .modal h4 {
+      color: #f0883e;
+      margin-bottom: 12px;
+      font-size: 16px;
+    }
+
+    .modal p {
+      color: #8b949e;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    .modal .btn-group {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+    }
+
+    .modal button {
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #e6edf3;
+    }
+
+    .modal button:hover {
+      background: #30363d;
+    }
+
+    .modal button.primary {
+      background: #f0883e;
+      border-color: #f0883e;
+      color: #0d1117;
+    }
+
+    .modal button.primary:hover {
+      background: #f09a50;
+    }
+
+    /* String tooltip */
+    .string-tooltip {
+      position: fixed;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 8px 12px;
+      max-width: 300px;
+      z-index: 500;
+      pointer-events: none;
+      font-size: 11px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .string-tooltip.hidden {
+      display: none;
+    }
+
+    .string-tooltip .tooltip-header {
+      font-weight: 600;
+      color: #e6edf3;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .string-tooltip .tooltip-operation {
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 9px;
+      font-weight: 500;
+    }
+
+    .string-tooltip .tooltip-operation.created { background: rgba(35, 134, 54, 0.2); color: #238636; }
+    .string-tooltip .tooltip-operation.modified { background: rgba(240, 136, 62, 0.2); color: #f0883e; }
+    .string-tooltip .tooltip-operation.deleted { background: rgba(218, 54, 51, 0.2); color: #da3633; }
+
+    .string-tooltip .tooltip-diff {
+      color: #8b949e;
+      font-family: 'SF Mono', Monaco, monospace;
+      font-size: 10px;
+    }
+
+    /* String line highlight */
+    .string-line.highlighted {
+      stroke-width: 4px;
+      opacity: 1;
+      filter: drop-shadow(0 0 4px currentColor);
+    }
+
+    /* String line hover state */
+    .string-line.hover {
+      stroke-width: 3px;
+      opacity: 1;
+    }
+
+    /* Enable pointer events on string lines for hover */
+    #strings-overlay {
+      pointer-events: none;
+    }
+
+    .string-line {
+      pointer-events: none;
+    }
+
+    .string-line-hitarea {
+      pointer-events: stroke;
+      cursor: pointer;
+    }
+
+    /* Node inspector */
+    .node-inspector {
+      background: #21262d;
+      border-radius: 6px;
+      padding: 12px;
+    }
+
+    .node-inspector .node-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #e6edf3;
+      margin-bottom: 8px;
+    }
+
+    .node-inspector pre {
+      font-size: 10px;
+      font-family: 'SF Mono', Monaco, monospace;
+      background: #0d1117;
+      padding: 8px;
+      border-radius: 4px;
+      overflow-x: auto;
+      max-height: 400px;
+      color: #8b949e;
+    }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 20px;
+      color: #6e7681;
+      font-size: 12px;
+    }
+
+    /* Controls */
+    .controls {
+      padding: 12px;
+      background: #0d1117;
+      border-top: 1px solid #30363d;
+      margin-top: auto;
+    }
+
+    .controls label {
+      display: block;
+      font-size: 11px;
+      color: #8b949e;
+      margin-bottom: 4px;
+    }
+
+    .controls select {
+      width: 100%;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+
+    .controls select:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    .controls input {
+      width: 100%;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+
+    .controls input:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    .controls .btn-group {
+      display: flex;
+      gap: 8px;
+    }
+
+    .controls button {
+      flex: 1;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .controls button:hover {
+      background: #30363d;
+    }
+
+    .controls button.primary {
+      background: #238636;
+      border-color: #238636;
+    }
+
+    .controls button.primary:hover {
+      background: #2ea043;
+    }
+
+    /* Scrollbar styling */
+    #branes-container::-webkit-scrollbar {
+      height: 8px;
+    }
+
+    #branes-container::-webkit-scrollbar-track {
+      background: #0d1117;
+    }
+
+    #branes-container::-webkit-scrollbar-thumb {
+      background: #30363d;
+      border-radius: 4px;
+    }
+
+    #branes-container::-webkit-scrollbar-thumb:hover {
+      background: #484f58;
+    }
+
+    /* Empty state overlay */
+    #empty-state-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      pointer-events: none;
+    }
+
+    #empty-state-overlay.hidden {
+      display: none;
+    }
+
+    .empty-state-content {
+      text-align: center;
+      color: #8b949e;
+    }
+
+    .empty-state-content h1 {
+      font-size: 28px;
+      font-weight: 600;
+      color: #58a6ff;
+      margin-bottom: 16px;
+    }
+
+    .empty-state-content p {
+      font-size: 14px;
+      margin: 4px 0;
+    }
+
+    .empty-state-content .doc-count {
+      margin-top: 24px;
+      color: #6e7681;
+      font-size: 12px;
+    }
+
+    /* Search panel */
+    #search-panel {
+      position: fixed;
+      bottom: 24px;
+      left: 24px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 16px;
+      width: 280px;
+      z-index: 300;
+    }
+
+    #search-panel label {
+      display: block;
+      font-size: 12px;
+      color: #8b949e;
+      margin-bottom: 6px;
+    }
+
+    #search-panel input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #c9d1d9;
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+
+    #search-panel input[type="text"]:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    .search-options {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .search-options .option-group {
+      flex: 1;
+    }
+
+    .search-options select {
+      width: 100%;
+      padding: 8px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #c9d1d9;
+      font-size: 12px;
+    }
+
+    #search-panel .btn-group {
+      display: flex;
+      gap: 8px;
+    }
+
+    #search-panel button {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #c9d1d9;
+    }
+
+    #search-panel button:hover {
+      background: #30363d;
+    }
+
+    #search-panel button.primary {
+      background: #238636;
+      border-color: #238636;
+    }
+
+    #search-panel button.primary:hover {
+      background: #2ea043;
+    }
+
+    .search-hint {
+      font-size: 11px;
+      color: #6e7681;
+      margin-top: 8px;
+      margin-bottom: 0;
+    }
+
+    /* Hide nav arrows and timeline when no results */
+    .nav-arrow.hidden, #timeline-indicator.hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="branes-container">
+      <button class="nav-arrow prev" onclick="navigateBrane(-1)">&#8249;</button>
+      <div id="carousel-track"></div>
+      <button class="nav-arrow next" onclick="navigateBrane(1)">&#8250;</button>
+      <div id="timeline-indicator"></div>
+      <svg id="strings-overlay"></svg>
+
+      <!-- Empty state overlay -->
+      <div id="empty-state-overlay">
+        <div class="empty-state-content">
+          <h1>BraneDB Temporal Explorer</h1>
+          <p>Start typing to search for nodes.</p>
+          <p>Matching branes will appear in the timeline.</p>
+          <p class="doc-count"><span id="total-docs-display">0</span> documents across <span id="brane-count-display">0</span> branes</p>
         </div>
-
-        <div class="text-sm text-gray-500">
-            <span x-text="visibleNodes.length"></span> nodes,
-            <span x-text="visibleEdges.length"></span> edges
-        </div>
+      </div>
     </div>
 
-    <!-- Main content area -->
-    <div class="flex-1 flex relative overflow-hidden">
-        <!-- Current view (regular graph) -->
-        <div x-show="viewMode === 'current'" class="flex-1 flex">
-            <!-- Graph canvas -->
-            <div class="flex-1 graph-container relative">
-                <svg id="graph-canvas" class="w-full h-full"></svg>
-
-                <!-- Welcome message -->
-                <div x-show="!collection || nodes.length === 0"
-                     class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div class="text-center">
-                        <svg class="w-20 h-20 mx-auto mb-4 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                                  d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"/>
-                        </svg>
-                        <h2 class="text-xl font-semibold text-gray-500 mb-2">BraneDB Graph Explorer</h2>
-                        <p class="text-gray-600 max-w-md" x-show="!collection">Select a collection to visualize</p>
-                        <p class="text-gray-600 max-w-md" x-show="collection && nodes.length === 0">No documents. Add some documents first.</p>
-                    </div>
-                </div>
-
-                <!-- Controls panel -->
-                <div class="absolute bottom-4 left-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4 w-72">
-                    <!-- Search -->
-                    <div class="mb-3">
-                        <input type="text" x-model="searchQuery" @input="debouncedSearch()"
-                               placeholder="Search nodes..."
-                               class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brane-500">
-                        <div class="text-xs text-brane-400 mt-1" x-show="matchCount > 0" x-text="matchCount + ' matches'"></div>
-                    </div>
-
-                    <!-- Options -->
-                    <div class="grid grid-cols-2 gap-2 mb-3">
-                        <select x-model="depth" @change="performSearch()"
-                                class="bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-xs">
-                            <option value="0">Direct only</option>
-                            <option value="1">1 hop</option>
-                            <option value="2">2 hops</option>
-                            <option value="3">3 hops</option>
-                        </select>
-                        <select x-model="nodeSize" @change="renderGraph()"
-                                class="bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-xs">
-                            <option value="fixed">Fixed size</option>
-                            <option value="connections">By connections</option>
-                        </select>
-                    </div>
-
-                    <div class="flex gap-2">
-                        <button @click="showAll()" class="flex-1 px-3 py-1.5 bg-brane-500 hover:bg-brane-600 text-white rounded text-xs font-medium">Show All</button>
-                        <button @click="clearGraph()" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white rounded text-xs font-medium">Clear</button>
-                    </div>
-                </div>
-
-                <!-- Legend -->
-                <div class="absolute top-4 right-4 bg-gray-900/95 backdrop-blur-sm border border-gray-800 rounded-xl p-4">
-                    <div id="legend" class="space-y-1.5 text-xs"></div>
-                </div>
-            </div>
+    <!-- Search panel (bottom left) -->
+    <div id="search-panel">
+      <label>Search (by name, code, or ID)</label>
+      <input type="text" id="search" placeholder="Start typing..." />
+      <div class="search-options">
+        <div class="option-group">
+          <label>Expansion depth</label>
+          <select id="expansion-depth">
+            <option value="0">Direct matches only</option>
+            <option value="1">1 hop</option>
+            <option value="2">2 hops</option>
+            <option value="3" selected>3 hops</option>
+            <option value="5">5 hops</option>
+            <option value="-1">Unlimited</option>
+          </select>
         </div>
-
-        <!-- Temporal view (carousel) -->
-        <div x-show="viewMode === 'temporal'" class="flex-1 relative carousel-container">
-            <!-- String connections SVG overlay -->
-            <svg class="string-connections" id="string-svg">
-                <defs>
-                    <linearGradient id="string-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" style="stop-color:#f0883e;stop-opacity:0.8" />
-                        <stop offset="50%" style="stop-color:#58a6ff;stop-opacity:1" />
-                        <stop offset="100%" style="stop-color:#f0883e;stop-opacity:0.8" />
-                    </linearGradient>
-                    <marker id="string-arrow" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
-                        <path d="M0,0 L6,3 L0,6 Z" fill="#58a6ff" opacity="0.8"/>
-                    </marker>
-                </defs>
-                <g id="strings-group"></g>
-            </svg>
-
-            <!-- Brane panels -->
-            <template x-for="(brane, idx) in braneData" :key="brane.id">
-                <div class="brane-panel"
-                     :class="getBraneClass(idx)"
-                     @click="if (idx !== currentBraneIndex) navigateToBrane(idx)">
-                    <!-- Header -->
-                    <div class="brane-header">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <div class="text-lg font-semibold" :class="idx === currentBraneIndex ? 'text-brane-400' : 'text-blue-400'"
-                                     x-text="brane.name || ('Snapshot ' + (braneData.length - idx))"></div>
-                                <div class="text-xs text-gray-500 mt-0.5" x-text="formatDate(brane.created_at)"></div>
-                            </div>
-                            <div class="text-sm text-gray-400" x-text="(brane.docCount || '?') + ' docs'"></div>
-                        </div>
-                        <!-- Change badges -->
-                        <div x-show="brane.delta" class="flex gap-2 mt-2">
-                            <span x-show="brane.delta?.summary?.created > 0" class="change-badge created">
-                                +<span x-text="brane.delta?.summary?.created"></span>
-                            </span>
-                            <span x-show="brane.delta?.summary?.modified > 0" class="change-badge modified">
-                                ~<span x-text="brane.delta?.summary?.modified"></span>
-                            </span>
-                            <span x-show="brane.delta?.summary?.deleted > 0" class="change-badge deleted">
-                                -<span x-text="brane.delta?.summary?.deleted"></span>
-                            </span>
-                        </div>
-                    </div>
-                    <!-- Graph canvas for this brane -->
-                    <div class="flex-1 relative bg-gray-900/50">
-                        <svg :id="'brane-svg-' + idx" class="w-full h-full"></svg>
-                    </div>
-                </div>
-            </template>
-
-            <!-- Navigation arrows -->
-            <button class="nav-arrow prev" @click="navigatePrev()" :disabled="currentBraneIndex === 0">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
-                </svg>
-            </button>
-            <button class="nav-arrow next" @click="navigateNext()" :disabled="currentBraneIndex >= braneData.length - 1">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-                </svg>
-            </button>
-
-            <!-- Timeline -->
-            <div class="timeline-indicator" x-show="braneData.length > 0">
-                <template x-for="(brane, idx) in braneData" :key="'dot-' + brane.id">
-                    <div class="timeline-dot"
-                         :class="{ 'active': idx === currentBraneIndex }"
-                         @click="navigateToBrane(idx)"
-                         :title="brane.name || 'Snapshot ' + (braneData.length - idx)"></div>
-                </template>
-            </div>
-
-            <!-- Empty state -->
-            <div x-show="braneData.length === 0" class="absolute inset-0 flex items-center justify-center">
-                <div class="text-center text-gray-500">
-                    <svg class="w-16 h-16 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                              d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                    </svg>
-                    <p>No snapshots available</p>
-                    <p class="text-sm mt-2">Enable temporal features and commit snapshots to view history</p>
-                </div>
-            </div>
+        <div class="option-group">
+          <label>Node size</label>
+          <select id="node-size-mode" onchange="updateNodeSizes()">
+            <option value="static">Fixed</option>
+            <option value="connections">By Connections</option>
+            <option value="pagerank">By PageRank</option>
+          </select>
         </div>
-
-        <!-- Side panel for changes (temporal mode) -->
-        <div x-show="viewMode === 'temporal' && currentBrane?.delta"
-             class="w-80 bg-gray-900/95 border-l border-gray-800 p-4 overflow-y-auto">
-            <h3 class="font-semibold mb-4 flex items-center gap-2">
-                <svg class="w-5 h-5 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
-                </svg>
-                Changes
-            </h3>
-
-            <!-- Summary -->
-            <div class="flex gap-3 mb-4 text-xs">
-                <span class="text-green-400">
-                    <strong x-text="currentBrane?.delta?.summary?.created || 0"></strong> created
-                </span>
-                <span class="text-yellow-400">
-                    <strong x-text="currentBrane?.delta?.summary?.modified || 0"></strong> modified
-                </span>
-                <span class="text-red-400">
-                    <strong x-text="currentBrane?.delta?.summary?.deleted || 0"></strong> deleted
-                </span>
-            </div>
-
-            <!-- Change list -->
-            <div class="space-y-2">
-                <template x-for="change in currentBrane?.delta?.changes || []" :key="change.doc_id">
-                    <div @click="selectedChange = change"
-                         :class="{
-                             'border-green-700 bg-green-900/20': change.operation === 'created',
-                             'border-yellow-700 bg-yellow-900/20': change.operation === 'modified',
-                             'border-red-700 bg-red-900/20': change.operation === 'deleted',
-                             'ring-2 ring-brane-500': selectedChange?.doc_id === change.doc_id
-                         }"
-                         class="p-2 rounded border cursor-pointer hover:opacity-80 transition-all">
-                        <div class="flex items-center gap-2">
-                            <span :class="{
-                                'bg-green-500': change.operation === 'created',
-                                'bg-yellow-500': change.operation === 'modified',
-                                'bg-red-500': change.operation === 'deleted'
-                            }" class="w-2 h-2 rounded-full"></span>
-                            <span class="text-xs font-mono truncate flex-1" x-text="change.doc_id"></span>
-                        </div>
-                    </div>
-                </template>
-            </div>
-
-            <!-- Diff view -->
-            <div x-show="selectedChange" class="mt-4 p-3 bg-gray-800 rounded-lg">
-                <h5 class="text-xs font-semibold mb-2 text-gray-400">Diff</h5>
-                <pre class="text-xs text-gray-300 overflow-x-auto max-h-60"
-                     x-text="JSON.stringify(selectedChange?.field_changes || selectedChange?.new_data || selectedChange?.old_data, null, 2)"></pre>
-            </div>
-        </div>
+      </div>
+      <div class="btn-group">
+        <button class="primary" onclick="performSearch()">Search</button>
+        <button onclick="clearSearch()">Clear</button>
+      </div>
+      <button class="show-all-btn" onclick="showAllBranes()" style="margin-top: 8px;">Show All Branes</button>
+      <p class="search-hint">Graph updates live as you type</p>
     </div>
-</div>
-{% endblock %}
 
-{% block scripts %}
-<script>
-function graphVisualizer() {
-    return {
-        collection: '{{ current_collection_value }}',
-        viewMode: 'current',
-        loading: false,
-
-        // Current view state
-        nodes: [],
-        edges: [],
-        adjacency: {},
-        visibleNodes: [],
-        visibleEdges: [],
-        searchQuery: '',
-        searchHitIds: new Set(),
-        matchCount: 0,
-        depth: 2,
-        nodeSize: 'fixed',
-        selectedNode: null,
-
-        // Temporal state
-        hasTemporal: false,
-        braneData: [],
-        currentBraneIndex: 0,
-        selectedChange: null,
-
-        simulation: null,
-        svg: null,
-
-        typeColors: {
-            function: '#4ecca3',
-            class: '#60a5fa',
-            type: '#fbbf24',
-            unknown: '#6b7280'
-        },
-
-        get currentBrane() {
-            return this.braneData[this.currentBraneIndex];
-        },
-
-        init() {
-            this.svg = d3.select('#graph-canvas');
-            this.debouncedSearch = this.debounce(() => this.performSearch(), 300);
-            if (this.collection) {
-                this.loadGraph();
-            }
-        },
-
-        debounce(fn, delay) {
-            let timeout;
-            return (...args) => {
-                clearTimeout(timeout);
-                timeout = setTimeout(() => fn(...args), delay);
-            };
-        },
-
-        getColor(type) {
-            return this.typeColors[type] || d3.schemeTableau10[
-                [...new Set(this.nodes.map(n => n.type))].indexOf(type) % 10
-            ] || '#6b7280';
-        },
-
-        getBraneClass(idx) {
-            const diff = idx - this.currentBraneIndex;
-            if (diff === 0) return 'active';
-            if (diff === -1) return 'prev';
-            if (diff === 1) return 'next';
-            if (diff === -2) return 'far-prev';
-            if (diff === 2) return 'far-next';
-            return 'hidden';
-        },
-
-        navigatePrev() {
-            if (this.currentBraneIndex > 0) {
-                this.currentBraneIndex--;
-                this.renderBraneGraphs();
-                this.renderStringConnections();
-            }
-        },
-
-        navigateNext() {
-            if (this.currentBraneIndex < this.braneData.length - 1) {
-                this.currentBraneIndex++;
-                this.renderBraneGraphs();
-                this.renderStringConnections();
-            }
-        },
-
-        navigateToBrane(idx) {
-            this.currentBraneIndex = idx;
-            this.selectedChange = null;
-            this.renderBraneGraphs();
-            this.renderStringConnections();
-        },
-
-        renderStringConnections() {
-            const svg = d3.select('#string-svg');
-            const stringsGroup = svg.select('#strings-group');
-            stringsGroup.selectAll('*').remove();
-
-            if (this.braneData.length < 2) return;
-
-            const container = document.querySelector('.carousel-container');
-            if (!container) return;
-
-            const width = container.clientWidth;
-            const height = container.clientHeight;
-            const centerX = width / 2;
-            const centerY = height / 2;
-
-            // Calculate brane panel positions based on carousel layout
-            const panelWidth = width * 0.75;
-            const panelHeight = height * 0.85;
-
-            // Draw strings between visible branes
-            for (let i = 0; i < this.braneData.length - 1; i++) {
-                const fromIdx = i;
-                const toIdx = i + 1;
-                const fromBrane = this.braneData[fromIdx];
-                const toBrane = this.braneData[toIdx];
-
-                // Calculate relative positions based on carousel
-                const fromDiff = fromIdx - this.currentBraneIndex;
-                const toDiff = toIdx - this.currentBraneIndex;
-
-                // Only draw if at least one end is visible (within 2 positions)
-                if (Math.abs(fromDiff) > 2 && Math.abs(toDiff) > 2) continue;
-
-                // Calculate x positions based on carousel transform
-                const getXPos = (diff) => {
-                    if (diff === 0) return centerX;
-                    if (diff === -1) return centerX - width * 0.42;
-                    if (diff === 1) return centerX + width * 0.42;
-                    if (diff === -2) return centerX - width * 0.75;
-                    if (diff === 2) return centerX + width * 0.75;
-                    return diff < 0 ? -100 : width + 100;
-                };
-
-                const getOpacity = (diff) => {
-                    const maxDiff = Math.max(Math.abs(fromDiff), Math.abs(toDiff));
-                    if (maxDiff === 0) return 0.9;
-                    if (maxDiff === 1) return 0.6;
-                    if (maxDiff === 2) return 0.3;
-                    return 0;
-                };
-
-                const fromX = getXPos(fromDiff);
-                const toX = getXPos(toDiff);
-                const opacity = getOpacity(Math.max(Math.abs(fromDiff), Math.abs(toDiff)));
-
-                if (opacity === 0) continue;
-
-                // Draw curved string connection
-                const stringY = centerY;
-                const controlY = centerY - 80;
-
-                // Create path
-                const pathData = `M ${fromX + panelWidth * 0.4} ${stringY}
-                                  Q ${(fromX + toX) / 2} ${controlY}
-                                    ${toX - panelWidth * 0.4} ${stringY}`;
-
-                stringsGroup.append('path')
-                    .attr('d', pathData)
-                    .attr('class', 'brane-string' + (fromIdx === this.currentBraneIndex || toIdx === this.currentBraneIndex ? ' active' : ''))
-                    .attr('opacity', opacity)
-                    .attr('marker-end', 'url(#string-arrow)');
-
-                // Add connection nodes
-                stringsGroup.append('circle')
-                    .attr('cx', fromX + panelWidth * 0.4)
-                    .attr('cy', stringY)
-                    .attr('r', 4)
-                    .attr('class', 'string-node')
-                    .attr('opacity', opacity);
-
-                stringsGroup.append('circle')
-                    .attr('cx', toX - panelWidth * 0.4)
-                    .attr('cy', stringY)
-                    .attr('r', 4)
-                    .attr('class', 'string-node')
-                    .attr('opacity', opacity);
-
-                // Add delta badge if there are changes
-                const delta = toBrane.delta;
-                if (delta && delta.summary) {
-                    const midX = (fromX + toX) / 2;
-                    const midY = controlY + 20;
-
-                    const changes = [];
-                    if (delta.summary.created > 0) changes.push(`+${delta.summary.created}`);
-                    if (delta.summary.modified > 0) changes.push(`~${delta.summary.modified}`);
-                    if (delta.summary.deleted > 0) changes.push(`-${delta.summary.deleted}`);
-
-                    if (changes.length > 0) {
-                        const label = changes.join(' ');
-                        const badgeWidth = label.length * 7 + 16;
-
-                        stringsGroup.append('rect')
-                            .attr('class', 'string-delta-badge')
-                            .attr('x', midX - badgeWidth / 2)
-                            .attr('y', midY - 10)
-                            .attr('width', badgeWidth)
-                            .attr('height', 20)
-                            .attr('opacity', opacity);
-
-                        stringsGroup.append('text')
-                            .attr('class', 'string-delta-label')
-                            .attr('x', midX)
-                            .attr('y', midY)
-                            .attr('opacity', opacity)
-                            .text(label);
-                    }
-                }
-            }
-        },
-
-        async loadGraph() {
-            if (!this.collection) return;
-            this.loading = true;
-
-            try {
-                // Check temporal status
-                try {
-                    const res = await fetch(`/collections/${this.collection}/temporal/status`);
-                    const data = await res.json();
-                    this.hasTemporal = data.enabled;
-                } catch (e) {
-                    this.hasTemporal = false;
-                }
-
-                // Load current documents
-                const docsRes = await fetch(`/collections/${this.collection}/documents?limit=10000`);
-                const docsData = await docsRes.json();
-
-                if (!docsData.documents) {
-                    this.nodes = [];
-                    this.edges = [];
-                    this.renderGraph();
-                    return;
-                }
-
-                this.nodes = docsData.documents.map(doc => ({
-                    id: doc.id,
-                    label: doc.name || doc.label || doc.code || doc.id.split(':')[1] || doc.id,
-                    type: doc.type || 'unknown',
-                    document: doc
-                }));
-
-                // Build edges
-                const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
-                this.edges = [];
-                const nodeIds = new Set(this.nodes.map(n => n.id));
-
-                for (const node of this.nodes) {
-                    for (const field of edgeFields) {
-                        const targets = node.document[field];
-                        if (Array.isArray(targets)) {
-                            for (const target of targets) {
-                                if (nodeIds.has(target)) {
-                                    this.edges.push({ source: node.id, target, type: field });
-                                }
-                            }
-                        }
-                    }
-                }
-
-                this.buildAdjacency();
-                this.showAll();
-
-            } catch (err) {
-                console.error('Failed to load graph:', err);
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        async loadTemporalData() {
-            if (!this.hasTemporal) return;
-            this.loading = true;
-
-            try {
-                // Load snapshots
-                const snapshotsRes = await fetch(`/collections/${this.collection}/snapshots`);
-                const snapshots = await snapshotsRes.json();
-
-                // Load data for each snapshot
-                this.braneData = [];
-                for (let i = 0; i < snapshots.length; i++) {
-                    const snapshot = snapshots[i];
-
-                    // Load documents at this snapshot
-                    let docs = [];
-                    try {
-                        const docsRes = await fetch(`/collections/${this.collection}/snapshots/${snapshot.id}/documents?limit=10000`);
-                        docs = await docsRes.json();
-                    } catch (e) {}
-
-                    // Load delta from previous snapshot
-                    let delta = null;
-                    if (i < snapshots.length - 1) {
-                        try {
-                            const deltaRes = await fetch(`/collections/${this.collection}/delta/${snapshots[i + 1].id}/${snapshot.id}`);
-                            delta = await deltaRes.json();
-                        } catch (e) {}
-                    }
-
-                    // Get name from metadata
-                    const name = snapshot.metadata?.name || snapshot.metadata?.version || null;
-
-                    this.braneData.push({
-                        ...snapshot,
-                        name: name,
-                        docs: docs,
-                        docCount: docs.length,
-                        delta: delta,
-                        nodes: [],
-                        edges: []
-                    });
-                }
-
-                // Build graphs for each brane
-                const edgeFields = ['calls', 'uses', 'imports', 'extends', 'implements',
-                                   'child_of', 'belongs_to', 'authored_by', 'depends_on', 'related_to'];
-
-                for (const brane of this.braneData) {
-                    const nodeIds = new Set();
-                    brane.nodes = brane.docs.map(doc => {
-                        nodeIds.add(doc.id);
-                        return {
-                            id: doc.id,
-                            label: doc.name || doc.label || doc.code || doc.id.split(':')[1] || doc.id,
-                            type: doc.type || 'unknown',
-                            document: doc,
-                            changeStatus: brane.delta?.changes?.find(c => c.doc_id === doc.id)?.operation
-                        };
-                    });
-
-                    brane.edges = [];
-                    for (const doc of brane.docs) {
-                        for (const field of edgeFields) {
-                            const targets = doc[field];
-                            if (Array.isArray(targets)) {
-                                for (const target of targets) {
-                                    if (nodeIds.has(target)) {
-                                        brane.edges.push({ source: doc.id, target, type: field });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                this.currentBraneIndex = 0;
-                this.renderBraneGraphs();
-                // Delay string rendering to allow brane panels to render
-                setTimeout(() => this.renderStringConnections(), 100);
-
-            } catch (err) {
-                console.error('Failed to load temporal data:', err);
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        renderBraneGraphs() {
-            // Render visible branes
-            for (let i = Math.max(0, this.currentBraneIndex - 2); i <= Math.min(this.braneData.length - 1, this.currentBraneIndex + 2); i++) {
-                this.renderBraneGraph(i);
-            }
-        },
-
-        renderBraneGraph(braneIndex) {
-            const brane = this.braneData[braneIndex];
-            if (!brane) return;
-
-            const svgEl = document.getElementById(`brane-svg-${braneIndex}`);
-            if (!svgEl) return;
-
-            const svg = d3.select(svgEl);
-            svg.selectAll('*').remove();
-
-            if (brane.nodes.length === 0) return;
-
-            const width = svgEl.clientWidth || 600;
-            const height = svgEl.clientHeight || 400;
-
-            const g = svg.append('g');
-
-            // Zoom
-            const zoom = d3.zoom()
-                .scaleExtent([0.1, 3])
-                .on('zoom', (event) => g.attr('transform', event.transform));
-            svg.call(zoom);
-
-            // Initialize positions
-            const nodeData = brane.nodes.map((n, i) => {
-                const angle = (2 * Math.PI * i) / brane.nodes.length;
-                const radius = Math.min(width, height) * 0.3;
-                return {
-                    ...n,
-                    x: width / 2 + radius * Math.cos(angle),
-                    y: height / 2 + radius * Math.sin(angle)
-                };
-            });
-
-            const edgeData = brane.edges.map(e => ({ ...e }));
-
-            // Simulation
-            const simulation = d3.forceSimulation(nodeData)
-                .force('link', d3.forceLink(edgeData).id(d => d.id).distance(60).strength(0.5))
-                .force('charge', d3.forceManyBody().strength(-150))
-                .force('center', d3.forceCenter(width / 2, height / 2))
-                .force('collision', d3.forceCollide().radius(20));
-
-            // Links
-            const link = g.append('g')
-                .selectAll('line')
-                .data(edgeData)
-                .join('line')
-                .attr('class', 'link')
-                .attr('stroke', '#475569');
-
-            // Nodes
-            const self = this;
-            const node = g.append('g')
-                .selectAll('g')
-                .data(nodeData)
-                .join('g')
-                .attr('class', d => 'node' + (d.changeStatus ? ' ' + d.changeStatus : ''));
-
-            node.append('circle')
-                .attr('r', 8)
-                .attr('fill', d => this.getColor(d.type));
-
-            node.append('text')
-                .attr('dy', 20)
-                .attr('text-anchor', 'middle')
-                .text(d => d.label.length > 15 ? d.label.substring(0, 13) + '...' : d.label);
-
-            simulation.on('tick', () => {
-                link.attr('x1', d => d.source.x)
-                    .attr('y1', d => d.source.y)
-                    .attr('x2', d => d.target.x)
-                    .attr('y2', d => d.target.y);
-
-                node.attr('transform', d => `translate(${d.x},${d.y})`);
-            });
-
-            // Fit view
-            setTimeout(() => {
-                if (nodeData.length === 0) return;
-                const bounds = {
-                    minX: d3.min(nodeData, d => d.x) - 50,
-                    maxX: d3.max(nodeData, d => d.x) + 50,
-                    minY: d3.min(nodeData, d => d.y) - 50,
-                    maxY: d3.max(nodeData, d => d.y) + 50
-                };
-                const graphWidth = bounds.maxX - bounds.minX;
-                const graphHeight = bounds.maxY - bounds.minY;
-                const scale = Math.min(width / graphWidth, height / graphHeight, 1.5) * 0.8;
-                const centerX = (bounds.minX + bounds.maxX) / 2;
-                const centerY = (bounds.minY + bounds.maxY) / 2;
-
-                svg.transition().duration(300).call(
-                    zoom.transform,
-                    d3.zoomIdentity.translate(width / 2, height / 2).scale(scale).translate(-centerX, -centerY)
-                );
-            }, 500);
-        },
-
-        buildAdjacency() {
-            this.adjacency = {};
-            this.edges.forEach(e => {
-                if (!this.adjacency[e.source]) this.adjacency[e.source] = [];
-                if (!this.adjacency[e.target]) this.adjacency[e.target] = [];
-                this.adjacency[e.source].push({ node: e.target, edge: e });
-                this.adjacency[e.target].push({ node: e.source, edge: e });
-            });
-        },
-
-        performSearch() {
-            if (!this.searchQuery) {
-                this.matchCount = 0;
-                this.searchHitIds = new Set();
-                this.visibleNodes = [];
-                this.visibleEdges = [];
-                this.renderGraph();
-                return;
-            }
-
-            const q = this.searchQuery.toLowerCase();
-            const matches = this.nodes.filter(n =>
-                n.label.toLowerCase().includes(q) ||
-                n.id.toLowerCase().includes(q)
-            );
-            this.matchCount = matches.length;
-
-            if (matches.length === 0) {
-                this.searchHitIds = new Set();
-                this.visibleNodes = [];
-                this.visibleEdges = [];
-                this.renderGraph();
-                return;
-            }
-
-            this.searchHitIds = new Set(matches.map(m => m.id));
-            const { nodeIds, edges } = this.expandFromSeeds([...this.searchHitIds], parseInt(this.depth));
-
-            const nodeIdSet = new Set(nodeIds);
-            this.visibleNodes = nodeIds.map(id => this.nodes.find(n => n.id === id)).filter(Boolean);
-            this.visibleEdges = edges.filter(e => nodeIdSet.has(e.source) && nodeIdSet.has(e.target));
-
-            this.renderGraph();
-        },
-
-        expandFromSeeds(seedIds, maxDepth) {
-            const visited = new Set();
-            const edgeSet = new Set();
-            let frontier = new Set(seedIds.filter(id => this.nodes.find(n => n.id === id)));
-
-            for (let depth = 0; depth <= maxDepth && frontier.size > 0; depth++) {
-                const nextFrontier = new Set();
-                frontier.forEach(nodeId => {
-                    if (visited.has(nodeId)) return;
-                    visited.add(nodeId);
-                    const adj = this.adjacency[nodeId] || [];
-                    adj.forEach(({ node, edge }) => {
-                        edgeSet.add(JSON.stringify(edge));
-                        if (!visited.has(node)) nextFrontier.add(node);
-                    });
-                });
-                frontier = nextFrontier;
-            }
-
-            return { nodeIds: [...visited], edges: [...edgeSet].map(e => JSON.parse(e)) };
-        },
-
-        showAll() {
-            this.searchQuery = '';
-            this.matchCount = this.nodes.length;
-            this.searchHitIds = new Set();
-            this.visibleNodes = [...this.nodes];
-            this.visibleEdges = [...this.edges];
-            this.renderGraph();
-        },
-
-        clearGraph() {
-            this.searchQuery = '';
-            this.matchCount = 0;
-            this.searchHitIds = new Set();
-            this.visibleNodes = [];
-            this.visibleEdges = [];
-            this.selectedNode = null;
-            this.renderGraph();
-        },
-
-        renderGraph() {
-            const width = this.svg.node()?.clientWidth || 800;
-            const height = this.svg.node()?.clientHeight || 600;
-
-            this.svg.selectAll('*').remove();
-
-            // Update legend
-            const types = [...new Set(this.visibleNodes.map(n => n.type))];
-            const legendDiv = document.getElementById('legend');
-            if (legendDiv) {
-                legendDiv.innerHTML = types.map(t =>
-                    `<div class="flex items-center gap-2">
-                        <div class="w-3 h-3 rounded-full" style="background: ${this.getColor(t)}"></div>
-                        <span class="text-gray-400">${t}</span>
-                    </div>`
-                ).join('');
-            }
-
-            if (this.visibleNodes.length === 0) return;
-
-            const g = this.svg.append('g');
-
-            const zoom = d3.zoom()
-                .scaleExtent([0.02, 4])
-                .on('zoom', (event) => g.attr('transform', event.transform));
-            this.svg.call(zoom);
-
-            const nodeData = this.visibleNodes.map((n, i) => {
-                const angle = (2 * Math.PI * i) / this.visibleNodes.length;
-                const radius = Math.min(width, height) * 0.35;
-                return { ...n, x: width / 2 + radius * Math.cos(angle), y: height / 2 + radius * Math.sin(angle) };
-            });
-
-            const edgeData = this.visibleEdges.map(e => ({ ...e }));
-
-            this.simulation = d3.forceSimulation(nodeData)
-                .force('link', d3.forceLink(edgeData).id(d => d.id).distance(80).strength(0.5))
-                .force('charge', d3.forceManyBody().strength(-200))
-                .force('center', d3.forceCenter(width / 2, height / 2))
-                .force('collision', d3.forceCollide().radius(25));
-
-            const link = g.append('g')
-                .selectAll('line')
-                .data(edgeData)
-                .join('line')
-                .attr('class', 'link')
-                .attr('stroke', '#475569');
-
-            const self = this;
-            const node = g.append('g')
-                .selectAll('g')
-                .data(nodeData)
-                .join('g')
-                .attr('class', d => 'node' + (this.searchHitIds.has(d.id) ? ' search-match' : ''))
-                .call(d3.drag()
-                    .on('start', (event, d) => {
-                        if (!event.active) this.simulation.alphaTarget(0.3).restart();
-                        d.fx = d.x; d.fy = d.y;
-                    })
-                    .on('drag', (event, d) => { d.fx = event.x; d.fy = event.y; })
-                    .on('end', (event, d) => {
-                        if (!event.active) this.simulation.alphaTarget(0);
-                        d.fx = null; d.fy = null;
-                    }));
-
-            const getNodeSize = (d) => this.nodeSize === 'fixed' ? 10 : 6 + (this.adjacency[d.id]?.length || 0) * 2;
-
-            node.append('circle')
-                .attr('r', d => getNodeSize(d))
-                .attr('fill', d => this.getColor(d.type));
-
-            node.append('text')
-                .attr('dy', d => getNodeSize(d) + 12)
-                .attr('text-anchor', 'middle')
-                .text(d => d.label.length > 20 ? d.label.substring(0, 18) + '...' : d.label);
-
-            node.on('click', function(event, d) {
-                node.classed('selected', false);
-                d3.select(this).classed('selected', true);
-                self.selectedNode = d;
-            });
-
-            this.simulation.on('tick', () => {
-                link.attr('x1', d => d.source.x).attr('y1', d => d.source.y)
-                    .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
-                node.attr('transform', d => `translate(${d.x},${d.y})`);
-            });
-
-            setTimeout(() => this.fitView(nodeData, zoom), 800);
-        },
-
-        fitView(nodeData, zoom) {
-            if (!nodeData || nodeData.length === 0) return;
-            const width = this.svg.node()?.clientWidth || 800;
-            const height = this.svg.node()?.clientHeight || 600;
-
-            const bounds = {
-                minX: d3.min(nodeData, d => d.x) - 100,
-                maxX: d3.max(nodeData, d => d.x) + 100,
-                minY: d3.min(nodeData, d => d.y) - 100,
-                maxY: d3.max(nodeData, d => d.y) + 100
-            };
-
-            const graphWidth = bounds.maxX - bounds.minX;
-            const graphHeight = bounds.maxY - bounds.minY;
-            const scale = Math.min(width / graphWidth, height / graphHeight, 2) * 0.9;
-            const centerX = (bounds.minX + bounds.maxX) / 2;
-            const centerY = (bounds.minY + bounds.maxY) / 2;
-
-            this.svg.transition().duration(500).call(
-                zoom.transform,
-                d3.zoomIdentity.translate(width / 2, height / 2).scale(scale).translate(-centerX, -centerY)
-            );
-        },
-
-        formatDate(timestamp) {
-            return new Date(timestamp * 1000).toLocaleDateString();
-        }
+    <div id="side-panel">
+      <div class="panel-section">
+        <h3>Legend</h3>
+        <div class="legend" id="type-legend">
+          <!-- Populated dynamically based on actual types -->
+        </div>
+        <div class="legend" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #30363d;">
+          <div class="legend-item"><span class="legend-line created"></span> Created</div>
+          <div class="legend-item"><span class="legend-line modified"></span> Modified</div>
+          <div class="legend-item"><span class="legend-line deleted"></span> Deleted</div>
+        </div>
+      </div>
+
+      <div class="panel-section" id="strings-section">
+        <div class="string-panel-header">
+          <h3>String Changes</h3>
+          <div class="string-controls">
+            <select class="string-filter" id="string-filter" onchange="updateStringFilter()">
+              <option value="selected">Selected Node</option>
+              <option value="all">All Strings</option>
+            </select>
+            <div class="toggle-switch active" id="string-toggle" onclick="toggleStrings()" title="Toggle string visibility"></div>
+          </div>
+        </div>
+        <div id="strings-content">
+          <div class="empty-state">Click a node to see its string changes</div>
+        </div>
+      </div>
+
+      <!-- Warning modal for Show All -->
+      <div class="modal-overlay hidden" id="show-all-modal">
+        <div class="modal">
+          <h4>Performance Warning</h4>
+          <p>Showing all <span id="modal-string-count">0</span> strings may slow down your browser. Continue?</p>
+          <div class="btn-group">
+            <button onclick="closeShowAllModal()">Cancel</button>
+            <button class="primary" onclick="confirmShowAll()">Show All</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- String tooltip -->
+      <div class="string-tooltip hidden" id="string-tooltip">
+        <div class="tooltip-header">
+          <span class="tooltip-doc-id"></span>
+          <span class="tooltip-operation"></span>
+        </div>
+        <div class="tooltip-diff"></div>
+      </div>
+
+      <div class="panel-section">
+        <h3>Selected Node</h3>
+        <div class="node-inspector" id="node-inspector">
+          <div class="empty-state">Click a node to inspect</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Data injected from server
+    const allBranes = {{ branes_json|safe }};
+    const collection = "{{ collection }}";
+
+    // Update display counts
+    const totalDocs = allBranes.reduce((sum, b) => sum + b.docs.length, 0);
+    document.getElementById('total-docs-display').textContent = totalDocs;
+    document.getElementById('brane-count-display').textContent = allBranes.length;
+
+    const typeColors = {
+      // Codebase types
+      function: '#238636',
+      class: '#a371f7',
+      type: '#58a6ff',
+      interface: '#f0883e',
+      // Company/PRH types
+      company: '#4ecca3',
+      tol: '#f97316',
+      municipality: '#8b5cf6',
+      // Repository types
+      repository: '#ec4899',
+      contributor: '#14b8a6',
+      commit: '#6366f1',
+      issue: '#eab308',
+      release: '#22c55e',
+      file: '#64748b',
+      dependency: '#f43f5e',
+      // Default
+      default: '#8b949e'
     };
-}
-</script>
-{% endblock %}
+
+    // State
+    let filteredBranes = []; // Branes that have search results
+    let filteredNodeIds = new Set(); // Node IDs that match search + expansion
+    let activeIndex = 0;
+    let activeBraneId = null;
+    let selectedNode = null;
+    let showStrings = true; // String visibility toggle
+    let stringFilter = 'selected'; // 'selected' = only selected node's strings, 'all' = all strings
+    let diffFormat = 'unified'; // 'unified' or 'side-by-side'
+    let selectedStringDocId = null; // Currently selected string in panel
+    let nodeSizeMode = 'static';
+    let currentSearchQuery = '';
+    const braneSimulations = {};
+    const braneNodeElements = {}; // Track node DOM elements per brane
+    const braneNodeData = {}; // Store node data for resizing
+    const SHOW_ALL_WARNING_THRESHOLD = 150; // Show warning when string count exceeds this
+
+    // DOM elements
+    const container = document.getElementById('branes-container');
+    const carouselTrack = document.getElementById('carousel-track');
+    const timelineIndicator = document.getElementById('timeline-indicator');
+    const stringsOverlay = document.getElementById('strings-overlay');
+    const emptyStateOverlay = document.getElementById('empty-state-overlay');
+
+    // ========== SEARCH FUNCTIONALITY ==========
+
+    // Build adjacency map for hop expansion (per brane)
+    function buildAdjacencyMap(brane) {
+      const adj = {};
+      brane.docs.forEach(d => adj[d.id] = new Set());
+      brane.edges.forEach(e => {
+        const src = typeof e.source === 'object' ? e.source.id : e.source;
+        const tgt = typeof e.target === 'object' ? e.target.id : e.target;
+        if (adj[src]) adj[src].add(tgt);
+        if (adj[tgt]) adj[tgt].add(src); // Bidirectional for expansion
+      });
+      return adj;
+    }
+
+    // Expand from seed nodes to N hops
+    function expandHops(seedIds, adjacency, maxHops) {
+      const result = new Set(seedIds);
+      if (maxHops === 0) return result;
+
+      let frontier = new Set(seedIds);
+      let hops = 0;
+
+      while ((maxHops === -1 || hops < maxHops) && frontier.size > 0) {
+        const nextFrontier = new Set();
+        frontier.forEach(id => {
+          const neighbors = adjacency[id] || [];
+          neighbors.forEach(n => {
+            if (!result.has(n)) {
+              result.add(n);
+              nextFrontier.add(n);
+            }
+          });
+        });
+        frontier = nextFrontier;
+        hops++;
+        if (maxHops === -1 && hops > 100) break; // Safety limit for unlimited
+      }
+      return result;
+    }
+
+    // Find nodes matching search query
+    function findMatchingNodes(brane, query) {
+      const q = query.toLowerCase();
+      return brane.docs.filter(d => {
+        const name = (d.name || '').toLowerCase();
+        const id = (d.id || '').toLowerCase();
+        const type = (d.type || '').toLowerCase();
+        return name.includes(q) || id.includes(q) || type.includes(q);
+      }).map(d => d.id);
+    }
+
+    // Main search function
+    function performSearch() {
+      const query = document.getElementById('search').value.trim();
+      const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
+
+      if (!query) {
+        clearSearch();
+        return;
+      }
+
+      currentSearchQuery = query;
+
+      // Find matching nodes and expand in each brane
+      const braneResults = [];
+      allBranes.forEach(brane => {
+        const matchingIds = findMatchingNodes(brane, query);
+        if (matchingIds.length === 0) return;
+
+        const adjacency = buildAdjacencyMap(brane);
+        const expandedIds = expandHops(matchingIds, adjacency, expansionDepth);
+
+        braneResults.push({
+          brane: brane,
+          matchingIds: new Set(matchingIds),
+          expandedIds: expandedIds
+        });
+      });
+
+      if (braneResults.length === 0) {
+        // No results - show empty state with message
+        clearBranePanels();
+        emptyStateOverlay.classList.remove('hidden');
+        emptyStateOverlay.querySelector('p').textContent = 'No nodes found matching "' + query + '"';
+        return;
+      }
+
+      // Build filtered branes and node set
+      filteredBranes = braneResults.map(r => r.brane);
+      filteredNodeIds = new Set();
+      braneResults.forEach(r => r.expandedIds.forEach(id => filteredNodeIds.add(id)));
+
+      // Store per-brane expanded IDs for rendering
+      filteredBranes.forEach((brane, i) => {
+        brane._expandedIds = braneResults[i].expandedIds;
+        brane._matchingIds = braneResults[i].matchingIds;
+      });
+
+      // Update UI
+      emptyStateOverlay.classList.add('hidden');
+      activeIndex = filteredBranes.length - 1; // Start at newest matching brane
+      activeBraneId = filteredBranes[activeIndex].id;
+
+      // Render filtered branes
+      renderFilteredBranes();
+    }
+
+    function clearSearch() {
+      document.getElementById('search').value = '';
+      currentSearchQuery = '';
+      filteredBranes = [];
+      filteredNodeIds = new Set();
+      selectedNode = null;
+      selectedStringDocId = null;
+      clearBranePanels();
+      emptyStateOverlay.classList.remove('hidden');
+      emptyStateOverlay.querySelector('p').textContent = 'Start typing to search for nodes.';
+    }
+
+    function showAllBranes() {
+      // Calculate total document count for warning
+      const totalDocs = allBranes.reduce((sum, b) => sum + b.docs.length, 0);
+      const totalStrings = allBranes.reduce((sum, b) => {
+        return sum + (b.string && b.string.changes ? b.string.changes.length : 0);
+      }, 0);
+
+      // Show warning if there are many documents/strings
+      if (totalDocs > 500 || totalStrings > SHOW_ALL_WARNING_THRESHOLD) {
+        document.getElementById('modal-string-count').textContent = totalDocs + ' documents and ' + totalStrings + ' strings';
+        document.getElementById('show-all-modal').classList.remove('hidden');
+        // Store that we're doing a "show all branes" operation
+        window._pendingShowAllBranes = true;
+        return;
+      }
+
+      executeShowAllBranes();
+    }
+
+    function executeShowAllBranes() {
+      document.getElementById('search').value = '';
+      currentSearchQuery = '';
+      selectedNode = null;
+      selectedStringDocId = null;
+
+      // Use all branes
+      filteredBranes = allBranes.slice();
+
+      // Mark all nodes as expanded
+      filteredBranes.forEach(brane => {
+        brane._expandedIds = new Set(brane.docs.map(d => d.id));
+        brane._matchingIds = new Set();
+      });
+
+      // Build node ID set
+      filteredNodeIds = new Set();
+      filteredBranes.forEach(brane => {
+        brane.docs.forEach(d => filteredNodeIds.add(d.id));
+      });
+
+      // Update UI
+      emptyStateOverlay.classList.add('hidden');
+      activeIndex = filteredBranes.length - 1;
+      activeBraneId = filteredBranes[activeIndex].id;
+
+      renderFilteredBranes();
+    }
+
+    function clearBranePanels() {
+      // Stop all simulations
+      Object.values(braneSimulations).forEach(sim => sim.stop());
+      Object.keys(braneSimulations).forEach(k => delete braneSimulations[k]);
+      Object.keys(braneNodeElements).forEach(k => delete braneNodeElements[k]);
+      Object.keys(braneNodeData).forEach(k => delete braneNodeData[k]);
+
+      // Clear DOM
+      carouselTrack.innerHTML = '';
+      timelineIndicator.innerHTML = '';
+      d3.select('#strings-overlay').selectAll('*').remove();
+
+      // Hide nav arrows
+      document.querySelector('.nav-arrow.prev').classList.add('hidden');
+      document.querySelector('.nav-arrow.next').classList.add('hidden');
+      timelineIndicator.classList.add('hidden');
+    }
+
+    function renderFilteredBranes() {
+      clearBranePanels();
+
+      if (filteredBranes.length === 0) return;
+
+      // Show nav arrows and timeline
+      document.querySelector('.nav-arrow.prev').classList.remove('hidden');
+      document.querySelector('.nav-arrow.next').classList.remove('hidden');
+      timelineIndicator.classList.remove('hidden');
+
+      // Create brane panels
+      filteredBranes.forEach((brane, idx) => {
+        const panel = document.createElement('div');
+        panel.className = 'brane-panel' + (idx === activeIndex ? ' active' : '');
+        panel.id = 'brane-' + brane.id;
+        panel.dataset.index = idx;
+
+        const r = brane.report?.content || {};
+        const hasChanges = brane.string && brane.string.changes.length > 0;
+
+        let badgesHtml = '';
+        if (hasChanges) {
+          const s = brane.string.summary;
+          if (s.created > 0) badgesHtml += '<span class="change-badge created">+' + s.created + '</span>';
+          if (s.modified > 0) badgesHtml += '<span class="change-badge modified">~' + s.modified + '</span>';
+          if (s.deleted > 0) badgesHtml += '<span class="change-badge deleted">-' + s.deleted + '</span>';
+        }
+
+        panel.innerHTML = `
+          <div class="brane-header">
+            <div class="version">${r.version || 'Brane ' + (idx + 1)}</div>
+            <div class="description">${r.description || brane.name || ''}</div>
+            <div class="meta">
+              <span class="commit">${r.commit || brane.id.slice(0, 8)}</span>
+              <span>${r.author || ''}</span>
+              <span>${r.date || ''}</span>
+            </div>
+            ${badgesHtml ? '<div class="change-badges">' + badgesHtml + '</div>' : ''}
+          </div>
+          <div class="brane-graph" id="graph-${brane.id}">
+            <svg></svg>
+          </div>
+        `;
+
+        // Click to select this brane
+        panel.addEventListener('click', () => selectBraneByIndex(idx));
+
+        carouselTrack.appendChild(panel);
+
+        // Create timeline dot
+        const dot = document.createElement('div');
+        dot.className = 'timeline-dot' + (idx === activeIndex ? ' active' : '');
+        dot.title = r.version || 'Brane ' + (idx + 1);
+        dot.addEventListener('click', () => selectBraneByIndex(idx));
+        timelineIndicator.appendChild(dot);
+
+        // Initialize the graph for this brane
+        initBraneGraph(brane, idx);
+      });
+
+      // Initial carousel positioning
+      updateCarouselPositions();
+
+      // Draw strings after a delay to let layouts settle
+      setTimeout(drawStrings, 800);
+
+      // Populate legend based on actual types in data
+      populateLegend();
+    }
+
+    // ========== LEGEND ==========
+    function populateLegend() {
+      const typeLegend = document.getElementById('type-legend');
+      if (!typeLegend) return;
+
+      // Collect all unique types from all branes
+      const types = new Set();
+      filteredBranes.forEach(brane => {
+        brane.docs.forEach(doc => {
+          if (doc.type) types.add(doc.type);
+        });
+      });
+
+      // Sort types alphabetically
+      const sortedTypes = [...types].sort();
+
+      // Generate legend HTML
+      typeLegend.innerHTML = sortedTypes.map(type => {
+        const color = typeColors[type] || typeColors.default;
+        const label = type.charAt(0).toUpperCase() + type.slice(1);
+        return '<div class="legend-item"><span class="legend-dot" style="background: ' + color + '"></span> ' + label + '</div>';
+      }).join('');
+    }
+
+    // ========== CAROUSEL POSITIONING ==========
+    function updateCarouselPositions() {
+      const panels = document.querySelectorAll('.brane-panel');
+      const dots = document.querySelectorAll('.timeline-dot');
+
+      panels.forEach((panel, idx) => {
+        const offset = idx - activeIndex;
+        const absOffset = Math.abs(offset);
+        const isActive = idx === activeIndex;
+
+        // Calculate transform values
+        // Active: centered, no tilt
+        // Background: slight angle, spread out horizontally for better visibility
+        const baseAngle = 15; // Slight tilt for depth (was -45)
+        const spacing = 550; // Wider spacing to show adjacent branes clearly (was 400)
+
+        let translateX, translateZ, rotateY, scale, opacity;
+
+        if (isActive) {
+          translateX = 0;
+          translateZ = 0;
+          rotateY = 0;
+          scale = 1;
+          opacity = 1;
+        } else {
+          translateX = offset * spacing;
+          translateZ = -80 - absOffset * 30; // Less depth, keep branes more visible (was -200 - absOffset * 50)
+          rotateY = offset < 0 ? baseAngle : -baseAngle; // Tilt away from center (left tilts right, right tilts left)
+          scale = 0.85 - absOffset * 0.03; // Larger scale for better visibility (was 0.75 - absOffset * 0.05)
+          opacity = Math.max(0.35, 0.5 - absOffset * 0.1); // Dimmer to focus on active brane
+        }
+
+        panel.style.transform = `translateX(${translateX}px) translateZ(${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`;
+        panel.style.opacity = opacity;
+        panel.style.zIndex = isActive ? 100 : 50 - absOffset;
+
+        // Update active class
+        panel.classList.toggle('active', isActive);
+      });
+
+      // Update timeline dots
+      dots.forEach((dot, idx) => {
+        dot.classList.toggle('active', idx === activeIndex);
+      });
+
+      // Update navigation buttons
+      document.querySelector('.nav-arrow.prev').disabled = activeIndex === 0;
+      document.querySelector('.nav-arrow.next').disabled = activeIndex === filteredBranes.length - 1;
+
+      // Update side panel
+      updateStringsPanel(filteredBranes[activeIndex]);
+
+    }
+
+    function selectBraneByIndex(idx) {
+      if (idx < 0 || idx >= filteredBranes.length) return;
+
+      // Fade out strings before transition
+      const overlay = document.getElementById('strings-overlay');
+      if (overlay && showStrings) {
+        overlay.classList.add('fading');
+      }
+
+      // Wait for fade out, then update carousel
+      setTimeout(() => {
+        activeIndex = idx;
+        activeBraneId = filteredBranes[idx].id;
+        updateCarouselPositions();
+
+        // Wait for carousel transition, then redraw and fade in strings
+        setTimeout(() => {
+          drawStrings();
+          if (overlay) {
+            overlay.classList.remove('fading');
+          }
+        }, 500);
+      }, showStrings ? 250 : 0);
+    }
+
+    function navigateBrane(direction) {
+      selectBraneByIndex(activeIndex + direction);
+    }
+
+    // Keyboard navigation
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') navigateBrane(-1);
+      else if (e.key === 'ArrowRight') navigateBrane(1);
+    });
+
+    // ========== INITIALIZE BRANE GRAPH ==========
+    function initBraneGraph(brane, braneIdx) {
+      const graphContainer = document.getElementById('graph-' + brane.id);
+      const svg = d3.select(graphContainer).select('svg');
+      const width = 400;
+      const height = graphContainer.clientHeight || 600;
+
+      svg.attr('width', '100%').attr('height', '100%')
+         .attr('viewBox', '0 0 ' + width + ' ' + height);
+
+      const g = svg.append('g');
+
+      // Zoom behavior - redraw strings on zoom
+      const zoom = d3.zoom()
+        .scaleExtent([0.3, 3])
+        .on('zoom', e => {
+          g.attr('transform', e.transform);
+          drawStrings();
+        });
+      svg.call(zoom);
+
+      // Arrow marker
+      svg.append('defs').append('marker')
+        .attr('id', 'arrow-' + brane.id)
+        .attr('viewBox', '0 -5 10 10')
+        .attr('refX', 18)
+        .attr('markerWidth', 5)
+        .attr('markerHeight', 5)
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('d', 'M0,-5L10,0L0,5')
+        .attr('fill', '#30363d');
+
+      // Build nodes and links for this brane (filtered by search results)
+      const expandedIds = brane._expandedIds || new Set(brane.docs.map(d => d.id));
+      const matchingIds = brane._matchingIds || new Set();
+
+      const docMap = {};
+      brane.docs.forEach(d => {
+        // Only include nodes that are in the expanded search results
+        if (!expandedIds.has(d.id)) return;
+        docMap[d.id] = {
+          id: d.id,
+          label: d.name || d.id.split(':')[1],
+          type: d.type || 'unknown',
+          document: d,
+          isSearchMatch: matchingIds.has(d.id) // Highlight direct search matches
+        };
+      });
+
+      // Determine changes for this brane
+      const changes = { created: new Set(), modified: new Set(), deleted: new Set() };
+      if (brane.string) {
+        brane.string.changes.forEach(c => {
+          if (c.operation === 'created') changes.created.add(c.doc_id);
+          else if (c.operation === 'modified') changes.modified.add(c.doc_id);
+          else if (c.operation === 'deleted') changes.deleted.add(c.doc_id);
+        });
+      }
+
+      // Only include edges where both endpoints are in the filtered set
+      const links = brane.edges
+        .filter(e => {
+          const src = typeof e.source === 'object' ? e.source.id : e.source;
+          const tgt = typeof e.target === 'object' ? e.target.id : e.target;
+          return expandedIds.has(src) && expandedIds.has(tgt);
+        })
+        .map(e => ({ ...e }));
+
+      // Calculate connection counts
+      const connectionCount = {};
+      links.forEach(l => {
+        const src = typeof l.source === 'object' ? l.source.id : l.source;
+        const tgt = typeof l.target === 'object' ? l.target.id : l.target;
+        connectionCount[src] = (connectionCount[src] || 0) + 1;
+        connectionCount[tgt] = (connectionCount[tgt] || 0) + 1;
+      });
+
+      // Calculate PageRank (simplified)
+      const pageRank = {};
+      const ids = Object.keys(docMap);
+      ids.forEach(id => pageRank[id] = 1 / ids.length);
+
+      const damping = 0.85;
+      for (let iter = 0; iter < 20; iter++) {
+        const newRank = {};
+        ids.forEach(id => newRank[id] = (1 - damping) / ids.length);
+        links.forEach(l => {
+          const src = typeof l.source === 'object' ? l.source.id : l.source;
+          const tgt = typeof l.target === 'object' ? l.target.id : l.target;
+          const outDegree = connectionCount[src] || 1;
+          newRank[tgt] = (newRank[tgt] || 0) + damping * (pageRank[src] || 0) / outDegree;
+        });
+        ids.forEach(id => pageRank[id] = newRank[id] || pageRank[id]);
+      }
+
+      // Normalize PageRank
+      const maxPR = Math.max(...Object.values(pageRank), 0.001);
+      ids.forEach(id => pageRank[id] = pageRank[id] / maxPR);
+
+      const nodes = Object.values(docMap).map((d, i) => {
+        const angle = (2 * Math.PI * i) / Object.keys(docMap).length;
+        const r = Math.min(width, height) * 0.3;
+        return {
+          ...d,
+          x: width / 2 + r * Math.cos(angle),
+          y: height / 2 + r * Math.sin(angle),
+          braneId: brane.id,
+          isCreated: changes.created.has(d.id),
+          isModified: changes.modified.has(d.id),
+          connections: connectionCount[d.id] || 0,
+          pagerank: pageRank[d.id] || 0
+        };
+      });
+
+      // Links
+      const linkGroup = g.append('g').attr('class', 'links');
+      const link = linkGroup.selectAll('path')
+        .data(links)
+        .join('path')
+        .attr('class', 'link')
+        .attr('stroke', '#30363d')
+        .attr('marker-end', 'url(#arrow-' + brane.id + ')');
+
+      // Nodes
+      const nodeGroup = g.append('g').attr('class', 'nodes');
+      const node = nodeGroup.selectAll('g')
+        .data(nodes)
+        .join('g')
+        .attr('class', d => {
+          let c = 'node';
+          if (d.isCreated) c += ' created';
+          else if (d.isModified) c += ' modified';
+          if (d.isSearchMatch) c += ' search-match';
+          return c;
+        })
+        .call(d3.drag()
+          .on('start', (e, d) => {
+            if (!e.active) simulation.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+          })
+          .on('drag', (e, d) => {
+            d.fx = e.x;
+            d.fy = e.y;
+            drawStrings();
+          })
+          .on('end', (e, d) => {
+            if (!e.active) simulation.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+            drawStrings();
+          }));
+
+      node.append('circle')
+        .attr('r', 10)
+        .attr('fill', d => typeColors[d.type] || typeColors.default);
+
+      node.append('text')
+        .attr('dy', 20)
+        .attr('text-anchor', 'middle')
+        .text(d => d.label.length > 10 ? d.label.slice(0, 8) + '..' : d.label);
+
+      node.on('click', (e, d) => {
+        e.stopPropagation();
+        selectNode(d, brane.id);
+      });
+
+      // Simulation
+      const simulation = d3.forceSimulation(nodes)
+        .force('link', d3.forceLink(links).id(d => d.id).distance(60))
+        .force('charge', d3.forceManyBody().strength(-150))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide(20));
+
+      braneSimulations[brane.id] = simulation;
+      braneNodeElements[brane.id] = {};
+
+      // Store node element references and data for resizing
+      braneNodeData[brane.id] = { nodes, nodeSelection: node, maxConnections: Math.max(...nodes.map(n => n.connections), 1) };
+      node.each(function(d) {
+        braneNodeElements[brane.id][d.id] = this;
+      });
+
+      let tickCount = 0;
+      simulation.on('tick', () => {
+        link.attr('d', d => {
+          const dx = d.target.x - d.source.x;
+          const dy = d.target.y - d.source.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const r = (dist - 12) / dist;
+          return 'M' + d.source.x + ',' + d.source.y + 'L' + (d.source.x + dx * r) + ',' + (d.source.y + dy * r);
+        });
+        node.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
+
+        // Redraw strings every 10 ticks for performance
+        tickCount++;
+        if (tickCount % 10 === 0) drawStrings();
+      });
+
+      simulation.on('end', drawStrings);
+
+      // Fit view after simulation settles - higher zoom to fill container
+      setTimeout(() => {
+        const padding = 30;
+        if (nodes.length > 0) {
+          const xs = nodes.map(n => n.x);
+          const ys = nodes.map(n => n.y);
+          const bounds = {
+            minX: Math.min(...xs) - padding,
+            maxX: Math.max(...xs) + padding,
+            minY: Math.min(...ys) - padding,
+            maxY: Math.max(...ys) + padding
+          };
+          const scale = Math.min(
+            width / (bounds.maxX - bounds.minX),
+            height / (bounds.maxY - bounds.minY),
+            2.0
+          ) * 1.1; // Increased zoom factor
+          svg.transition().duration(500).call(
+            zoom.transform,
+            d3.zoomIdentity
+              .translate(width / 2, height / 2)
+              .scale(scale)
+              .translate(-(bounds.minX + bounds.maxX) / 2, -(bounds.minY + bounds.maxY) / 2)
+          );
+        }
+        // Draw strings after view is fit
+        setTimeout(drawStrings, 600);
+      }, 800);
+    }
+
+    // ========== DRAW STRINGS BETWEEN BRANES ==========
+    function drawStrings() {
+      if (!showStrings || filteredBranes.length === 0) {
+        d3.select('#strings-overlay').selectAll('*').remove();
+        return;
+      }
+
+      // In 'selected' mode, don't show any strings until a node is selected
+      if (stringFilter === 'selected' && !selectedNode) {
+        d3.select('#strings-overlay').selectAll('*').remove();
+        return;
+      }
+
+      const overlay = d3.select('#strings-overlay');
+      overlay.selectAll('*').remove();
+
+      const containerRect = container.getBoundingClientRect();
+      const svgWidth = container.scrollWidth;
+      const svgHeight = container.clientHeight;
+      overlay.attr('width', svgWidth).attr('height', svgHeight);
+
+      // Get active brane boundaries for gradient masking
+      const activePanel = document.getElementById('brane-' + filteredBranes[activeIndex].id);
+      const activePanelRect = activePanel ? activePanel.getBoundingClientRect() : null;
+      const activeLeft = activePanelRect ? activePanelRect.left - containerRect.left + container.scrollLeft : svgWidth * 0.3;
+      const activeRight = activePanelRect ? activePanelRect.right - containerRect.left + container.scrollLeft : svgWidth * 0.7;
+
+      // Create defs for gradients
+      let defs = overlay.select('defs');
+      if (defs.empty()) {
+        defs = overlay.append('defs');
+      }
+
+      // Color map for operations
+      const colors = {
+        created: '#238636',
+        modified: '#f0883e',
+        deleted: '#da3633',
+        default: '#388bfd'
+      };
+
+      let gradientId = 0;
+
+      // Store change data for tooltip lookups
+      const changeDataMap = {};
+
+      // Only draw strings for adjacent branes (active-1 to active, and active to active+1)
+      const adjacentPairs = [];
+      if (activeIndex > 0) {
+        adjacentPairs.push({ prev: filteredBranes[activeIndex - 1], curr: filteredBranes[activeIndex], side: 'left' });
+      }
+      if (activeIndex < filteredBranes.length - 1) {
+        adjacentPairs.push({ prev: filteredBranes[activeIndex], curr: filteredBranes[activeIndex + 1], side: 'right' });
+      }
+
+      adjacentPairs.forEach(({ prev: prevBrane, curr: currBrane, side }) => {
+        if (!currBrane.string || !currBrane.string.changes) return;
+
+        const prevElements = braneNodeElements[prevBrane.id] || {};
+        const currElements = braneNodeElements[currBrane.id] || {};
+
+        const prevPanel = document.getElementById('brane-' + prevBrane.id);
+        const currPanel = document.getElementById('brane-' + currBrane.id);
+        if (!prevPanel || !currPanel) return;
+
+        // Get graph container boundaries for clipping (excludes header)
+        const prevGraph = document.getElementById('graph-' + prevBrane.id);
+        const currGraph = document.getElementById('graph-' + currBrane.id);
+        const activeGraph = document.getElementById('graph-' + filteredBranes[activeIndex].id);
+
+        const prevPanelRect = prevPanel.getBoundingClientRect();
+        const currPanelRect = currPanel.getBoundingClientRect();
+        const prevGraphRect = prevGraph ? prevGraph.getBoundingClientRect() : prevPanelRect;
+        const currGraphRect = currGraph ? currGraph.getBoundingClientRect() : currPanelRect;
+        const activeGraphRect = activeGraph ? activeGraph.getBoundingClientRect() : null;
+
+        // Horizontal boundaries (panel edges)
+        const prevLeft = prevPanelRect.left - containerRect.left + container.scrollLeft;
+        const prevRight = prevPanelRect.right - containerRect.left + container.scrollLeft;
+        const currLeft = currPanelRect.left - containerRect.left + container.scrollLeft;
+        const currRight = currPanelRect.right - containerRect.left + container.scrollLeft;
+
+        // Vertical boundaries (graph area, excludes header)
+        const prevTop = prevGraphRect.top - containerRect.top;
+        const prevBottom = prevGraphRect.bottom - containerRect.top;
+        const currTop = currGraphRect.top - containerRect.top;
+        const currBottom = currGraphRect.bottom - containerRect.top;
+        const activeTop = activeGraphRect ? activeGraphRect.top - containerRect.top : 0;
+        const activeBottom = activeGraphRect ? activeGraphRect.bottom - containerRect.top : svgHeight;
+
+        // Filter changes based on selected node if in 'selected' mode
+        let changes = currBrane.string.changes;
+        if (stringFilter === 'selected' && selectedNode) {
+          changes = changes.filter(c => c.doc_id === selectedNode.id);
+        }
+
+        // Draw string for each changed node
+        changes.forEach(change => {
+          const docId = change.doc_id;
+          const prevEl = prevElements[docId];
+          const currEl = currElements[docId];
+
+          // Need element in at least one brane
+          if (!prevEl && !currEl) return;
+
+          // Store change data for tooltip
+          changeDataMap[docId] = change;
+
+          let x1, y1, x2, y2;
+
+          // Get screen positions using getBoundingClientRect
+          if (prevEl) {
+            const rect = prevEl.getBoundingClientRect();
+            x1 = rect.left - containerRect.left + container.scrollLeft + rect.width / 2;
+            y1 = rect.top - containerRect.top + rect.height / 2;
+          }
+
+          if (currEl) {
+            const rect = currEl.getBoundingClientRect();
+            x2 = rect.left - containerRect.left + container.scrollLeft + rect.width / 2;
+            y2 = rect.top - containerRect.top + rect.height / 2;
+          }
+
+          // Handle created/deleted nodes (only exist in one brane)
+          if (change.operation === 'created' && !prevEl && currEl) {
+            // Only in current brane - draw from left edge
+            x1 = currLeft;
+            y1 = y2;
+          } else if (change.operation === 'deleted' && prevEl && !currEl) {
+            // Only in previous brane - draw to right edge
+            x2 = prevRight;
+            y2 = y1;
+          }
+
+          if (x1 === undefined || x2 === undefined) return;
+
+          // Clip BOTH endpoints to their respective brane boundaries (horizontal and vertical)
+          if (side === 'left') {
+            x1 = Math.max(prevLeft, Math.min(prevRight, x1));
+            y1 = Math.max(prevTop, Math.min(prevBottom, y1));
+            x2 = Math.max(activeLeft, Math.min(activeRight, x2));
+            y2 = Math.max(activeTop, Math.min(activeBottom, y2));
+          } else {
+            x1 = Math.max(activeLeft, Math.min(activeRight, x1));
+            y1 = Math.max(activeTop, Math.min(activeBottom, y1));
+            x2 = Math.max(currLeft, Math.min(currRight, x2));
+            y2 = Math.max(currTop, Math.min(currBottom, y2));
+          }
+
+          // Draw curved arc (bowing downward like a hanging cable)
+          const midX = (x1 + x2) / 2;
+          const midY = (y1 + y2) / 2;
+          const distance = Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
+          const arcHeight = Math.min(80, distance * 0.25);
+          const controlY = midY + arcHeight;
+
+          const pathD = 'M' + x1 + ',' + y1 + ' Q' + midX + ',' + controlY + ' ' + x2 + ',' + y2;
+
+          // Create gradient for this string
+          const gId = 'string-grad-' + (gradientId++);
+          const color = colors[change.operation] || colors.default;
+
+          const minX = Math.min(x1, x2);
+          const maxX = Math.max(x1, x2);
+          const rangeX = maxX - minX || 1;
+
+          const fadeStart = side === 'left'
+            ? Math.max(0, Math.min(1, (activeLeft - minX) / rangeX))
+            : Math.max(0, Math.min(1, (activeRight - minX) / rangeX));
+
+          const gradient = defs.append('linearGradient')
+            .attr('id', gId)
+            .attr('x1', '0%').attr('y1', '0%')
+            .attr('x2', '100%').attr('y2', '0%');
+
+          if (side === 'left') {
+            gradient.append('stop').attr('offset', '0%').attr('stop-color', color).attr('stop-opacity', 0.15);
+            gradient.append('stop').attr('offset', (fadeStart * 100) + '%').attr('stop-color', color).attr('stop-opacity', 0.8);
+            gradient.append('stop').attr('offset', '100%').attr('stop-color', color).attr('stop-opacity', 0.8);
+          } else {
+            gradient.append('stop').attr('offset', '0%').attr('stop-color', color).attr('stop-opacity', 0.8);
+            gradient.append('stop').attr('offset', (fadeStart * 100) + '%').attr('stop-color', color).attr('stop-opacity', 0.8);
+            gradient.append('stop').attr('offset', '100%').attr('stop-color', color).attr('stop-opacity', 0.15);
+          }
+
+          const flowClass = side === 'left' ? 'flow-left' : '';
+          const isHighlighted = selectedStringDocId === docId;
+
+          // Hit area for hover
+          const hitArea = overlay.append('path')
+            .attr('class', 'string-line-hitarea')
+            .attr('d', pathD)
+            .attr('stroke', 'transparent')
+            .attr('stroke-width', 20)
+            .attr('fill', 'none')
+            .attr('data-doc-id', docId)
+            .attr('data-brane-id', currBrane.id)
+            .style('pointer-events', 'stroke')
+            .style('cursor', 'pointer');
+
+          // Visible string line
+          const path = overlay.append('path')
+            .attr('class', 'string-line ' + change.operation + ' ' + flowClass + (isHighlighted ? ' highlighted' : ''))
+            .attr('d', pathD)
+            .attr('stroke', 'url(#' + gId + ')')
+            .attr('data-doc-id', docId)
+            .attr('data-brane-id', currBrane.id)
+            .style('pointer-events', 'none');
+
+          hitArea.on('mouseenter', function(event) {
+            path.classed('hover', true);
+            showStringTooltip(event, change);
+          })
+          .on('mousemove', function(event) {
+            moveStringTooltip(event);
+          })
+          .on('mouseleave', function() {
+            path.classed('hover', false);
+            hideStringTooltip();
+          })
+          .on('click', function(event) {
+            event.stopPropagation();
+            handleStringLineClick(docId, currBrane.id);
+          });
+        });
+      });
+    }
+
+    // ========== STRING LINE TOOLTIP ==========
+    function showStringTooltip(event, change) {
+      const tooltip = document.getElementById('string-tooltip');
+      tooltip.classList.remove('hidden');
+
+      tooltip.querySelector('.tooltip-doc-id').textContent = change.doc_id;
+      const opSpan = tooltip.querySelector('.tooltip-operation');
+      opSpan.textContent = change.operation;
+      opSpan.className = 'tooltip-operation ' + change.operation;
+
+      let diffText = '';
+      if (change.operation === 'created') {
+        diffText = 'New document added';
+      } else if (change.operation === 'deleted') {
+        diffText = 'Document removed';
+      } else if (change.field_changes) {
+        const fields = Object.keys(change.field_changes);
+        if (fields.length > 0) {
+          diffText = fields.slice(0, 3).join(', ') + (fields.length > 3 ? '...' : '') + ' changed';
+        } else {
+          diffText = 'Document modified';
+        }
+      } else {
+        diffText = 'Document modified';
+      }
+      tooltip.querySelector('.tooltip-diff').textContent = diffText;
+
+      moveStringTooltip(event);
+    }
+
+    function moveStringTooltip(event) {
+      const tooltip = document.getElementById('string-tooltip');
+      const x = event.clientX + 12;
+      const y = event.clientY + 12;
+
+      const rect = tooltip.getBoundingClientRect();
+      const maxX = window.innerWidth - rect.width - 8;
+      const maxY = window.innerHeight - rect.height - 8;
+
+      tooltip.style.left = Math.min(x, maxX) + 'px';
+      tooltip.style.top = Math.min(y, maxY) + 'px';
+    }
+
+    function hideStringTooltip() {
+      document.getElementById('string-tooltip').classList.add('hidden');
+    }
+
+    function handleStringLineClick(docId, braneId) {
+      const changeItem = document.querySelector('.change-item[data-doc-id="' + docId + '"]');
+      if (changeItem) {
+        if (changeItem.classList.contains('expanded')) {
+          return;
+        }
+        toggleStringItem(changeItem, docId, braneId);
+      } else {
+        selectedStringDocId = docId;
+        highlightStringLine(docId);
+        highlightNode(docId, braneId);
+      }
+    }
+
+    // ========== SELECTION HANDLERS ==========
+    function selectBrane(braneId) {
+      const idx = filteredBranes.findIndex(b => b.id === braneId);
+      if (idx !== -1) {
+        selectBraneByIndex(idx);
+      }
+    }
+
+    function selectNode(d, braneId) {
+      selectedNode = d;
+      selectedStringDocId = null;
+
+      document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
+      event.target.closest('.node').classList.add('selected');
+
+      const el = document.getElementById('node-inspector');
+      el.innerHTML = `
+        <div class="node-title">${d.label} <span style="color:#8b949e">(${d.type})</span></div>
+        <pre>${JSON.stringify(d.document, null, 2)}</pre>
+      `;
+
+      activeBraneId = braneId;
+
+      if (stringFilter === 'selected') {
+        updateStringsPanel(filteredBranes[activeIndex]);
+        drawStrings();
+      }
+    }
+
+    function updateStringsPanel(brane) {
+      const el = document.getElementById('strings-content');
+
+      if (!brane || !brane.string || brane.string.changes.length === 0) {
+        el.innerHTML = '<div class="empty-state">No changes in this brane</div>';
+        return;
+      }
+
+      let changes = brane.string.changes;
+      if (stringFilter === 'selected' && selectedNode) {
+        changes = changes.filter(c => c.doc_id === selectedNode.id);
+      }
+
+      if (changes.length === 0) {
+        if (stringFilter === 'selected' && selectedNode) {
+          el.innerHTML = '<div class="empty-state">Selected node has no changes in this brane</div>';
+        } else if (stringFilter === 'selected') {
+          el.innerHTML = '<div class="empty-state">Click a node to see its string changes</div>';
+        } else {
+          el.innerHTML = '<div class="empty-state">No changes in this brane</div>';
+        }
+        return;
+      }
+
+      const prevBrane = filteredBranes.find(b => b.id === brane.parent_id);
+      const prevVersion = prevBrane?.report?.content?.version || 'Previous';
+      const currVersion = brane.report?.content?.version || 'Current';
+
+      let html = `
+        <div class="string-info">
+          <div class="title">
+            <span>${prevVersion}</span>
+            <span class="arrow">→</span>
+            <span>${currVersion}</span>
+          </div>
+        </div>
+        <div class="diff-format-toggle">
+          <button class="diff-format-btn ${diffFormat === 'unified' ? 'active' : ''}" onclick="setDiffFormat('unified')">Unified</button>
+          <button class="diff-format-btn ${diffFormat === 'side-by-side' ? 'active' : ''}" onclick="setDiffFormat('side-by-side')">Side by Side</button>
+        </div>
+        <div class="change-list">
+      `;
+
+      changes.forEach(c => {
+        const isSelected = selectedStringDocId === c.doc_id;
+        const diffHtml = renderDiff(c);
+
+        html += `
+          <div class="change-item ${isSelected ? 'expanded selected' : ''}" data-doc-id="${c.doc_id}" onclick="toggleStringItem(this, '${c.doc_id}', '${brane.id}')">
+            <span class="indicator ${c.operation}"></span>
+            <span class="doc-id">${c.doc_id}</span>
+            <span class="expand-icon">▶</span>
+            <div class="diff-view">
+              ${diffHtml}
+            </div>
+          </div>
+        `;
+      });
+
+      html += '</div>';
+
+      if (stringFilter === 'selected' && brane.string.changes.length > changes.length) {
+        const totalCount = brane.string.changes.length;
+        html += `<button class="show-all-btn" onclick="showAllStringsFromButton(${totalCount})">Show All Strings (${totalCount})</button>`;
+      }
+
+      el.innerHTML = html;
+    }
+
+    function renderDiff(change) {
+      if (change.operation === 'created') {
+        return renderNewData(change.new_data);
+      }
+      if (change.operation === 'deleted') {
+        return renderOldData(change.old_data);
+      }
+
+      if (!change.field_changes || Object.keys(change.field_changes).length === 0) {
+        return '<div class="diff-field"><span style="color:#8b949e">Data modified (no field details)</span></div>';
+      }
+
+      let html = '';
+      Object.entries(change.field_changes).forEach(([field, values]) => {
+        html += '<div class="diff-field">';
+        html += '<div class="diff-field-name">' + escapeHtml(field) + ':</div>';
+
+        if (diffFormat === 'side-by-side') {
+          html += '<div class="diff-side-by-side">';
+          html += '<div class="diff-col old">' + formatValue(values.old) + '</div>';
+          html += '<div class="diff-col new">' + formatValue(values.new) + '</div>';
+          html += '</div>';
+        } else {
+          if (values.old !== undefined) {
+            html += '<div class="diff-line removed">- ' + formatValue(values.old) + '</div>';
+          }
+          if (values.new !== undefined) {
+            html += '<div class="diff-line added">+ ' + formatValue(values.new) + '</div>';
+          }
+        }
+        html += '</div>';
+      });
+
+      return html;
+    }
+
+    function renderNewData(data) {
+      if (!data) return '<div class="diff-line added">+ (new document)</div>';
+      let html = '';
+      Object.entries(data).forEach(([key, value]) => {
+        html += '<div class="diff-line added">+ ' + escapeHtml(key) + ': ' + formatValue(value) + '</div>';
+      });
+      return html || '<div class="diff-line added">+ (new document)</div>';
+    }
+
+    function renderOldData(data) {
+      if (!data) return '<div class="diff-line removed">- (deleted document)</div>';
+      let html = '';
+      Object.entries(data).forEach(([key, value]) => {
+        html += '<div class="diff-line removed">- ' + escapeHtml(key) + ': ' + formatValue(value) + '</div>';
+      });
+      return html || '<div class="diff-line removed">- (deleted document)</div>';
+    }
+
+    function formatValue(val) {
+      if (val === undefined) return '<em>undefined</em>';
+      if (val === null) return '<em>null</em>';
+      if (Array.isArray(val)) return escapeHtml(JSON.stringify(val));
+      if (typeof val === 'object') return escapeHtml(JSON.stringify(val));
+      return escapeHtml(String(val));
+    }
+
+    function escapeHtml(str) {
+      if (typeof str !== 'string') str = String(str);
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function toggleStringItem(element, docId, braneId) {
+      const wasExpanded = element.classList.contains('expanded');
+
+      document.querySelectorAll('.change-item').forEach(item => {
+        item.classList.remove('expanded', 'selected');
+      });
+
+      if (!wasExpanded) {
+        element.classList.add('expanded', 'selected');
+        selectedStringDocId = docId;
+        highlightStringLine(docId);
+        highlightNode(docId, braneId);
+      } else {
+        selectedStringDocId = null;
+        clearStringLineHighlight();
+      }
+    }
+
+    function highlightStringLine(docId) {
+      d3.select('#strings-overlay').selectAll('.string-line').classed('highlighted', false);
+      d3.select('#strings-overlay').selectAll('.string-line')
+        .filter(function() { return this.dataset.docId === docId; })
+        .classed('highlighted', true);
+    }
+
+    function clearStringLineHighlight() {
+      d3.select('#strings-overlay').selectAll('.string-line').classed('highlighted', false);
+    }
+
+    function showAllStringsFromButton(totalCount) {
+      if (totalCount > SHOW_ALL_WARNING_THRESHOLD) {
+        document.getElementById('modal-string-count').textContent = totalCount;
+        document.getElementById('show-all-modal').classList.remove('hidden');
+      } else {
+        stringFilter = 'all';
+        document.getElementById('string-filter').value = 'all';
+        updateStringsPanel(filteredBranes[activeIndex]);
+        drawStrings();
+      }
+    }
+
+    function highlightNode(docId, braneId) {
+      const graphContainer = document.getElementById('graph-' + braneId);
+      if (!graphContainer) return;
+
+      const nodes = graphContainer.querySelectorAll('.node');
+      nodes.forEach(n => {
+        const data = d3.select(n).datum();
+        if (data && data.id === docId) {
+          n.classList.add('selected');
+          const panel = document.getElementById('brane-' + braneId);
+          if (panel) {
+            panel.scrollIntoView({ behavior: 'smooth', inline: 'center' });
+          }
+        } else {
+          n.classList.remove('selected');
+        }
+      });
+    }
+
+    // ========== CONTROLS ==========
+    function toggleStrings() {
+      showStrings = !showStrings;
+      const toggle = document.getElementById('string-toggle');
+      toggle.classList.toggle('active', showStrings);
+      drawStrings();
+    }
+
+    function updateStringFilter() {
+      const filterSelect = document.getElementById('string-filter');
+      const newFilter = filterSelect.value;
+
+      if (newFilter === 'all' && stringFilter === 'selected') {
+        const totalStrings = getTotalStringCount();
+        if (totalStrings > SHOW_ALL_WARNING_THRESHOLD) {
+          document.getElementById('modal-string-count').textContent = totalStrings;
+          document.getElementById('show-all-modal').classList.remove('hidden');
+          filterSelect.value = 'selected';
+          return;
+        }
+      }
+
+      stringFilter = newFilter;
+      updateStringsPanel(filteredBranes[activeIndex]);
+      drawStrings();
+    }
+
+    function getTotalStringCount() {
+      let count = 0;
+      filteredBranes.forEach(brane => {
+        if (brane.string && brane.string.changes) {
+          count += brane.string.changes.length;
+        }
+      });
+      return count;
+    }
+
+    function closeShowAllModal() {
+      document.getElementById('show-all-modal').classList.add('hidden');
+      window._pendingShowAllBranes = false;
+    }
+
+    function confirmShowAll() {
+      document.getElementById('show-all-modal').classList.add('hidden');
+
+      if (window._pendingShowAllBranes) {
+        window._pendingShowAllBranes = false;
+        executeShowAllBranes();
+        return;
+      }
+
+      stringFilter = 'all';
+      document.getElementById('string-filter').value = 'all';
+      selectedNode = null;
+      updateStringsPanel(filteredBranes[activeIndex]);
+      drawStrings();
+    }
+
+    function setDiffFormat(format) {
+      diffFormat = format;
+      updateStringsPanel(filteredBranes[activeIndex]);
+    }
+
+    function resetView() {
+      Object.keys(braneSimulations).forEach(braneId => {
+        const sim = braneSimulations[braneId];
+        if (sim) {
+          sim.alpha(0.5).restart();
+        }
+      });
+    }
+
+    function updateNodeSizes() {
+      nodeSizeMode = document.getElementById('node-size-mode').value;
+
+      Object.keys(braneNodeData).forEach(braneId => {
+        const data = braneNodeData[braneId];
+        if (!data || !data.nodeSelection) return;
+
+        data.nodeSelection.selectAll('circle')
+          .transition()
+          .duration(300)
+          .attr('r', d => {
+            if (nodeSizeMode === 'static') return 10;
+            if (nodeSizeMode === 'connections') {
+              const maxConn = data.maxConnections || 1;
+              return 6 + (d.connections / maxConn) * 14;
+            }
+            if (nodeSizeMode === 'pagerank') {
+              return 6 + d.pagerank * 14;
+            }
+            return 10;
+          });
+      });
+    }
+
+    // Search - debounced live search as user types
+    let searchTimeout = null;
+    document.getElementById('search').addEventListener('input', e => {
+      clearTimeout(searchTimeout);
+      searchTimeout = setTimeout(() => {
+        performSearch();
+      }, 300);
+    });
+
+    // Enter key triggers immediate search
+    document.getElementById('search').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        clearTimeout(searchTimeout);
+        performSearch();
+      }
+    });
+
+    // Window resize
+    window.addEventListener('resize', () => {
+      updateCarouselPositions();
+    });
+  </script>
+</body>
+</html>

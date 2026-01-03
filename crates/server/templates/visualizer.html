@@ -1330,6 +1330,82 @@
       stroke-width: 3px;
       stroke-dasharray: 4 2;
     }
+
+    /* Edge creation mode indicator */
+    .node-edge-source circle {
+      stroke: #58a6ff !important;
+      stroke-width: 3px;
+    }
+
+    .node-edge-target-hint circle {
+      stroke: #58a6ff !important;
+      stroke-width: 2px;
+      stroke-dasharray: 4 2;
+      opacity: 0.7;
+    }
+
+    /* Edge type selector popup */
+    #edge-type-popup {
+      position: fixed;
+      z-index: 2000;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 8px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    #edge-type-popup.hidden {
+      display: none;
+    }
+
+    #edge-type-popup .popup-title {
+      font-size: 11px;
+      color: #8b949e;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    #edge-type-popup button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      color: #c9d1d9;
+      padding: 8px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    #edge-type-popup button:hover {
+      background: #21262d;
+    }
+
+    /* Pending edge visual style */
+    .link-pending {
+      stroke: #f0883e !important;
+      stroke-dasharray: 4 2;
+    }
+
+    /* Edge creation mode hint */
+    #edge-hint {
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(88, 166, 255, 0.9);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      z-index: 1000;
+    }
+
+    #edge-hint.hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
@@ -1395,6 +1471,22 @@
       </div>
     </div>
   </div>
+
+  <!-- Edge Type Selector -->
+  <div id="edge-type-popup" class="hidden">
+    <div class="popup-title">Edge Type</div>
+    <button onclick="selectEdgeType('calls')">calls</button>
+    <button onclick="selectEdgeType('uses')">uses</button>
+    <button onclick="selectEdgeType('imports')">imports</button>
+    <button onclick="selectEdgeType('extends')">extends</button>
+    <button onclick="selectEdgeType('implements')">implements</button>
+    <button onclick="selectEdgeType('child_of')">child_of</button>
+    <button onclick="selectEdgeType('belongs_to')">belongs_to</button>
+    <button onclick="selectEdgeType('related_to')">related_to</button>
+  </div>
+
+  <!-- Edge creation hint -->
+  <div id="edge-hint" class="hidden">Click target node to create edge</div>
 
   <div id="page-wrapper">
     <!-- Admin Sidebar -->
@@ -1700,8 +1792,11 @@
 
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
-      // ESC closes modal
+      // ESC closes modal or cancels edge creation
       if (e.key === 'Escape') {
+        if (edgeCreationMode) {
+          cancelEdgeCreation();
+        }
         closeNodeModal();
       }
       // Enter in modal creates node (if modal is open)
@@ -1808,7 +1903,10 @@
         .map(e => ({
           source: e.source,
           target: e.target,
-          type: e.type
+          type: e.type,
+          isPending: pendingChanges.addedEdges.some(pe =>
+            pe.source === e.source && pe.target === e.target && pe.type === e.type
+          )
         }));
 
       // Update the D3 simulation
@@ -1827,8 +1925,10 @@
       const link = linkGroup.selectAll('line').data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}`);
       link.exit().remove();
       link.enter().append('line')
-        .attr('stroke', '#30363d')
-        .attr('stroke-width', 1.5);
+        .attr('class', d => `link ${d.isPending ? 'link-pending' : ''}`)
+        .attr('stroke', d => d.isPending ? '#f0883e' : '#30363d')
+        .attr('stroke-width', 1.5)
+        .attr('stroke-dasharray', d => d.isPending ? '4 2' : null);
 
       // Update nodes
       const node = nodeGroup.selectAll('g.node').data(nodes, d => d.id);
@@ -1860,11 +1960,105 @@
       data.nodeSelection = nodeGroup.selectAll('g.node');
     }
 
+    // Edge creation state
+    let edgeCreationMode = false;
+    let edgeSourceNode = null;
+    let edgeTargetNode = null;
+
     function startAddEdge() {
       if (!editMode) return;
-      // Will be implemented in Phase 3
-      console.log('Add edge - not yet implemented');
-      alert('Click two nodes to create an edge (coming soon)');
+      if (!isOnHeadBrane()) {
+        alert('Can only add edges to the head (latest) brane');
+        return;
+      }
+      edgeCreationMode = true;
+      edgeSourceNode = null;
+      document.getElementById('edge-hint').classList.remove('hidden');
+      document.getElementById('edge-hint').textContent = 'Click source node';
+      console.log('Edge creation mode started');
+    }
+
+    function cancelEdgeCreation() {
+      edgeCreationMode = false;
+      edgeSourceNode = null;
+      edgeTargetNode = null;
+      document.getElementById('edge-hint').classList.add('hidden');
+      document.getElementById('edge-type-popup').classList.add('hidden');
+      // Remove visual indicators
+      d3.selectAll('.node-edge-source').classed('node-edge-source', false);
+      console.log('Edge creation cancelled');
+    }
+
+    function handleNodeClickForEdge(node, brane) {
+      if (!edgeCreationMode) return false;
+
+      if (!edgeSourceNode) {
+        // First click - select source
+        edgeSourceNode = node;
+        document.getElementById('edge-hint').textContent = 'Click target node (ESC to cancel)';
+        // Visual indicator
+        d3.selectAll('.node').filter(d => d.id === node.id).classed('node-edge-source', true);
+        console.log('Edge source selected:', node.id);
+        return true;
+      } else {
+        // Second click - select target
+        if (node.id === edgeSourceNode.id) {
+          alert('Cannot create edge to same node');
+          return true;
+        }
+        edgeTargetNode = node;
+        // Show edge type popup near cursor
+        showEdgeTypePopup();
+        return true;
+      }
+    }
+
+    function showEdgeTypePopup() {
+      const popup = document.getElementById('edge-type-popup');
+      popup.style.left = (event.clientX + 10) + 'px';
+      popup.style.top = (event.clientY - 50) + 'px';
+      popup.classList.remove('hidden');
+    }
+
+    function selectEdgeType(edgeType) {
+      if (!edgeSourceNode || !edgeTargetNode) return;
+
+      const currentBrane = filteredBranes[activeIndex];
+      if (!currentBrane) return;
+
+      // Check if edge already exists
+      const existingEdge = (currentBrane.edges || []).find(e => 
+        (e.source === edgeSourceNode.id || e.source.id === edgeSourceNode.id) &&
+        (e.target === edgeTargetNode.id || e.target.id === edgeTargetNode.id) &&
+        e.type === edgeType
+      );
+
+      if (existingEdge) {
+        alert('This edge already exists');
+        cancelEdgeCreation();
+        return;
+      }
+
+      // Create the edge
+      const newEdge = {
+        source: edgeSourceNode.id,
+        target: edgeTargetNode.id,
+        type: edgeType
+      };
+
+      // Add to pending changes
+      pendingChanges.addedEdges.push(newEdge);
+
+      // Add to current brane's edges
+      if (!currentBrane.edges) currentBrane.edges = [];
+      currentBrane.edges.push(newEdge);
+
+      // Update the graph visualization
+      updateBraneGraph(currentBrane);
+      updateCommitButton();
+
+      console.log('Created edge:', newEdge);
+      cancelEdgeCreation();
     }
 
     function commitSnapshot() {
@@ -2864,6 +3058,14 @@
     }
 
     function selectNode(d, braneId) {
+      // Check if we're in edge creation mode
+      if (edgeCreationMode) {
+        const brane = filteredBranes[activeIndex];
+        if (handleNodeClickForEdge(d, brane)) {
+          return; // Edge creation handled the click
+        }
+      }
+
       selectedNode = d;
       selectedStringDocId = null; // Clear string selection when selecting a new node
 

@@ -150,17 +150,56 @@ Training on deltas directly improves temporal reasoning.
 
 ---
 
+## Cross-Domain Validation: IQuest-Coder
+
+Interestingly, concurrent work validates this approach in a completely different domain: **source code**.
+
+IQuest Lab (January 2026) released IQuest-Coder-V1, a code model trained with what they call "Code-Flow Training":
+
+> "Moving beyond static code representations, our models learn from repository evolution patterns, commit transitions, and dynamic code transformations."
+
+Sound familiar? Their training triplets look like this:
+```
+(stable code → change → post-change result)
+```
+
+That's the same insight: **train on transformations, not just states**.
+
+Their results: 76.2% on SWE-Bench Verified, beating many larger models.
+
+### What This Means
+
+The principle generalizes:
+- **Code**: Learn from commit history, not just current code
+- **Knowledge graphs**: Learn from entity evolution, not just current state
+- **Documents**: Learn from revision history, not just final version
+
+**Delta-as-training-signal works across domains.**
+
+### Where Our Approaches Differ
+
+| | IQuest-Coder | Our Approach |
+|---|--------------|--------------|
+| Temporal data | Consumed during training | Preserved for querying |
+| At inference | Model "knows" change patterns | Model can *see* actual history |
+| Explicit queries | "How has X changed?" → implicit | "How has X changed?" → explicit lookup |
+
+IQuest bakes temporal understanding into weights. We keep temporal data as first-class queryable structure. Both valid — different tradeoffs.
+
+---
+
 ## The Unified View
 
-DeepSeek's insight and ours are the same principle at different levels:
+DeepSeek's insight, IQuest's approach, and ours are the same principle at different levels:
 
 | Level | Standard | Hyper-Connection |
 |-------|----------|------------------|
 | **Transformer layers** | y = x + F(x) | y = α·x + β·F(x) |
+| **Code training** (IQuest) | Static code snapshots | Commit transitions |
 | **RAG retrieval** | context = docs | context = (state, Δ, annotation) |
 | **Training signal** | Next token | State + Delta |
 
-**The transformation carries information.** Whether between layers or between knowledge states.
+**The transformation carries information.** Whether between layers, between commits, or between knowledge states.
 
 ---
 
@@ -189,6 +228,7 @@ DeepSeek's insight and ours are the same principle at different levels:
 - **FBTG+ Dataset**: [HuggingFace link] (benchmark for temporal reasoning)
 - **BraneDB**: [GitHub link] (temporal knowledge graph infrastructure)
 - **DeepSeek Paper**: [link] (the original hyper-connections work)
+- **IQuest-Coder**: [GitHub](https://github.com/IQuestLab/IQuest-Coder-V1) | [HuggingFace](https://huggingface.co/IQuestLab/IQuest-Coder-V1-40B-Instruct) (code evolution training)
 
 ---
 

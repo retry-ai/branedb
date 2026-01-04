@@ -562,6 +562,28 @@ Our results support the ICL dynamics hypothesis: structured context induces bett
 - GraphRAG: Graph-structured retrieval
 - Self-RAG: Reflective retrieval
 
+### 9.5 Code Evolution Training
+
+Concurrent work from IQuest Lab (January 2026) demonstrates a related insight in the code domain. Their **IQuest-Coder-V1** model uses a "Code-Flow Training Paradigm" that learns from repository evolution patterns, commit transitions, and dynamic code transformations rather than static code snapshots [6].
+
+Their training data construction mirrors our temporal triplet approach:
+- **IQuest**: `(stable code → change → post-change result)`
+- **Ours**: `(S_t, Δ(S_{t-k}:t), A(Δ))`
+
+Key differences:
+
+| Aspect | IQuest-Coder | Temporal Hyper-Connections |
+|--------|--------------|---------------------------|
+| **Domain** | Source code | General knowledge graphs |
+| **Temporal data fate** | Consumed during training | Preserved as queryable substrate |
+| **Retrieval innovation** | None specified | Structured THC format |
+| **Consistency enforcement** | None | Temporal consistency loss |
+| **Multi-modal signals** | Code only | Registry, financial, web, DNS, certificates |
+
+IQuest's results (76.2% on SWE-Bench Verified, 81.1% on LiveCodeBench v6) provide cross-domain validation that delta-as-training-signal generalizes beyond knowledge graphs. Their success with code evolution suggests the broader principle: **transformation structure carries signal that static snapshots lose** applies across domains.
+
+However, IQuest's approach is training-only—the temporal evolution is consumed to produce weights, then discarded. Our approach preserves temporal structure at both training and inference time, enabling explicit temporal queries ("What changed?", "Why did it change?") that pure weight-based approaches cannot support.
+
 ---
 
 ## 10. Conclusion
@@ -572,6 +594,8 @@ Our contributions—delta-prediction pre-training, structured temporal context, 
 
 The broader insight: just as hyper-connections improve layer-to-layer information flow by parameterizing transformations, temporal hyper-connections improve model-to-knowledge information flow by explicitly encoding how knowledge evolves.
 
+Concurrent work from IQuest Lab on code evolution training [6] provides cross-domain validation of the core principle: training on state transitions rather than static states improves model understanding of change. Their 76.2% SWE-Bench score demonstrates that **delta-as-training-signal generalizes across domains**—from code repositories to knowledge graphs. The key difference is that our approach preserves temporal structure as queryable data, enabling explicit temporal reasoning at inference time rather than relying solely on implicitly learned patterns.
+
 ---
 
 ## References
@@ -581,6 +605,7 @@ The broader insight: just as hyper-connections improve layer-to-layer informatio
 [3] Microsoft. "GraphRAG." 2024.
 [4] Rossi, E., et al. "Temporal Graph Networks." ICML 2020.
 [5] Lewis, P., et al. "Retrieval-Augmented Generation." NeurIPS 2020.
+[6] IQuest Lab. "IQuest-Coder-V1: Code-Flow Training for Large Language Models." GitHub/HuggingFace, January 2026. https://github.com/IQuestLab/IQuest-Coder-V1
 
 ---
 

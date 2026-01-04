@@ -2589,14 +2589,39 @@
       return result;
     }
 
+    // Extract all text content from a value (mirrors BraneDB's extract_text_content)
+    function extractTextContent(value) {
+      const parts = [];
+      function collect(v) {
+        if (typeof v === 'string') {
+          parts.push(v);
+        } else if (Array.isArray(v)) {
+          v.forEach(collect);
+        } else if (v && typeof v === 'object') {
+          Object.values(v).forEach(collect);
+        }
+      }
+      collect(value);
+      return parts.join(' ').toLowerCase();
+    }
+
     // Find nodes matching search query
     function findMatchingNodes(brane, query) {
-      const q = query.toLowerCase();
+      // Support FTS-style prefix matching: "Metall*" matches "Metallien"
+      const isPrefix = query.endsWith('*');
+      const q = (isPrefix ? query.slice(0, -1) : query).toLowerCase();
+
       return brane.docs.filter(d => {
-        const name = (d.name || '').toLowerCase();
-        const id = (d.id || '').toLowerCase();
-        const type = (d.type || '').toLowerCase();
-        return name.includes(q) || id.includes(q) || type.includes(q);
+        // Search all text content in the document (same as BraneDB FTS)
+        const content = extractTextContent(d);
+
+        if (isPrefix) {
+          // Prefix match: any word starts with query
+          return content.split(/\s+/).some(word => word.startsWith(q));
+        } else {
+          // Substring match
+          return content.includes(q);
+        }
       }).map(d => d.id);
     }
 

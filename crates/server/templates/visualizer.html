@@ -3456,7 +3456,10 @@
         const dist = Math.sqrt(dx * dx + dy * dy) || 1;
 
         if (d.curveOffset === 0) {
-          return { x: (sx + tx) / 2, y: (sy + ty) / 2, angle: Math.atan2(dy, dx) * 180 / Math.PI };
+          let angle = Math.atan2(dy, dx) * 180 / Math.PI;
+          // Keep text right-side up
+          if (angle > 90 || angle < -90) angle += 180;
+          return { x: (sx + tx) / 2, y: (sy + ty) / 2, angle };
         } else {
           // For quadratic curve, the visual midpoint is at t=0.5
           const midX = (sx + tx) / 2;

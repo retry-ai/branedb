@@ -4,12 +4,21 @@ use rusqlite::Connection;
 use std::path::Path;
 
 /// Storage configuration options
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct StorageConfig {
     /// Cache configuration
     pub cache: CacheConfig,
     /// Enable WAL mode for better concurrent read performance (default: true)
     pub wal_mode: bool,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        Self {
+            cache: CacheConfig::default(),
+            wal_mode: true,
+        }
+    }
 }
 
 impl StorageConfig {

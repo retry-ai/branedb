@@ -1841,6 +1841,16 @@
           </select>
         </div>
       </div>
+      <div class="search-options">
+        <div class="option-group" style="flex: 2;">
+          <label>Node label</label>
+          <select id="node-label-field" onchange="updateNodeLabels()">
+            <option value="id">ID</option>
+            <option value="id:suffix">ID (suffix only)</option>
+            <!-- Dynamic fields will be added here -->
+          </select>
+        </div>
+      </div>
       <div class="btn-group">
         <button class="primary" onclick="performSearch()">Search</button>
         <button onclick="clearSearch()">Clear</button>
@@ -1981,11 +1991,11 @@
         if (docCountEl) {
           docCountEl.textContent = `${totalDocs} documents across ${allBranes.length} snapshots`;
         }
-        
-        // Auto-show all branes if data loaded successfully
-        if (allBranes.length > 0) {
-          executeShowAllBranes();
-        }
+
+        // Populate node label field options from available fields
+        populateLabelFieldOptions();
+
+        // Don't auto-load - wait for user to search or click "Show All Snapshots"
       } catch (err) {
         console.error('Error loading visualizer data:', err);
       }
@@ -2202,7 +2212,7 @@
         const y = existing?.y ?? 300 + radius * Math.sin(angle);
         return {
           id: d.id,
-          label: d.name || d.id.split(':').pop(),
+          label: getNodeLabel(d),
           type: d.type || 'unknown',
           document: d,
           isPending: pendingChanges.addedNodes.some(n => n.id === d.id),
@@ -2536,10 +2546,88 @@
     let selectedStringDocId = null; // Currently selected string in panel
     let nodeSizeMode = 'static';
     let currentSearchQuery = '';
+    let nodeLabelField = 'id:suffix'; // Field to use for node labels
     const braneSimulations = {};
     const braneNodeElements = {}; // Track node DOM elements per brane
     const braneNodeData = {}; // Store node data for resizing
     const SHOW_ALL_WARNING_THRESHOLD = 150; // Show warning when string count exceeds this
+
+    // Populate node label field dropdown from available document fields
+    function populateLabelFieldOptions() {
+      const fieldSet = new Set();
+      allBranes.forEach(brane => {
+        brane.docs.forEach(doc => {
+          Object.keys(doc).forEach(key => {
+            // Only include fields that have string values
+            if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
+              fieldSet.add(key);
+            }
+          });
+        });
+      });
+
+      const select = document.getElementById('node-label-field');
+      // Keep the first two default options (id, id:suffix)
+      const defaultOptions = select.innerHTML;
+
+      // Sort fields alphabetically, but prioritize common label fields
+      const priorityFields = ['name', 'name_fi', 'name_en', 'title', 'label', 'code'];
+      const sortedFields = Array.from(fieldSet)
+        .filter(f => f !== 'id') // id is already in defaults
+        .sort((a, b) => {
+          const aP = priorityFields.indexOf(a);
+          const bP = priorityFields.indexOf(b);
+          if (aP !== -1 && bP !== -1) return aP - bP;
+          if (aP !== -1) return -1;
+          if (bP !== -1) return 1;
+          return a.localeCompare(b);
+        });
+
+      select.innerHTML = defaultOptions;
+      sortedFields.forEach(field => {
+        const option = document.createElement('option');
+        option.value = field;
+        option.textContent = field;
+        select.appendChild(option);
+      });
+
+      // Auto-select a good default if available
+      const preferredDefault = priorityFields.find(f => fieldSet.has(f));
+      if (preferredDefault) {
+        select.value = preferredDefault;
+        nodeLabelField = preferredDefault;
+      }
+    }
+
+    // Get label for a document based on selected field
+    function getNodeLabel(doc) {
+      if (nodeLabelField === 'id') {
+        return doc.id;
+      } else if (nodeLabelField === 'id:suffix') {
+        return doc.id.split(':').pop() || doc.id;
+      } else {
+        const value = doc[nodeLabelField];
+        if (value !== undefined && value !== null) {
+          return String(value);
+        }
+        // Fallback to id suffix if field doesn't exist
+        return doc.id.split(':').pop() || doc.id;
+      }
+    }
+
+    // Update all node labels when field selection changes
+    function updateNodeLabels() {
+      nodeLabelField = document.getElementById('node-label-field').value;
+
+      // Update labels in all brane graphs
+      Object.keys(braneNodeElements).forEach(braneId => {
+        const nodeElements = braneNodeElements[braneId];
+        if (nodeElements) {
+          nodeElements.selectAll('text')
+            .text(d => getNodeLabel(d.document));
+        }
+      });
+    }
 
     // DOM elements
     const container = document.getElementById('branes-container');
@@ -3090,7 +3178,7 @@
         if (!expandedIds.has(d.id)) return;
         docMap[d.id] = {
           id: d.id,
-          label: d.name || d.id.split(':')[1],
+          label: getNodeLabel(d),
           type: d.type || 'unknown',
           document: d,
           isSearchMatch: matchingIds.has(d.id) // Highlight direct search matches

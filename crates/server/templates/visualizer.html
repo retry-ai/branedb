@@ -2770,15 +2770,18 @@
 
       // Use graph expand API to get connected nodes (for rendering edges)
       // This fetches nodes that the search results connect to
-      if (matchingDocIds.size > 0 && expansionDepth > 0) {
+      if (matchingDocIds.size > 0 && expansionDepth !== 0) {
         try {
+          // Respect user's expansion depth selection (-1 means unlimited, use 10 as practical max)
+          const expandDepth = expansionDepth < 0 ? 10 : expansionDepth;
+
           const expandResponse = await fetch(`/collections/${COLLECTION}/graph/expand`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               seeds: [...matchingDocIds],
-              depth: Math.min(expansionDepth, 3),  // Limit depth to avoid huge responses
-              max_nodes: 500
+              depth: expandDepth,
+              max_nodes: 1000
             })
           });
 

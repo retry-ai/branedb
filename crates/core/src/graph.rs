@@ -37,6 +37,58 @@ pub struct ExpandOptions {
     pub max_nodes: Option<usize>,
 }
 
+/// Direction for tree traversal
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum TraverseDirection {
+    /// Traverse up to root (follow parent references)
+    ToRoot,
+    /// Traverse down to leaves (find children)
+    ToLeaves,
+    /// Traverse both directions
+    Both,
+}
+
+impl Default for TraverseDirection {
+    fn default() -> Self {
+        TraverseDirection::Both
+    }
+}
+
+/// Options for tree traversal operations
+#[derive(Debug, Clone)]
+pub struct TreeTraverseOptions {
+    /// Direction to traverse
+    pub direction: TraverseDirection,
+    /// Field name containing parent reference (e.g., "parent")
+    pub parent_field: String,
+    /// Maximum depth to traverse (None = unlimited)
+    pub max_depth: Option<usize>,
+    /// Maximum nodes to return
+    pub max_nodes: Option<usize>,
+}
+
+impl Default for TreeTraverseOptions {
+    fn default() -> Self {
+        TreeTraverseOptions {
+            direction: TraverseDirection::Both,
+            parent_field: "parent".to_string(),
+            max_depth: Some(100),
+            max_nodes: Some(1000),
+        }
+    }
+}
+
+/// Result of tree traversal containing nodes and parent-child edges
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TreeResult {
+    pub nodes: Vec<GraphNode>,
+    pub edges: Vec<Edge>,
+    /// Path from seed to root (only for ToRoot direction with single seed)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root_path: Option<Vec<String>>,
+}
+
 impl Storage {
     /// Expand graph from seed nodes using BFS
     ///
@@ -135,6 +187,260 @@ impl Storage {
             nodes,
             edges: all_edges,
         })
+    }
+
+    /// Traverse a tree structure following parent field references
+    ///
+    /// This traverses documents that form a tree via a parent reference field.
+    /// Useful for hierarchical data like TOL classification trees.
+    ///
+    /// - `to_root`: follows parent references upward until root (parent is null/missing)
+    /// - `to_leaves`: finds all descendants by searching for nodes with matching parent
+    /// - `both`: combines both directions
+    pub fn tree_traverse(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+        options: &TreeTraverseOptions,
+    ) -> Result<TreeResult> {
+        let max_nodes = options.max_nodes.unwrap_or(1000);
+        let max_depth = options.max_depth.unwrap_or(100);
+
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut node_depths: HashMap<String, usize> = HashMap::new();
+        let mut edges: Vec<Edge> = Vec::new();
+        let mut root_path: Option<Vec<String>> = None;
+
+        // Initialize with seeds
+        for id in seed_ids {
+            visited.insert(id.clone());
+            node_depths.insert(id.clone(), 0);
+        }
+
+        // Traverse to root (follow parent references up)
+        if options.direction == TraverseDirection::ToRoot
+            || options.direction == TraverseDirection::Both
+        {
+            let path = self.traverse_to_root(
+                collection,
+                seed_ids,
+                &options.parent_field,
+                max_depth,
+                max_nodes,
+                &mut visited,
+                &mut node_depths,
+                &mut edges,
+            )?;
+
+            // Only set root_path for single seed ToRoot traversal
+            if seed_ids.len() == 1 && options.direction == TraverseDirection::ToRoot {
+                root_path = Some(path);
+            }
+        }
+
+        // Traverse to leaves (find children)
+        if options.direction == TraverseDirection::ToLeaves
+            || options.direction == TraverseDirection::Both
+        {
+            self.traverse_to_leaves(
+                collection,
+                seed_ids,
+                &options.parent_field,
+                max_depth,
+                max_nodes,
+                &mut visited,
+                &mut node_depths,
+                &mut edges,
+            )?;
+        }
+
+        // Load all documents
+        let doc_map = self.get_documents_batch(collection, &visited)?;
+
+        // Build nodes
+        let mut nodes = Vec::new();
+        for node_id in &visited {
+            let doc = doc_map.get(node_id);
+            let node_type = doc.and_then(|d| {
+                d.data
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            });
+
+            nodes.push(GraphNode {
+                id: node_id.clone(),
+                node_type,
+                document: doc.map(|d| d.data.clone()),
+                _depth: node_depths.get(node_id).copied(),
+                _is_hit: Some(seed_ids.contains(node_id)),
+            });
+        }
+
+        Ok(TreeResult {
+            nodes,
+            edges,
+            root_path,
+        })
+    }
+
+    /// Traverse up to root by following parent field references
+    #[allow(clippy::too_many_arguments)]
+    fn traverse_to_root(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+        parent_field: &str,
+        max_depth: usize,
+        max_nodes: usize,
+        visited: &mut HashSet<String>,
+        node_depths: &mut HashMap<String, usize>,
+        edges: &mut Vec<Edge>,
+    ) -> Result<Vec<String>> {
+        let mut path = seed_ids.to_vec();
+        let mut frontier: Vec<String> = seed_ids.to_vec();
+
+        for depth in 0..max_depth {
+            if frontier.is_empty() || visited.len() >= max_nodes {
+                break;
+            }
+
+            // Load documents for frontier to get parent references
+            let frontier_set: HashSet<String> = frontier.iter().cloned().collect();
+            let docs = self.get_documents_batch(collection, &frontier_set)?;
+
+            let mut next_frontier = Vec::new();
+
+            for node_id in &frontier {
+                if let Some(doc) = docs.get(node_id) {
+                    // Get parent ID from the parent field
+                    if let Some(parent_id) = doc.data.get(parent_field).and_then(|v| v.as_str()) {
+                        if !parent_id.is_empty() {
+                            // Add edge from child to parent
+                            edges.push(Edge {
+                                source: node_id.clone(),
+                                target: parent_id.to_string(),
+                                edge_type: "parent".to_string(),
+                            });
+
+                            // Add parent to frontier if not visited
+                            if visited.insert(parent_id.to_string()) {
+                                node_depths.insert(parent_id.to_string(), depth + 1);
+                                next_frontier.push(parent_id.to_string());
+                                path.push(parent_id.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+
+            frontier = next_frontier;
+        }
+
+        Ok(path)
+    }
+
+    /// Traverse down to leaves by finding nodes that reference seeds as parent
+    #[allow(clippy::too_many_arguments)]
+    fn traverse_to_leaves(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+        parent_field: &str,
+        max_depth: usize,
+        max_nodes: usize,
+        visited: &mut HashSet<String>,
+        node_depths: &mut HashMap<String, usize>,
+        edges: &mut Vec<Edge>,
+    ) -> Result<()> {
+        let mut frontier: Vec<String> = seed_ids.to_vec();
+
+        for depth in 0..max_depth {
+            if frontier.is_empty() || visited.len() >= max_nodes {
+                break;
+            }
+
+            // Find all children of frontier nodes
+            let children = self.find_children_batch(collection, &frontier, parent_field)?;
+
+            let mut next_frontier = Vec::new();
+
+            for (parent_id, child_ids) in children {
+                for child_id in child_ids {
+                    // Add edge from child to parent
+                    edges.push(Edge {
+                        source: child_id.clone(),
+                        target: parent_id.clone(),
+                        edge_type: "parent".to_string(),
+                    });
+
+                    // Add child to frontier if not visited
+                    if visited.insert(child_id.clone()) {
+                        node_depths.insert(child_id.clone(), depth + 1);
+                        next_frontier.push(child_id);
+
+                        if visited.len() >= max_nodes {
+                            break;
+                        }
+                    }
+                }
+
+                if visited.len() >= max_nodes {
+                    break;
+                }
+            }
+
+            frontier = next_frontier;
+        }
+
+        Ok(())
+    }
+
+    /// Find all documents that have a given parent ID
+    fn find_children_batch(
+        &self,
+        collection: &str,
+        parent_ids: &[String],
+        parent_field: &str,
+    ) -> Result<HashMap<String, Vec<String>>> {
+        if parent_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        // Use JSON extraction to find children
+        // SQLite's json_extract can query the parent field
+        let placeholders: String = (0..parent_ids.len())
+            .map(|i| format!("?{}", i + 2))
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let sql = format!(
+            "SELECT id, json_extract(data, '$.{}') as parent_id
+             FROM _documents
+             WHERE collection = ?1
+             AND json_extract(data, '$.{}') IN ({})",
+            parent_field, parent_field, placeholders
+        );
+
+        let mut params: Vec<String> = vec![collection.to_string()];
+        params.extend(parent_ids.iter().cloned());
+
+        let mut stmt = self.conn().prepare(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(params.iter()))?;
+
+        let mut children: HashMap<String, Vec<String>> = HashMap::new();
+
+        while let Some(row) = rows.next()? {
+            let child_id: String = row.get(0)?;
+            let parent_id: String = row.get(1)?;
+
+            children
+                .entry(parent_id)
+                .or_insert_with(Vec::new)
+                .push(child_id);
+        }
+
+        Ok(children)
     }
 
     /// OPTIMIZATION: Batch query edges for multiple nodes in a single database call

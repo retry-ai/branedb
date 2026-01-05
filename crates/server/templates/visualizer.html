@@ -2129,6 +2129,30 @@
     let discoveredTypes = new Set();
     let discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
 
+    // Node type colors for visualization
+    const typeColors = {
+      // Codebase types
+      function: '#238636',
+      class: '#a371f7',
+      type: '#58a6ff',
+      interface: '#f0883e',
+      // Company/PRH types
+      company: '#4ecca3',
+      domain: '#6e7681',
+      tol: '#f97316',
+      municipality: '#8b5cf6',
+      // Repository types
+      repository: '#ec4899',
+      contributor: '#14b8a6',
+      commit: '#6366f1',
+      issue: '#eab308',
+      release: '#22c55e',
+      file: '#64748b',
+      dependency: '#f43f5e',
+      // Default
+      default: '#8b949e'
+    };
+
     function openSettings() {
       document.getElementById('settings-panel').classList.add('open');
       populateTypeLabelConfig();
@@ -2222,7 +2246,7 @@
         const badge = document.createElement('span');
         badge.className = 'type-badge';
         badge.textContent = type;
-        badge.style.background = getTypeColor(type);
+        badge.style.background = typeColors[type] || typeColors.default || '#6e7681';
         badge.style.color = '#0d1117';
 
         // Field selector
@@ -2861,28 +2885,6 @@
       const currentBrane = filteredBranes[activeIndex];
       return currentBrane && headBrane && currentBrane.id === headBrane.id;
     }
-
-    const typeColors = {
-      // Codebase types
-      function: '#238636',
-      class: '#a371f7',
-      type: '#58a6ff',
-      interface: '#f0883e',
-      // Company/PRH types
-      company: '#4ecca3',
-      tol: '#f97316',
-      municipality: '#8b5cf6',
-      // Repository types
-      repository: '#ec4899',
-      contributor: '#14b8a6',
-      commit: '#6366f1',
-      issue: '#eab308',
-      release: '#22c55e',
-      file: '#64748b',
-      dependency: '#f43f5e',
-      // Default
-      default: '#8b949e'
-    };
 
     // State
     let filteredBranes = []; // Branes that have search results

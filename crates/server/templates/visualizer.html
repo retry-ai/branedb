@@ -2159,18 +2159,23 @@
         });
       }
 
+      console.log(`discoverTypesAndFields: allBranes.length=${allBranes.length}, filteredBranes.length=${filteredBranes.length}`);
+
       // Scan all branes
-      allBranes.forEach(brane => {
+      allBranes.forEach((brane, i) => {
+        console.log(`  allBranes[${i}]: docs.length=${brane.docs?.length || 0}`);
         brane.docs?.forEach(processDoc);
       });
 
       // Also scan filtered branes (may have injected docs)
-      filteredBranes.forEach(brane => {
+      filteredBranes.forEach((brane, i) => {
+        console.log(`  filteredBranes[${i}]: docs.length=${brane.docs?.length || 0}`);
         brane.docs?.forEach(processDoc);
       });
 
       // Also scan current D3 graph nodes if available
       const graphNodes = document.querySelectorAll('.node');
+      console.log(`  D3 graph nodes: ${graphNodes.length}`);
       graphNodes.forEach(node => {
         try {
           const data = d3.select(node).datum();
@@ -2182,19 +2187,32 @@
           }
         } catch (e) { /* ignore */ }
       });
+
+      console.log(`  Result: types=${[...discoveredTypes].join(',')}, fields=${discoveredFields.size}`);
     }
 
     // Populate the type-specific label configuration UI
     function populateTypeLabelConfig() {
       discoverTypesAndFields();
 
+      console.log('populateTypeLabelConfig: discoveredTypes =', [...discoveredTypes]);
+      console.log('populateTypeLabelConfig: discoveredFields =', [...discoveredFields]);
+
       const container = document.getElementById('type-label-config');
-      if (!container) return;
+      if (!container) {
+        console.log('populateTypeLabelConfig: container not found!');
+        return;
+      }
 
       container.innerHTML = '';
 
       // Sort types alphabetically
       const sortedTypes = [...discoveredTypes].sort();
+
+      if (sortedTypes.length === 0) {
+        container.innerHTML = '<p style="color: #8b949e; font-size: 12px;">No node types detected yet. Search for nodes first.</p>';
+        return;
+      }
 
       sortedTypes.forEach(type => {
         const row = document.createElement('div');
@@ -3305,9 +3323,9 @@
 
           if (result.error || !result.nodes) continue;
 
-          console.log(`Smart expansion (${field}): added ${result.nodes.length} hierarchy nodes`);
+          console.log(`Smart expansion (${field}): ${result.nodes.length} hierarchy nodes`);
 
-          // Inject tree nodes into head brane
+          // Inject tree nodes into head brane (if not already present)
           const existingDocIds = new Set(headBrane.docs.map(d => d.id));
           let injectedCount = 0;
 
@@ -3333,20 +3351,19 @@
             }
           }
 
-          // Add tree nodes to filtered results
-          if (injectedCount > 0) {
-            const braneResult = braneResults.find(r => r.brane === headBrane);
-            if (braneResult) {
-              result.nodes.forEach(n => {
-                braneResult.expandedIds.add(n.id);
-                filteredNodeIds.add(n.id);
-              });
-              headBrane._expandedIds = braneResult.expandedIds;
-            }
-
-            // Re-render to show the expanded hierarchy
-            renderFilteredBranes();
+          // Always add tree nodes to filtered results (even if already in brane)
+          // This ensures repeat searches show the full tree
+          const braneResult = braneResults.find(r => r.brane === headBrane);
+          if (braneResult) {
+            result.nodes.forEach(n => {
+              braneResult.expandedIds.add(n.id);
+              filteredNodeIds.add(n.id);
+            });
+            headBrane._expandedIds = braneResult.expandedIds;
           }
+
+          // Re-render to show the expanded hierarchy
+          renderFilteredBranes();
         } catch (err) {
           console.error(`Smart expansion failed for field ${field}:`, err);
         }

@@ -2713,8 +2713,8 @@
       }).map(d => d.id);
     }
 
-    // Main search function
-    function performSearch() {
+    // Main search function - uses server-side FTS5 search
+    async function performSearch() {
       const query = document.getElementById('search').value.trim();
       const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
 
@@ -2725,10 +2725,44 @@
 
       currentSearchQuery = query;
 
-      // Find matching nodes and expand in each brane
+      // Use server-side FTS5 search to find matching document IDs
+      // This properly handles special characters like dots, hyphens, etc.
+      let matchingDocIds;
+      try {
+        const response = await fetch(`/admin/api/visualizer/${COLLECTION}/search?q=${encodeURIComponent(query)}`);
+        const result = await response.json();
+
+        if (result.error) {
+          clearBranePanels();
+          emptyStateOverlay.classList.remove('hidden');
+          emptyStateOverlay.querySelector('p').textContent = 'Search failed: ' + result.error;
+          return;
+        }
+
+        matchingDocIds = new Set(result.hits.map(h => h.id));
+
+        if (matchingDocIds.size === 0) {
+          clearBranePanels();
+          emptyStateOverlay.classList.remove('hidden');
+          emptyStateOverlay.querySelector('p').textContent = 'No nodes found matching "' + query + '"';
+          return;
+        }
+      } catch (err) {
+        console.error('Search API error:', err);
+        // Fall back to client-side search if API fails
+        matchingDocIds = new Set();
+        allBranes.forEach(brane => {
+          findMatchingNodes(brane, query).forEach(id => matchingDocIds.add(id));
+        });
+      }
+
+      // Find matching nodes in loaded branes and expand
       const braneResults = [];
       allBranes.forEach(brane => {
-        const matchingIds = findMatchingNodes(brane, query);
+        // Filter to IDs that exist in this brane AND match the search
+        const braneDocIds = new Set(brane.docs.map(d => d.id));
+        const matchingIds = [...matchingDocIds].filter(id => braneDocIds.has(id));
+
         if (matchingIds.length === 0) return;
 
         const adjacency = buildAdjacencyMap(brane);
@@ -2742,10 +2776,10 @@
       });
 
       if (braneResults.length === 0) {
-        // No results - show empty state with message
+        // Results exist but not in loaded branes - show helpful message
         clearBranePanels();
         emptyStateOverlay.classList.remove('hidden');
-        emptyStateOverlay.querySelector('p').textContent = 'No nodes found matching "' + query + '"';
+        emptyStateOverlay.querySelector('p').textContent = `Found ${matchingDocIds.size} matches, but they are not in the loaded snapshots. Try "Show All Snapshots" first.`;
         return;
       }
 

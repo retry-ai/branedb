@@ -46,6 +46,7 @@ pub fn router() -> Router<AppState> {
         // Visualizer data API
         .route("/api/visualizer/:collection", get(visualizer_data))
         .route("/api/visualizer/:collection/commit", post(visualizer_commit))
+        .route("/api/visualizer/:collection/search", get(visualizer_search))
         // Static files
         .nest_service("/static", ServeDir::new("static"))
 }
@@ -510,6 +511,64 @@ async fn visualizer_commit(
             "ok": false,
             "message": format!("Failed to commit snapshot: {}", e)
         })),
+    }
+}
+
+/// Search query for visualizer
+#[derive(Debug, Deserialize)]
+struct VisualizerSearchQuery {
+    q: String,
+}
+
+/// Search documents for the visualizer using FTS5
+///
+/// Returns matching document IDs so the visualizer can highlight them
+async fn visualizer_search(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Query(query): Query<VisualizerSearchQuery>,
+) -> Response {
+    use branedb_core::SearchOptions;
+
+    let db = state.db.lock().unwrap();
+
+    // Check if collection exists
+    if db.get_collection(&collection).is_err() {
+        return Json(json!({ "error": "Collection not found" })).into_response();
+    }
+
+    // Search using FTS5 (handles special characters like dots, hyphens)
+    let options = SearchOptions {
+        limit: Some(1000), // Return up to 1000 matching IDs
+        ..Default::default()
+    };
+
+    match db.search(&collection, &query.q, options) {
+        Ok(result) => {
+            // Return just the IDs and basic info for visualization
+            let hits: Vec<serde_json::Value> = result
+                .hits
+                .into_iter()
+                .map(|hit| {
+                    json!({
+                        "id": hit.id,
+                        "score": hit.score,
+                        "document": hit.document
+                    })
+                })
+                .collect();
+
+            Json(json!({
+                "found": result.found,
+                "hits": hits,
+                "search_time_ms": result.search_time_ms
+            }))
+            .into_response()
+        }
+        Err(e) => Json(json!({
+            "error": format!("Search failed: {}", e)
+        }))
+        .into_response(),
     }
 }
 

@@ -1946,9 +1946,9 @@
           <label>Expansion depth</label>
           <select id="expansion-depth">
             <option value="0">Direct matches only</option>
-            <option value="1">1 hop</option>
+            <option value="1" selected>1 hop</option>
             <option value="2">2 hops</option>
-            <option value="3" selected>3 hops</option>
+            <option value="3">3 hops</option>
             <option value="5">5 hops</option>
             <option value="-1">Unlimited</option>
           </select>
@@ -3297,15 +3297,12 @@
       currentSearchQuery = '';
       selectedNode = null;
       selectedStringDocId = null;
-      // Instead of showing empty state, show all snapshots
-      if (allBranes.length > 0) {
-        executeShowAllBranes();
-      } else {
-        filteredBranes = [];
-        filteredNodeIds = new Set();
-        clearBranePanels();
-        document.getElementById('empty-state-overlay').classList.remove('hidden');
-      }
+      // Show empty state - node count is too massive to show all
+      filteredBranes = [];
+      filteredNodeIds = new Set();
+      clearBranePanels();
+      document.getElementById('empty-state-overlay').classList.remove('hidden');
+      document.querySelector('#empty-state-overlay p').textContent = 'Search for nodes to visualize';
     }
 
     // Tree traversal function - uses server-side tree API
@@ -3427,41 +3424,66 @@
 
           console.log(`Tree traversal injected ${injectedCount} docs and ${edgesAdded} edges`);
 
-          // Now perform search-like visualization with all tree nodes as matches
+          // APPEND tree nodes to current visualization (don't replace)
           const treeNodeIds = new Set(result.nodes.map(n => n.id));
 
-          // Find matching nodes in loaded branes and expand
-          const braneResults = [];
-          allBranes.forEach(brane => {
-            const braneDocIds = new Set(brane.docs.map(d => d.id));
-            const matchingIds = [...treeNodeIds].filter(id => braneDocIds.has(id));
+          // If we have an active visualization, add tree nodes to it
+          if (filteredBranes.length > 0) {
+            // Add tree nodes to the existing expanded IDs
+            filteredBranes.forEach(brane => {
+              if (!brane._expandedIds) brane._expandedIds = new Set();
+              if (!brane._matchingIds) brane._matchingIds = new Set();
 
-            if (matchingIds.length === 0) return;
+              // Add tree nodes to expanded set
+              treeNodeIds.forEach(id => {
+                // Check if node exists in this brane's docs
+                if (brane.docs.some(d => d.id === id)) {
+                  brane._expandedIds.add(id);
+                }
+              });
 
-            const adjacency = buildAdjacencyMap(brane);
-            const expandedIds = expandHops(matchingIds, adjacency, 0); // No extra expansion - tree already expanded
-
-            braneResults.push({
-              brane: brane,
-              matchingIds: new Set([nodeId]), // Original seed is the "match"
-              expandedIds: expandedIds
+              // Mark seed as a match
+              brane._matchingIds.add(nodeId);
             });
-          });
 
-          if (braneResults.length === 0) {
-            return;
+            // Update global filteredNodeIds
+            treeNodeIds.forEach(id => filteredNodeIds.add(id));
+
+            // Re-render to show the added nodes
+            renderFilteredBranes();
+          } else {
+            // No current visualization - create one with just the tree nodes
+            const braneResults = [];
+            allBranes.forEach(brane => {
+              const braneDocIds = new Set(brane.docs.map(d => d.id));
+              const matchingIds = [...treeNodeIds].filter(id => braneDocIds.has(id));
+
+              if (matchingIds.length === 0) return;
+
+              braneResults.push({
+                brane: brane,
+                matchingIds: new Set([nodeId]),
+                expandedIds: new Set(matchingIds)
+              });
+            });
+
+            if (braneResults.length === 0) {
+              return;
+            }
+
+            filteredBranes = braneResults.map(r => r.brane);
+            filteredNodeIds = new Set();
+            braneResults.forEach(r => r.expandedIds.forEach(id => filteredNodeIds.add(id)));
+
+            filteredBranes.forEach((brane, i) => {
+              brane._expandedIds = braneResults[i].expandedIds;
+              brane._matchingIds = braneResults[i].matchingIds;
+            });
+
+            activeIndex = filteredBranes.length - 1;
+            activeBraneId = filteredBranes[activeIndex].id;
+            renderFilteredBranes();
           }
-
-          // Build filtered branes and node set
-          filteredBranes = braneResults.map(r => r.brane);
-          filteredNodeIds = new Set();
-          braneResults.forEach(r => r.expandedIds.forEach(id => filteredNodeIds.add(id)));
-
-          // Store per-brane expanded IDs for rendering
-          filteredBranes.forEach((brane, i) => {
-            brane._expandedIds = braneResults[i].expandedIds;
-            brane._matchingIds = braneResults[i].matchingIds;
-          });
 
           // Update UI
           document.getElementById('empty-state-overlay').classList.add('hidden');

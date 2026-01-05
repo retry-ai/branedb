@@ -2768,6 +2768,39 @@
 
       const matchingDocIds = new Set(searchResultsById.keys());
 
+      // Use graph expand API to get connected nodes (for rendering edges)
+      // This fetches nodes that the search results connect to
+      if (matchingDocIds.size > 0 && expansionDepth > 0) {
+        try {
+          const expandResponse = await fetch(`/collections/${COLLECTION}/graph/expand`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              seeds: [...matchingDocIds],
+              depth: Math.min(expansionDepth, 3),  // Limit depth to avoid huge responses
+              max_nodes: 500
+            })
+          });
+
+          if (expandResponse.ok) {
+            const expandResult = await expandResponse.json();
+
+            // Add expanded nodes to our results
+            if (expandResult.nodes) {
+              for (const node of expandResult.nodes) {
+                if (!searchResultsById.has(node.id)) {
+                  searchResultsById.set(node.id, { id: node.id, ...node.data });
+                }
+              }
+            }
+
+            console.log(`Graph expand returned ${expandResult.nodes?.length || 0} nodes, ${expandResult.edges?.length || 0} edges`);
+          }
+        } catch (err) {
+          console.warn('Graph expand failed, edges may be incomplete:', err);
+        }
+      }
+
       // Inject missing documents into the head brane (most recent snapshot)
       // This allows visualizing documents that weren't in the initial 100k load
       if (allBranes.length > 0) {
@@ -2775,15 +2808,54 @@
         const loadedIds = new Set(headBrane.docs.map(d => d.id));
 
         let injectedCount = 0;
+        const newEdges = [];
+
         searchResultsById.forEach((doc, id) => {
           if (!loadedIds.has(id)) {
             headBrane.docs.push(doc);
+            loadedIds.add(id);  // Track newly added IDs
             injectedCount++;
+          }
+
+          // Build edges from this document's edge fields
+          // Check any array fields with string IDs that look like document references
+          for (const [fieldName, fieldValue] of Object.entries(doc)) {
+            if (fieldName === 'id') continue;
+
+            // Check if it's an array of strings (potential edge targets)
+            if (Array.isArray(fieldValue)) {
+              for (const target of fieldValue) {
+                if (typeof target === 'string' && target.includes(':')) {
+                  // Looks like a document ID - add edge
+                  newEdges.push({
+                    source: id,
+                    target: target,
+                    type: fieldName
+                  });
+                }
+              }
+            }
           }
         });
 
-        if (injectedCount > 0) {
-          console.log(`Injected ${injectedCount} search results into head brane for visualization`);
+        // Add edges where both endpoints are now loaded
+        const allLoadedIds = new Set(headBrane.docs.map(d => d.id));
+        const existingEdgeKeys = new Set(
+          (headBrane.edges || []).map(e => `${e.source}->${e.target}:${e.type}`)
+        );
+
+        let edgesAdded = 0;
+        for (const edge of newEdges) {
+          const edgeKey = `${edge.source}->${edge.target}:${edge.type}`;
+          if (allLoadedIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
+            headBrane.edges = headBrane.edges || [];
+            headBrane.edges.push(edge);
+            edgesAdded++;
+          }
+        }
+
+        if (injectedCount > 0 || edgesAdded > 0) {
+          console.log(`Injected ${injectedCount} docs and ${edgesAdded} edges into head brane`);
         }
       }
 

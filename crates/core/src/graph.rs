@@ -300,36 +300,14 @@ impl Storage {
         let mut path = seed_ids.to_vec();
         let mut frontier: Vec<String> = seed_ids.to_vec();
 
-        eprintln!(
-            "[tree_traverse_to_root] Starting: seeds={:?}, parent_field={}, max_depth={}",
-            seed_ids, parent_field, max_depth
-        );
-
         for depth in 0..max_depth {
             if frontier.is_empty() || visited.len() >= max_nodes {
-                eprintln!(
-                    "[tree_traverse_to_root] Stopping at depth {}: frontier_empty={}, visited={}",
-                    depth,
-                    frontier.is_empty(),
-                    visited.len()
-                );
                 break;
             }
-
-            eprintln!(
-                "[tree_traverse_to_root] Depth {}: frontier={:?}",
-                depth, frontier
-            );
 
             // Load documents for frontier to get parent references
             let frontier_set: HashSet<String> = frontier.iter().cloned().collect();
             let docs = self.get_documents_batch(collection, &frontier_set)?;
-
-            eprintln!(
-                "[tree_traverse_to_root] Loaded {} docs for {} frontier nodes",
-                docs.len(),
-                frontier_set.len()
-            );
 
             let mut next_frontier = Vec::new();
 
@@ -338,13 +316,7 @@ impl Storage {
                     // Get parent ID from the parent field
                     // Support both string fields ("parent": "tol:123") and
                     // array fields ("child_of": ["tol:123"])
-                    let field_value = doc.data.get(parent_field);
-                    eprintln!(
-                        "[tree_traverse_to_root] Node {}: field '{}' = {:?}",
-                        node_id, parent_field, field_value
-                    );
-
-                    let parent_id: Option<String> = field_value.and_then(|v| {
+                    let parent_id: Option<String> = doc.data.get(parent_field).and_then(|v| {
                             // If it's a string, use it directly
                             if let Some(s) = v.as_str() {
                                 if !s.is_empty() {
@@ -364,16 +336,7 @@ impl Storage {
                             None
                         });
 
-                    eprintln!(
-                        "[tree_traverse_to_root] Node {}: extracted parent_id = {:?}",
-                        node_id, parent_id
-                    );
-
                     if let Some(parent_id) = parent_id {
-                        eprintln!(
-                            "[tree_traverse_to_root] Adding edge {} -> {} and parent to frontier",
-                            node_id, parent_id
-                        );
                         // Add edge from child to parent
                         edges.push(Edge {
                             source: node_id.clone(),
@@ -388,11 +351,6 @@ impl Storage {
                             path.push(parent_id);
                         }
                     }
-                } else {
-                    eprintln!(
-                        "[tree_traverse_to_root] No document found for node {}",
-                        node_id
-                    );
                 }
             }
 

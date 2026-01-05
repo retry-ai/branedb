@@ -2162,10 +2162,14 @@
       document.getElementById('settings-panel').classList.remove('open');
     }
 
+    // Track fields per node type for filtered dropdowns
+    let fieldsPerType = {};
+
     // Discover all node types and fields from loaded data
     function discoverTypesAndFields() {
       discoveredTypes.clear();
       discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
+      fieldsPerType = {};
 
       // Helper to process a doc
       function processDoc(doc) {
@@ -2174,32 +2178,34 @@
         const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
         if (nodeType && nodeType !== 'unknown') {
           discoveredTypes.add(nodeType);
-        }
-        // Discover fields
-        Object.keys(doc).forEach(key => {
-          if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
-            discoveredFields.add(key);
+
+          // Initialize fields set for this type
+          if (!fieldsPerType[nodeType]) {
+            fieldsPerType[nodeType] = new Set(['id', 'id:suffix']);
           }
-        });
+
+          // Track fields for this specific type
+          Object.keys(doc).forEach(key => {
+            if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
+              discoveredFields.add(key);
+              fieldsPerType[nodeType].add(key);
+            }
+          });
+        }
       }
 
-      console.log(`discoverTypesAndFields: allBranes.length=${allBranes.length}, filteredBranes.length=${filteredBranes.length}`);
-
       // Scan all branes
-      allBranes.forEach((brane, i) => {
-        console.log(`  allBranes[${i}]: docs.length=${brane.docs?.length || 0}`);
+      allBranes.forEach(brane => {
         brane.docs?.forEach(processDoc);
       });
 
       // Also scan filtered branes (may have injected docs)
-      filteredBranes.forEach((brane, i) => {
-        console.log(`  filteredBranes[${i}]: docs.length=${brane.docs?.length || 0}`);
+      filteredBranes.forEach(brane => {
         brane.docs?.forEach(processDoc);
       });
 
       // Also scan current D3 graph nodes if available
       const graphNodes = document.querySelectorAll('.node');
-      console.log(`  D3 graph nodes: ${graphNodes.length}`);
       graphNodes.forEach(node => {
         try {
           const data = d3.select(node).datum();
@@ -2211,22 +2217,14 @@
           }
         } catch (e) { /* ignore */ }
       });
-
-      console.log(`  Result: types=${[...discoveredTypes].join(',')}, fields=${discoveredFields.size}`);
     }
 
     // Populate the type-specific label configuration UI
     function populateTypeLabelConfig() {
       discoverTypesAndFields();
 
-      console.log('populateTypeLabelConfig: discoveredTypes =', [...discoveredTypes]);
-      console.log('populateTypeLabelConfig: discoveredFields =', [...discoveredFields]);
-
       const container = document.getElementById('type-label-config');
-      if (!container) {
-        console.log('populateTypeLabelConfig: container not found!');
-        return;
-      }
+      if (!container) return;
 
       container.innerHTML = '';
 
@@ -2254,8 +2252,9 @@
         select.dataset.type = type;
         select.onchange = () => updateTypeLabelConfig(type, select.value);
 
-        // Add field options
-        const sortedFields = [...discoveredFields].sort();
+        // Add field options - only show fields that exist for this type
+        const typeFields = fieldsPerType[type] || discoveredFields;
+        const sortedFields = [...typeFields].sort();
         sortedFields.forEach(field => {
           const option = document.createElement('option');
           option.value = field;
@@ -2943,11 +2942,18 @@
       nodeLabelField = defaultLabelField;
 
       // Update labels in all brane graphs
+      // braneNodeElements[braneId] is an object mapping nodeId -> DOM element
       Object.keys(braneNodeElements).forEach(braneId => {
-        const nodeElements = braneNodeElements[braneId];
-        if (nodeElements) {
-          nodeElements.selectAll('text')
-            .text(d => getNodeLabel(d.document));
+        const nodeMap = braneNodeElements[braneId];
+        if (nodeMap && typeof nodeMap === 'object') {
+          Object.values(nodeMap).forEach(nodeElement => {
+            const nodeSelection = d3.select(nodeElement);
+            const data = nodeSelection.datum();
+            if (data && data.document) {
+              nodeSelection.select('text')
+                .text(getNodeLabel(data.document));
+            }
+          });
         }
       });
     }

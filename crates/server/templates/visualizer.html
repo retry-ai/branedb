@@ -3358,11 +3358,16 @@
       }
 
       try {
+        // For tree traversal, max_depth meaning differs by direction:
+        // - to_root: traverse full path to root (always use 100)
+        // - to_leaves/both: use expansion depth setting to limit spread
+        const treeMaxDepth = direction === 'to_root' ? 100 : (expansionDepth < 0 ? 100 : expansionDepth);
+
         const params = new URLSearchParams({
           seeds: nodeId,
           direction: direction,
           parent_field: parentField,
-          max_depth: expansionDepth < 0 ? 100 : expansionDepth,
+          max_depth: treeMaxDepth,
           max_nodes: 500
         });
 

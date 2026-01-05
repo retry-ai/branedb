@@ -634,15 +634,10 @@ async fn visualizer_tree_traverse(
 
     let options = TreeTraverseOptions {
         direction,
-        parent_field: query.parent_field.clone(),
+        parent_field: query.parent_field,
         max_depth: query.max_depth,
         max_nodes: query.max_nodes,
     };
-
-    eprintln!(
-        "[tree_traverse_api] collection={}, seeds={:?}, direction={:?}, parent_field={}",
-        collection, seed_ids, options.direction, query.parent_field
-    );
 
     match db.tree_traverse(&collection, &seed_ids, options) {
         Ok(result) => {

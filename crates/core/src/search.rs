@@ -68,6 +68,20 @@ impl SortSpec {
     }
 }
 
+/// Escape a query string for FTS5 MATCH
+///
+/// FTS5 has special syntax characters (-, ., *, ", (, ), etc.) that can cause
+/// query parsing errors. This function wraps the query in double quotes to
+/// make it a phrase search where all characters are treated literally.
+///
+/// Internal double quotes are escaped by doubling them.
+fn escape_fts5_query(query: &str) -> String {
+    // Escape internal double quotes by doubling them
+    let escaped = query.replace('"', "\"\"");
+    // Wrap in double quotes to make it a phrase search
+    format!("\"{}\"", escaped)
+}
+
 impl Storage {
     /// Index a document for full-text search
     pub fn index_document(&self, collection: &str, doc: &Document) -> Result<()> {
@@ -111,6 +125,9 @@ impl Storage {
         let limit = options.limit.unwrap_or(20);
         let offset = options.offset.unwrap_or(0);
 
+        // Escape query for FTS5 to handle special characters like dots, hyphens, etc.
+        let escaped_query = escape_fts5_query(query);
+
         // Parse filter if provided
         let filter = if let Some(filter_str) = &options.filter_by {
             Some(FilterOp::parse(filter_str).map_err(crate::Error::InvalidSchema)?)
@@ -152,12 +169,18 @@ impl Storage {
 
         if needs_rust_pagination {
             // Fall back to in-memory pagination for complex cases
-            self.search_with_rust_pagination(collection, query, &filter, &sort_spec, pagination)
+            self.search_with_rust_pagination(
+                collection,
+                &escaped_query,
+                &filter,
+                &sort_spec,
+                pagination,
+            )
         } else {
             // OPTIMIZATION: Use SQL-side pagination with LEFT JOIN for PageRank
             self.search_with_sql_pagination(
                 collection,
-                query,
+                &escaped_query,
                 sort_type,
                 sort_descending,
                 pagination,

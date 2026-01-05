@@ -22,7 +22,9 @@ pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
 pub use document::Document;
 pub use error::{Error, Result};
 pub use facet::{FacetCount, FacetResult};
-pub use graph::{Edge, ExpandOptions, GraphNode, Subgraph};
+pub use graph::{
+    Edge, ExpandOptions, GraphNode, Subgraph, TraverseDirection, TreeResult, TreeTraverseOptions,
+};
 pub use path::{PathNode, PathPattern, PathResult};
 pub use search::{SearchHit, SearchOptions, SearchResult};
 pub use storage::StorageConfig;
@@ -354,6 +356,34 @@ impl Brane {
         options: ExpandOptions,
     ) -> Result<Subgraph> {
         self.storage.expand(collection, seed_ids, &options)
+    }
+
+    /// Traverse a tree structure following parent field references
+    ///
+    /// This traverses documents that form a tree via a parent reference field.
+    /// Useful for hierarchical data like TOL classification trees.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // Traverse up to root from a specific TOL code
+    /// let result = db.tree_traverse(
+    ///     "entities",
+    ///     &["tol:62010".to_string()],
+    ///     TreeTraverseOptions {
+    ///         direction: TraverseDirection::ToRoot,
+    ///         parent_field: "parent".to_string(),
+    ///         ..Default::default()
+    ///     },
+    /// )?;
+    /// // result.root_path contains: ["tol:62010", "tol:620", "tol:62", "tol:6", ...]
+    /// ```
+    pub fn tree_traverse(
+        &self,
+        collection: &str,
+        seed_ids: &[String],
+        options: TreeTraverseOptions,
+    ) -> Result<TreeResult> {
+        self.storage.tree_traverse(collection, seed_ids, &options)
     }
 
     // Path pattern operations
@@ -1082,6 +1112,165 @@ mod tests {
 
         // Should stop at or near the limit
         assert!(subgraph.nodes.len() <= 4); // Allow slight overshoot due to BFS batch
+    }
+
+    #[test]
+    fn test_tree_traverse_to_root() {
+        // Test traversing up a tree hierarchy via parent references
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "tree".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Create a simple tree: A (root) -> B -> C -> D (leaf)
+        db.insert_document(
+            "tree",
+            Document {
+                id: "A".to_string(),
+                data: json!({"name": "Root", "type": "tol"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tree",
+            Document {
+                id: "B".to_string(),
+                data: json!({"name": "Level 1", "type": "tol", "parent": "A"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tree",
+            Document {
+                id: "C".to_string(),
+                data: json!({"name": "Level 2", "type": "tol", "parent": "B"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tree",
+            Document {
+                id: "D".to_string(),
+                data: json!({"name": "Leaf", "type": "tol", "parent": "C"}),
+            },
+        )
+        .unwrap();
+
+        // Traverse from D to root
+        let result = db
+            .tree_traverse(
+                "tree",
+                &["D".to_string()],
+                TreeTraverseOptions {
+                    direction: TraverseDirection::ToRoot,
+                    parent_field: "parent".to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // Should find all 4 nodes
+        assert_eq!(result.nodes.len(), 4);
+
+        // Should have the root path
+        let root_path = result.root_path.unwrap();
+        assert_eq!(root_path, vec!["D", "C", "B", "A"]);
+
+        // Should have 3 parent edges
+        assert_eq!(result.edges.len(), 3);
+    }
+
+    #[test]
+    fn test_tree_traverse_to_leaves() {
+        // Test traversing down a tree hierarchy to find children
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "tree".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Create a tree with multiple children:
+        //        A
+        //       / \
+        //      B   C
+        //     / \
+        //    D   E
+        db.insert_document(
+            "tree",
+            Document {
+                id: "A".to_string(),
+                data: json!({"name": "Root", "type": "tol"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tree",
+            Document {
+                id: "B".to_string(),
+                data: json!({"name": "Child 1", "type": "tol", "parent": "A"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tree",
+            Document {
+                id: "C".to_string(),
+                data: json!({"name": "Child 2", "type": "tol", "parent": "A"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tree",
+            Document {
+                id: "D".to_string(),
+                data: json!({"name": "Grandchild 1", "type": "tol", "parent": "B"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tree",
+            Document {
+                id: "E".to_string(),
+                data: json!({"name": "Grandchild 2", "type": "tol", "parent": "B"}),
+            },
+        )
+        .unwrap();
+
+        // Traverse from root to leaves
+        let result = db
+            .tree_traverse(
+                "tree",
+                &["A".to_string()],
+                TreeTraverseOptions {
+                    direction: TraverseDirection::ToLeaves,
+                    parent_field: "parent".to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // Should find all 5 nodes
+        assert_eq!(result.nodes.len(), 5);
+
+        // Should have 4 edges (A->B, A->C, B->D, B->E)
+        assert_eq!(result.edges.len(), 4);
+
+        // root_path should be None for ToLeaves
+        assert!(result.root_path.is_none());
     }
 
     #[test]

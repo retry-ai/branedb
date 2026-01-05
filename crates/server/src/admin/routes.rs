@@ -47,6 +47,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/visualizer/:collection", get(visualizer_data))
         .route("/api/visualizer/:collection/commit", post(visualizer_commit))
         .route("/api/visualizer/:collection/search", get(visualizer_search))
+        .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
         // Static files
         .nest_service("/static", ServeDir::new("static"))
 }
@@ -567,6 +568,115 @@ async fn visualizer_search(
         }
         Err(e) => Json(json!({
             "error": format!("Search failed: {}", e)
+        }))
+        .into_response(),
+    }
+}
+
+/// Query parameters for tree traversal
+#[derive(Debug, Deserialize)]
+struct TreeTraverseQuery {
+    /// Comma-separated list of seed node IDs
+    seeds: String,
+    /// Direction: "to_root", "to_leaves", or "both"
+    #[serde(default = "default_direction")]
+    direction: String,
+    /// Field name containing parent reference
+    #[serde(default = "default_parent_field")]
+    parent_field: String,
+    /// Maximum traversal depth
+    max_depth: Option<usize>,
+    /// Maximum nodes to return
+    max_nodes: Option<usize>,
+}
+
+fn default_direction() -> String {
+    "both".to_string()
+}
+
+fn default_parent_field() -> String {
+    "parent".to_string()
+}
+
+/// Traverse a tree structure following parent field references
+async fn visualizer_tree_traverse(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Query(query): Query<TreeTraverseQuery>,
+) -> Response {
+    use branedb_core::{TraverseDirection, TreeTraverseOptions};
+
+    let db = state.db.lock().unwrap();
+
+    // Check if collection exists
+    if db.get_collection(&collection).is_err() {
+        return Json(json!({ "error": "Collection not found" })).into_response();
+    }
+
+    // Parse seed IDs
+    let seed_ids: Vec<String> = query
+        .seeds
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    if seed_ids.is_empty() {
+        return Json(json!({ "error": "No seed IDs provided" })).into_response();
+    }
+
+    // Parse direction
+    let direction = match query.direction.as_str() {
+        "to_root" => TraverseDirection::ToRoot,
+        "to_leaves" => TraverseDirection::ToLeaves,
+        _ => TraverseDirection::Both,
+    };
+
+    let options = TreeTraverseOptions {
+        direction,
+        parent_field: query.parent_field,
+        max_depth: query.max_depth,
+        max_nodes: query.max_nodes,
+    };
+
+    match db.tree_traverse(&collection, &seed_ids, options) {
+        Ok(result) => {
+            // Convert to JSON response
+            let nodes: Vec<serde_json::Value> = result
+                .nodes
+                .into_iter()
+                .map(|node| {
+                    json!({
+                        "id": node.id,
+                        "type": node.node_type,
+                        "document": node.document,
+                        "_depth": node._depth,
+                        "_is_hit": node._is_hit
+                    })
+                })
+                .collect();
+
+            let edges: Vec<serde_json::Value> = result
+                .edges
+                .into_iter()
+                .map(|edge| {
+                    json!({
+                        "source": edge.source,
+                        "target": edge.target,
+                        "type": edge.edge_type
+                    })
+                })
+                .collect();
+
+            Json(json!({
+                "nodes": nodes,
+                "edges": edges,
+                "root_path": result.root_path
+            }))
+            .into_response()
+        }
+        Err(e) => Json(json!({
+            "error": format!("Tree traversal failed: {}", e)
         }))
         .into_response(),
     }

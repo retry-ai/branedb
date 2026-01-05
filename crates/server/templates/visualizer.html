@@ -1962,16 +1962,6 @@
           </select>
         </div>
       </div>
-      <div class="search-options">
-        <div class="option-group" style="flex: 2;">
-          <label>Node label</label>
-          <select id="node-label-field" onchange="updateNodeLabels()">
-            <option value="id">ID</option>
-            <option value="id:suffix">ID (suffix only)</option>
-            <!-- Dynamic fields will be added here -->
-          </select>
-        </div>
-      </div>
       <div class="btn-group">
         <button class="primary" onclick="performSearch()">Search</button>
         <button onclick="clearSearch()">Clear</button>
@@ -2153,38 +2143,45 @@
       discoveredTypes.clear();
       discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
 
-      // Look at both allBranes and filteredBranes to catch all loaded data
-      const branesToScan = filteredBranes.length > 0 ? filteredBranes : allBranes;
-
-      branesToScan.forEach(brane => {
-        brane.docs?.forEach(doc => {
-          // Discover type from 'type' field or ID prefix
-          const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
+      // Helper to process a doc
+      function processDoc(doc) {
+        if (!doc) return;
+        // Discover type from 'type' field or ID prefix
+        const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
+        if (nodeType && nodeType !== 'unknown') {
           discoveredTypes.add(nodeType);
-
-          // Discover fields
-          Object.keys(doc).forEach(key => {
-            if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
-              discoveredFields.add(key);
-            }
-          });
-        });
-      });
-
-      // Also scan allBranes if we only looked at filtered
-      if (filteredBranes.length > 0) {
-        allBranes.forEach(brane => {
-          brane.docs?.forEach(doc => {
-            const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
-            discoveredTypes.add(nodeType);
-            Object.keys(doc).forEach(key => {
-              if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
-                discoveredFields.add(key);
-              }
-            });
-          });
+        }
+        // Discover fields
+        Object.keys(doc).forEach(key => {
+          if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
+            discoveredFields.add(key);
+          }
         });
       }
+
+      // Scan all branes
+      allBranes.forEach(brane => {
+        brane.docs?.forEach(processDoc);
+      });
+
+      // Also scan filtered branes (may have injected docs)
+      filteredBranes.forEach(brane => {
+        brane.docs?.forEach(processDoc);
+      });
+
+      // Also scan current D3 graph nodes if available
+      const graphNodes = document.querySelectorAll('.node');
+      graphNodes.forEach(node => {
+        try {
+          const data = d3.select(node).datum();
+          if (data?.document) {
+            processDoc(data.document);
+          }
+          if (data?.type) {
+            discoveredTypes.add(data.type);
+          }
+        } catch (e) { /* ignore */ }
+      });
     }
 
     // Populate the type-specific label configuration UI
@@ -2329,9 +2326,6 @@
         if (docCountEl) {
           docCountEl.textContent = `${totalDocs} documents across ${allBranes.length} snapshots`;
         }
-
-        // Populate node label field options from available fields
-        populateLabelFieldOptions();
 
         // Don't auto-load - wait for user to search or click "Show All Snapshots"
       } catch (err) {
@@ -2890,52 +2884,6 @@
     const braneNodeData = {}; // Store node data for resizing
     const SHOW_ALL_WARNING_THRESHOLD = 150; // Show warning when string count exceeds this
 
-    // Populate node label field dropdown from available document fields
-    function populateLabelFieldOptions() {
-      const fieldSet = new Set();
-      allBranes.forEach(brane => {
-        brane.docs.forEach(doc => {
-          Object.keys(doc).forEach(key => {
-            // Only include fields that have string values
-            if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
-              fieldSet.add(key);
-            }
-          });
-        });
-      });
-
-      const select = document.getElementById('node-label-field');
-      // Keep the first two default options (id, id:suffix)
-      const defaultOptions = select.innerHTML;
-
-      // Sort fields alphabetically, but prioritize common label fields
-      const priorityFields = ['name', 'name_fi', 'name_en', 'title', 'label', 'code'];
-      const sortedFields = Array.from(fieldSet)
-        .filter(f => f !== 'id') // id is already in defaults
-        .sort((a, b) => {
-          const aP = priorityFields.indexOf(a);
-          const bP = priorityFields.indexOf(b);
-          if (aP !== -1 && bP !== -1) return aP - bP;
-          if (aP !== -1) return -1;
-          if (bP !== -1) return 1;
-          return a.localeCompare(b);
-        });
-
-      select.innerHTML = defaultOptions;
-      sortedFields.forEach(field => {
-        const option = document.createElement('option');
-        option.value = field;
-        option.textContent = field;
-        select.appendChild(option);
-      });
-
-      // Auto-select a good default if available
-      const preferredDefault = priorityFields.find(f => fieldSet.has(f));
-      if (preferredDefault) {
-        select.value = preferredDefault;
-        nodeLabelField = preferredDefault;
-      }
-    }
 
     // Get label for a document based on type-specific or default field
     function getNodeLabel(doc) {
@@ -2969,9 +2917,10 @@
       }
     }
 
-    // Update all node labels when field selection changes
+    // Update all node labels when settings change
     function updateNodeLabels() {
-      nodeLabelField = document.getElementById('node-label-field').value;
+      // Use default label field (nodeLabelField is synced from settings)
+      nodeLabelField = defaultLabelField;
 
       // Update labels in all brane graphs
       Object.keys(braneNodeElements).forEach(braneId => {
@@ -3288,8 +3237,120 @@
       activeIndex = filteredBranes.length - 1; // Start at newest matching brane
       activeBraneId = filteredBranes[activeIndex].id;
 
-      // Render filtered branes
+      // Render filtered branes first (show results immediately)
       renderFilteredBranes();
+
+      // Smart expansion: auto-expand hierarchical edges (like child_of) to show full trees
+      await smartExpandHierarchies(braneResults);
+    }
+
+    // Smart expansion: detect nodes with hierarchical edges and auto-traverse to root
+    async function smartExpandHierarchies(braneResults) {
+      if (!braneResults || braneResults.length === 0) return;
+
+      const headBrane = allBranes[0];
+      if (!headBrane) return;
+
+      // Hierarchical edge fields to auto-expand
+      const hierarchyFields = ['child_of', 'belongs_to', 'member_of', 'parent'];
+
+      // Find nodes with hierarchical edges that should be expanded
+      const nodesToExpand = [];
+
+      for (const result of braneResults) {
+        for (const id of result.expandedIds) {
+          const doc = result.brane.docs.find(d => d.id === id);
+          if (!doc) continue;
+
+          // Check if this node has a hierarchical edge field
+          for (const field of hierarchyFields) {
+            const val = doc[field];
+            if (typeof val === 'string' && val !== '') {
+              nodesToExpand.push({ id, field, doc });
+              break;
+            }
+            if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
+              nodesToExpand.push({ id, field, doc });
+              break;
+            }
+          }
+        }
+      }
+
+      if (nodesToExpand.length === 0) return;
+
+      // Group by field and traverse to root for each
+      const fieldGroups = {};
+      nodesToExpand.forEach(n => {
+        if (!fieldGroups[n.field]) fieldGroups[n.field] = new Set();
+        fieldGroups[n.field].add(n.id);
+      });
+
+      // Traverse each group to root
+      for (const [field, nodeIds] of Object.entries(fieldGroups)) {
+        // Only expand a sample to avoid too many API calls (max 5 seeds)
+        const seeds = [...nodeIds].slice(0, 5);
+
+        try {
+          const params = new URLSearchParams({
+            seeds: seeds.join(','),
+            direction: 'to_root',
+            parent_field: field,
+            max_depth: 100,
+            max_nodes: 200
+          });
+
+          const response = await fetch(`/admin/api/visualizer/${COLLECTION}/tree?${params}`);
+          const result = await response.json();
+
+          if (result.error || !result.nodes) continue;
+
+          console.log(`Smart expansion (${field}): added ${result.nodes.length} hierarchy nodes`);
+
+          // Inject tree nodes into head brane
+          const existingDocIds = new Set(headBrane.docs.map(d => d.id));
+          let injectedCount = 0;
+
+          for (const node of result.nodes) {
+            if (!existingDocIds.has(node.id) && node.document) {
+              headBrane.docs.push({
+                id: node.id,
+                type: node.type || node.document?.type || node.id.split(':')[0],
+                ...node.document
+              });
+              existingDocIds.add(node.id);
+              injectedCount++;
+            }
+          }
+
+          // Inject tree edges
+          const existingEdgeKeys = new Set(headBrane.edges.map(e => `${e.source}->${e.target}:${e.type}`));
+          for (const edge of result.edges || []) {
+            const edgeKey = `${edge.source}->${edge.target}:${edge.type}`;
+            if (existingDocIds.has(edge.source) && existingDocIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
+              headBrane.edges.push(edge);
+              existingEdgeKeys.add(edgeKey);
+            }
+          }
+
+          // Add tree nodes to filtered results
+          if (injectedCount > 0) {
+            const braneResult = braneResults.find(r => r.brane === headBrane);
+            if (braneResult) {
+              result.nodes.forEach(n => {
+                braneResult.expandedIds.add(n.id);
+                filteredNodeIds.add(n.id);
+              });
+              headBrane._expandedIds = braneResult.expandedIds;
+            }
+
+            // Re-render to show the expanded hierarchy
+            renderFilteredBranes();
+          }
+        } catch (err) {
+          console.error(`Smart expansion failed for field ${field}:`, err);
+        }
+      }
     }
 
     function clearSearch() {

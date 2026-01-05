@@ -2551,7 +2551,7 @@
         return {
           id: d.id,
           label: getNodeLabel(d),
-          type: d.type || 'unknown',
+          type: d.type || d.id?.split(':')[0] || 'unknown',
           document: d,
           isPending: pendingChanges.addedNodes.some(n => n.id === d.id),
           x,

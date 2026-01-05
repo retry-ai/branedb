@@ -2090,6 +2090,16 @@
           <span class="icon">🔍</span> Search this node
         </div>
         <div class="context-menu-separator"></div>
+        <div class="context-menu-item" data-action="tree-to-root">
+          <span class="icon">⬆</span> Traverse to root
+        </div>
+        <div class="context-menu-item" data-action="tree-to-leaves">
+          <span class="icon">⬇</span> Traverse to leaves
+        </div>
+        <div class="context-menu-item" data-action="tree-both">
+          <span class="icon">↕</span> Full tree traversal
+        </div>
+        <div class="context-menu-separator"></div>
         <div class="context-menu-item" data-action="copy-id">
           <span class="icon">📋</span> Copy ID
         </div>
@@ -3271,6 +3281,140 @@
         filteredNodeIds = new Set();
         clearBranePanels();
         document.getElementById('empty-state-overlay').classList.remove('hidden');
+      }
+    }
+
+    // Tree traversal function - uses server-side tree API
+    async function performTreeTraversal(nodeId, direction) {
+      const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
+
+      // Determine parent field based on document type
+      // Common patterns: "parent" for hierarchies, "classified_as" for TOL classification
+      let parentField = 'parent';
+
+      // Try to detect the parent field from the node's document
+      if (contextMenuNode && contextMenuNode.document) {
+        const doc = contextMenuNode.document;
+        // Check common parent field names
+        if (doc.parent !== undefined) parentField = 'parent';
+        else if (doc.parent_id !== undefined) parentField = 'parent_id';
+        else if (doc.parent_code !== undefined) parentField = 'parent_code';
+      }
+
+      try {
+        const params = new URLSearchParams({
+          seeds: nodeId,
+          direction: direction,
+          parent_field: parentField,
+          max_depth: expansionDepth < 0 ? 100 : expansionDepth,
+          max_nodes: 500
+        });
+
+        const response = await fetch(`/admin/api/visualizer/${COLLECTION}/tree?${params}`);
+        const result = await response.json();
+
+        if (result.error) {
+          console.error('Tree traversal failed:', result.error);
+          alert('Tree traversal failed: ' + result.error);
+          return;
+        }
+
+        console.log(`Tree traversal (${direction}) returned ${result.nodes?.length || 0} nodes, ${result.edges?.length || 0} edges`);
+
+        if (!result.nodes || result.nodes.length === 0) {
+          console.log('No tree nodes found');
+          return;
+        }
+
+        // Inject tree nodes and edges into the head brane
+        if (allBranes.length > 0) {
+          const headBrane = allBranes[allBranes.length - 1];
+          const loadedIds = new Set(headBrane.docs.map(d => d.id));
+
+          let injectedCount = 0;
+
+          // Add nodes from tree traversal
+          for (const node of result.nodes) {
+            if (!loadedIds.has(node.id)) {
+              const doc = { id: node.id, ...node.document };
+              headBrane.docs.push(doc);
+              loadedIds.add(node.id);
+              injectedCount++;
+            }
+          }
+
+          // Add edges from tree traversal
+          const existingEdgeKeys = new Set(
+            (headBrane.edges || []).map(e => `${e.source}->${e.target}:${e.type}`)
+          );
+          headBrane.edges = headBrane.edges || [];
+          let edgesAdded = 0;
+
+          if (result.edges) {
+            for (const edge of result.edges) {
+              const edgeKey = `${edge.source}->${edge.target}:${edge.type}`;
+              if (loadedIds.has(edge.source) && loadedIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
+                headBrane.edges.push(edge);
+                existingEdgeKeys.add(edgeKey);
+                edgesAdded++;
+              }
+            }
+          }
+
+          console.log(`Tree traversal injected ${injectedCount} docs and ${edgesAdded} edges`);
+
+          // Now perform search-like visualization with all tree nodes as matches
+          const treeNodeIds = new Set(result.nodes.map(n => n.id));
+
+          // Find matching nodes in loaded branes and expand
+          const braneResults = [];
+          allBranes.forEach(brane => {
+            const braneDocIds = new Set(brane.docs.map(d => d.id));
+            const matchingIds = [...treeNodeIds].filter(id => braneDocIds.has(id));
+
+            if (matchingIds.length === 0) return;
+
+            const adjacency = buildAdjacencyMap(brane);
+            const expandedIds = expandHops(matchingIds, adjacency, 0); // No extra expansion - tree already expanded
+
+            braneResults.push({
+              brane: brane,
+              matchingIds: new Set([nodeId]), // Original seed is the "match"
+              expandedIds: expandedIds
+            });
+          });
+
+          if (braneResults.length === 0) {
+            return;
+          }
+
+          // Build filtered branes and node set
+          filteredBranes = braneResults.map(r => r.brane);
+          filteredNodeIds = new Set();
+          braneResults.forEach(r => r.expandedIds.forEach(id => filteredNodeIds.add(id)));
+
+          // Store per-brane expanded IDs for rendering
+          filteredBranes.forEach((brane, i) => {
+            brane._expandedIds = braneResults[i].expandedIds;
+            brane._matchingIds = braneResults[i].matchingIds;
+          });
+
+          // Update UI
+          document.getElementById('empty-state-overlay').classList.add('hidden');
+          activeIndex = filteredBranes.length - 1;
+          activeBraneId = filteredBranes[activeIndex].id;
+
+          // Render filtered branes
+          renderFilteredBranes();
+
+          // Show root path if available
+          if (result.root_path && result.root_path.length > 1) {
+            console.log('Root path:', result.root_path.join(' -> '));
+          }
+        }
+      } catch (err) {
+        console.error('Tree traversal API error:', err);
+        alert('Tree traversal failed: ' + err.message);
       }
     }
 
@@ -4469,6 +4613,18 @@
           selectedNode = null;
           updateMultiSelectVisuals();
           document.getElementById('node-inspector').innerHTML = '<div class="empty-state">Click a node to inspect</div>';
+          break;
+
+        case 'tree-to-root':
+          performTreeTraversal(contextMenuNode.id, 'to_root');
+          break;
+
+        case 'tree-to-leaves':
+          performTreeTraversal(contextMenuNode.id, 'to_leaves');
+          break;
+
+        case 'tree-both':
+          performTreeTraversal(contextMenuNode.id, 'both');
           break;
       }
 

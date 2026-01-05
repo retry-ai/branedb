@@ -1274,6 +1274,109 @@ mod tests {
     }
 
     #[test]
+    fn test_tree_traverse_array_parent_field() {
+        // Test traversing with array-based parent fields like child_of: ["tol:123"]
+        // This is common in BraneDB where edges are stored as arrays
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "tol".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Create TOL hierarchy using child_of arrays (like real TOL data)
+        // tol:4 -> tol:47 -> tol:474 -> tol:4740 -> tol:47400
+        db.insert_document(
+            "tol",
+            Document {
+                id: "tol:4".to_string(),
+                data: json!({"code": "4", "type": "tol", "name": "Root category"}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tol",
+            Document {
+                id: "tol:47".to_string(),
+                data: json!({"code": "47", "type": "tol", "name": "Level 1", "child_of": ["tol:4"]}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tol",
+            Document {
+                id: "tol:474".to_string(),
+                data: json!({"code": "474", "type": "tol", "name": "Level 2", "child_of": ["tol:47"]}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tol",
+            Document {
+                id: "tol:4740".to_string(),
+                data: json!({"code": "4740", "type": "tol", "name": "Level 3", "child_of": ["tol:474"]}),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "tol",
+            Document {
+                id: "tol:47400".to_string(),
+                data: json!({"code": "47400", "type": "tol", "name": "Leaf", "child_of": ["tol:4740"]}),
+            },
+        )
+        .unwrap();
+
+        // Test to_root: traverse from leaf to root using child_of array field
+        let result = db
+            .tree_traverse(
+                "tol",
+                &["tol:47400".to_string()],
+                TreeTraverseOptions {
+                    direction: TraverseDirection::ToRoot,
+                    parent_field: "child_of".to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // Should find all 5 nodes in the path
+        assert_eq!(result.nodes.len(), 5);
+
+        // Should have the root path
+        let root_path = result.root_path.unwrap();
+        assert_eq!(
+            root_path,
+            vec!["tol:47400", "tol:4740", "tol:474", "tol:47", "tol:4"]
+        );
+
+        // Test to_leaves: traverse from root to find all children
+        let result2 = db
+            .tree_traverse(
+                "tol",
+                &["tol:4".to_string()],
+                TreeTraverseOptions {
+                    direction: TraverseDirection::ToLeaves,
+                    parent_field: "child_of".to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // Should find all 5 nodes
+        assert_eq!(result2.nodes.len(), 5);
+
+        // Should have 4 edges
+        assert_eq!(result2.edges.len(), 4);
+    }
+
+    #[test]
     fn test_pagerank() {
         let db = setup_test_db();
 

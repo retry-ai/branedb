@@ -3314,36 +3314,37 @@
       if (contextMenuNode && contextMenuNode.document) {
         const doc = contextMenuNode.document;
         // Check common parent field names in order of preference
+        // Include array-based edge fields like child_of
         const candidateFields = [
-          'parent',
+          'child_of',      // Array field: ["tol:123"] - common for hierarchies
+          'parent',        // String field: "tol:123"
           'parent_id',
           'parent_code',
           'parent_tol',
           'parentId',
-          'parentCode'
+          'parentCode',
+          'belongs_to',    // Array edge field
+          'member_of'      // Array edge field
         ];
 
         for (const field of candidateFields) {
-          if (doc[field] !== undefined && doc[field] !== null && doc[field] !== '') {
+          const val = doc[field];
+          // Check string fields
+          if (typeof val === 'string' && val !== '') {
             parentField = field;
-            console.log(`Detected parent field: ${field} = ${doc[field]}`);
+            console.log(`Detected parent field (string): ${field} = ${val}`);
+            break;
+          }
+          // Check array fields (edge arrays like child_of: ["tol:123"])
+          if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
+            parentField = field;
+            console.log(`Detected parent field (array): ${field} = ${JSON.stringify(val)}`);
             break;
           }
         }
       }
 
       console.log(`Tree traversal: nodeId=${nodeId}, direction=${direction}, parentField=${parentField}`);
-
-      // If no parent field found and this looks like a TOL code, inform user
-      if (parentField === 'parent' && contextMenuNode && contextMenuNode.document) {
-        const doc = contextMenuNode.document;
-        const hasParentField = ['parent', 'parent_id', 'parent_code', 'parent_tol'].some(f => doc[f]);
-        if (!hasParentField) {
-          console.log('No parent field detected. Document fields:', Object.keys(doc));
-          // For TOL codes, the hierarchy might be encoded in the code itself
-          // e.g., code "47400" has parent "4740" has parent "474" etc.
-        }
-      }
 
       try {
         const params = new URLSearchParams({

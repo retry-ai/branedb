@@ -922,6 +922,89 @@ mod tests {
     }
 
     #[test]
+    fn test_search_with_special_characters() {
+        // Tests that FTS5 special characters (dots, hyphens, etc.) are properly escaped
+        let db = Brane::open(":memory:").unwrap();
+
+        let schema = CollectionSchema {
+            name: "domains".to_string(),
+            fields: vec![],
+            default_sorting_field: None,
+        };
+        db.create_collection(schema).unwrap();
+
+        // Insert documents with special characters
+        db.insert_document(
+            "domains",
+            Document {
+                id: "domain:datasky.fi".to_string(),
+                data: json!({ "hostname": "datasky.fi", "holder": "DataSky Oy" }),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "domains",
+            Document {
+                id: "domain:my-domain.com".to_string(),
+                data: json!({ "hostname": "my-domain.com", "holder": "My Domain Inc" }),
+            },
+        )
+        .unwrap();
+
+        db.insert_document(
+            "domains",
+            Document {
+                id: "company:1897571-1".to_string(),
+                data: json!({ "name": "DataSky Oy", "business_id": "1897571-1" }),
+            },
+        )
+        .unwrap();
+
+        // Search with dot - should find datasky.fi
+        let results = db
+            .search("domains", "datasky.fi", SearchOptions::default())
+            .unwrap();
+        assert_eq!(results.found, 1, "Should find domain with dot in query");
+        assert_eq!(results.hits[0].id, "domain:datasky.fi");
+
+        // Search with hyphen - should find my-domain.com
+        let results = db
+            .search("domains", "my-domain", SearchOptions::default())
+            .unwrap();
+        assert_eq!(
+            results.found, 1,
+            "Should find domain with hyphen in query"
+        );
+        assert_eq!(results.hits[0].id, "domain:my-domain.com");
+
+        // Search with hyphen in business ID
+        let results = db
+            .search("domains", "1897571-1", SearchOptions::default())
+            .unwrap();
+        assert_eq!(
+            results.found, 1,
+            "Should find company with hyphenated business ID"
+        );
+        assert_eq!(results.hits[0].id, "company:1897571-1");
+
+        // Search with double quotes in query (edge case)
+        db.insert_document(
+            "domains",
+            Document {
+                id: "quote-test".to_string(),
+                data: json!({ "description": "The \"best\" domain" }),
+            },
+        )
+        .unwrap();
+
+        let results = db
+            .search("domains", "\"best\"", SearchOptions::default())
+            .unwrap();
+        assert_eq!(results.found, 1, "Should find document with quoted text");
+    }
+
+    #[test]
     fn test_graph_expand_depth_1() {
         let db = setup_test_db();
 

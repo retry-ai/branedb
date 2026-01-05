@@ -2797,6 +2797,12 @@
               }
             }
 
+            // Store edges from graph expand API - these include both directions
+            if (expandResult.edges && allBranes.length > 0) {
+              const headBrane = allBranes[allBranes.length - 1];
+              headBrane._expandEdges = expandResult.edges;
+            }
+
             console.log(`Graph expand returned ${expandResult.nodes?.length || 0} nodes, ${expandResult.edges?.length || 0} edges`);
           }
         } catch (err) {
@@ -2847,12 +2853,29 @@
           (headBrane.edges || []).map(e => `${e.source}->${e.target}:${e.type}`)
         );
 
+        // Also add edges from graph expand API (these include both directions)
+        if (headBrane._expandEdges) {
+          for (const edge of headBrane._expandEdges) {
+            // Graph expand returns edges as {source, target, edge_type}
+            const normalizedEdge = {
+              source: edge.source,
+              target: edge.target,
+              type: edge.edge_type || edge.type
+            };
+            newEdges.push(normalizedEdge);
+          }
+          delete headBrane._expandEdges;  // Clean up temp storage
+        }
+
         let edgesAdded = 0;
+        headBrane.edges = headBrane.edges || [];
+
         for (const edge of newEdges) {
           const edgeKey = `${edge.source}->${edge.target}:${edge.type}`;
-          if (allLoadedIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
-            headBrane.edges = headBrane.edges || [];
+          // Add edge if both endpoints are loaded and edge doesn't already exist
+          if (allLoadedIds.has(edge.source) && allLoadedIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
             headBrane.edges.push(edge);
+            existingEdgeKeys.add(edgeKey);
             edgesAdded++;
           }
         }

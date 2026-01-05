@@ -3146,7 +3146,13 @@
             if (expandResult.nodes) {
               for (const node of expandResult.nodes) {
                 if (!searchResultsById.has(node.id)) {
-                  searchResultsById.set(node.id, { id: node.id, ...node.data });
+                  // API returns 'document', not 'data'
+                  const doc = { id: node.id, ...node.document };
+                  searchResultsById.set(node.id, doc);
+                  // Debug: log if document is missing data
+                  if (!node.document) {
+                    console.warn(`Node ${node.id} has no document data from expand API`);
+                  }
                 }
               }
             }
@@ -3346,6 +3352,14 @@
 
       console.log(`Tree traversal: nodeId=${nodeId}, direction=${direction}, parentField=${parentField}`);
 
+      // Debug: log the document to see what fields are available
+      if (contextMenuNode && contextMenuNode.document) {
+        console.log('Node document fields:', Object.keys(contextMenuNode.document));
+        console.log('Node document:', JSON.stringify(contextMenuNode.document, null, 2));
+      } else {
+        console.log('WARNING: No document attached to node!');
+      }
+
       try {
         const params = new URLSearchParams({
           seeds: nodeId,
@@ -3365,10 +3379,15 @@
         }
 
         console.log(`Tree traversal (${direction}) returned ${result.nodes?.length || 0} nodes, ${result.edges?.length || 0} edges`);
+        console.log('Tree result:', JSON.stringify(result, null, 2));
 
         if (!result.nodes || result.nodes.length === 0) {
           console.log('No tree nodes found');
           return;
+        }
+
+        if (result.nodes.length === 1) {
+          console.log('Only seed node returned - no parent/children found. Check if parent field exists in document.');
         }
 
         // Inject tree nodes and edges into the head brane

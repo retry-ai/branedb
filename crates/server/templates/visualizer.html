@@ -925,6 +925,127 @@
       background: #f09a50;
     }
 
+    /* Settings panel */
+    .settings-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 350px;
+      height: 100vh;
+      background: #161b22;
+      border-left: 1px solid #30363d;
+      z-index: 900;
+      transform: translateX(100%);
+      transition: transform 0.3s ease;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .settings-panel.open {
+      transform: translateX(0);
+    }
+
+    .settings-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px;
+      border-bottom: 1px solid #30363d;
+    }
+
+    .settings-header h3 {
+      margin: 0;
+      font-size: 14px;
+      color: #e6edf3;
+    }
+
+    .settings-close {
+      background: none;
+      border: none;
+      color: #8b949e;
+      cursor: pointer;
+      font-size: 20px;
+      padding: 4px 8px;
+    }
+
+    .settings-close:hover {
+      color: #e6edf3;
+    }
+
+    .settings-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+
+    .settings-section {
+      margin-bottom: 24px;
+    }
+
+    .settings-section h4 {
+      font-size: 12px;
+      color: #8b949e;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+
+    .type-label-config {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .type-label-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .type-label-row .type-badge {
+      min-width: 80px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      text-align: center;
+    }
+
+    .type-label-row select {
+      flex: 1;
+      padding: 6px 8px;
+      border-radius: 4px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      font-size: 12px;
+    }
+
+    .settings-btn {
+      background: none;
+      border: none;
+      color: #8b949e;
+      cursor: pointer;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .settings-btn:hover {
+      color: #e6edf3;
+    }
+
+    .settings-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .legend-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
     /* String tooltip */
     .string-tooltip {
       position: fixed;
@@ -1859,9 +1980,47 @@
       <p class="search-hint">Graph updates live as you type</p>
     </div>
 
+    <!-- Settings Panel (slides in from right) -->
+    <div id="settings-panel" class="settings-panel">
+      <div class="settings-header">
+        <h3>⚙ Visualizer Settings</h3>
+        <button class="settings-close" onclick="closeSettings()">×</button>
+      </div>
+      <div class="settings-content">
+        <div class="settings-section">
+          <h4>Node Labels by Type</h4>
+          <p style="font-size: 11px; color: #8b949e; margin-bottom: 12px;">
+            Choose which field to display as the label for each node type.
+          </p>
+          <div id="type-label-config" class="type-label-config">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+        <div class="settings-section">
+          <h4>Default Label Field</h4>
+          <select id="default-label-field" onchange="updateDefaultLabelField()" style="width: 100%; padding: 8px; border-radius: 4px; background: #21262d; border: 1px solid #30363d; color: #e6edf3;">
+            <option value="name">name</option>
+            <option value="id:suffix">ID (suffix only)</option>
+            <option value="id">Full ID</option>
+          </select>
+          <p style="font-size: 11px; color: #8b949e; margin-top: 8px;">
+            Used when a type-specific label isn't configured.
+          </p>
+        </div>
+      </div>
+    </div>
+
     <div id="side-panel">
       <div class="panel-section">
-        <h3>Legend</h3>
+        <div class="legend-header">
+          <h3>Legend</h3>
+          <button class="settings-btn" onclick="openSettings()" title="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
         <div class="legend" id="type-legend">
           <!-- Populated dynamically based on actual types -->
         </div>
@@ -1962,6 +2121,157 @@
     // allBranes will be loaded from API
     let allBranes = [];
     let dataLoaded = false;
+
+    // ========== SETTINGS ==========
+    // Per-type label configuration: { "company": "name", "domain": "hostname", ... }
+    let typeLabelConfig = {};
+    let defaultLabelField = 'name';
+    let discoveredTypes = new Set();
+    let discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
+
+    function openSettings() {
+      document.getElementById('settings-panel').classList.add('open');
+      populateTypeLabelConfig();
+    }
+
+    function closeSettings() {
+      document.getElementById('settings-panel').classList.remove('open');
+    }
+
+    // Discover all node types and fields from loaded data
+    function discoverTypesAndFields() {
+      discoveredTypes.clear();
+      discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
+
+      allBranes.forEach(brane => {
+        brane.docs?.forEach(doc => {
+          // Discover type from 'type' field or ID prefix
+          const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
+          discoveredTypes.add(nodeType);
+
+          // Discover fields
+          Object.keys(doc).forEach(key => {
+            if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
+              discoveredFields.add(key);
+            }
+          });
+        });
+      });
+    }
+
+    // Populate the type-specific label configuration UI
+    function populateTypeLabelConfig() {
+      discoverTypesAndFields();
+
+      const container = document.getElementById('type-label-config');
+      if (!container) return;
+
+      container.innerHTML = '';
+
+      // Sort types alphabetically
+      const sortedTypes = [...discoveredTypes].sort();
+
+      sortedTypes.forEach(type => {
+        const row = document.createElement('div');
+        row.className = 'type-label-row';
+
+        // Type badge with color
+        const badge = document.createElement('span');
+        badge.className = 'type-badge';
+        badge.textContent = type;
+        badge.style.background = getTypeColor(type);
+        badge.style.color = '#0d1117';
+
+        // Field selector
+        const select = document.createElement('select');
+        select.dataset.type = type;
+        select.onchange = () => updateTypeLabelConfig(type, select.value);
+
+        // Add field options
+        const sortedFields = [...discoveredFields].sort();
+        sortedFields.forEach(field => {
+          const option = document.createElement('option');
+          option.value = field;
+          option.textContent = field;
+          if ((typeLabelConfig[type] || getDefaultLabelForType(type)) === field) {
+            option.selected = true;
+          }
+          select.appendChild(option);
+        });
+
+        row.appendChild(badge);
+        row.appendChild(select);
+        container.appendChild(row);
+      });
+
+      // Update default label field dropdown
+      const defaultSelect = document.getElementById('default-label-field');
+      if (defaultSelect) {
+        defaultSelect.innerHTML = '';
+        [...discoveredFields].sort().forEach(field => {
+          const option = document.createElement('option');
+          option.value = field;
+          option.textContent = field;
+          if (field === defaultLabelField) option.selected = true;
+          defaultSelect.appendChild(option);
+        });
+      }
+    }
+
+    // Get sensible default label for a type
+    function getDefaultLabelForType(type) {
+      const defaults = {
+        'company': 'name',
+        'domain': 'hostname',
+        'tol': 'code',
+        'person': 'name',
+        'organization': 'name'
+      };
+      return defaults[type] || defaultLabelField;
+    }
+
+    // Update type-specific label config
+    function updateTypeLabelConfig(type, field) {
+      typeLabelConfig[type] = field;
+      saveSettingsToStorage();
+      updateNodeLabels();
+    }
+
+    // Update default label field
+    function updateDefaultLabelField() {
+      defaultLabelField = document.getElementById('default-label-field').value;
+      saveSettingsToStorage();
+      updateNodeLabels();
+    }
+
+    // Save settings to localStorage
+    function saveSettingsToStorage() {
+      try {
+        localStorage.setItem(`branedb-visualizer-settings-${COLLECTION}`, JSON.stringify({
+          typeLabelConfig,
+          defaultLabelField
+        }));
+      } catch (e) {
+        console.warn('Could not save settings to localStorage:', e);
+      }
+    }
+
+    // Load settings from localStorage
+    function loadSettingsFromStorage() {
+      try {
+        const saved = localStorage.getItem(`branedb-visualizer-settings-${COLLECTION}`);
+        if (saved) {
+          const settings = JSON.parse(saved);
+          typeLabelConfig = settings.typeLabelConfig || {};
+          defaultLabelField = settings.defaultLabelField || 'name';
+        }
+      } catch (e) {
+        console.warn('Could not load settings from localStorage:', e);
+      }
+    }
+
+    // Load settings on startup
+    loadSettingsFromStorage();
 
     // Fetch data from API
     async function loadVisualizerData() {
@@ -2599,14 +2909,30 @@
       }
     }
 
-    // Get label for a document based on selected field
+    // Get label for a document based on type-specific or default field
     function getNodeLabel(doc) {
-      if (nodeLabelField === 'id') {
+      // Determine node type from 'type' field or ID prefix
+      const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
+
+      // Get label field: type-specific > global selector > default for type > 'name'
+      let labelField = typeLabelConfig[nodeType];
+      if (!labelField) {
+        // Check if global selector is set to something other than type-specific
+        const globalField = nodeLabelField;
+        if (globalField && globalField !== 'auto') {
+          labelField = globalField;
+        } else {
+          labelField = getDefaultLabelForType(nodeType);
+        }
+      }
+
+      // Handle special label fields
+      if (labelField === 'id') {
         return doc.id;
-      } else if (nodeLabelField === 'id:suffix') {
+      } else if (labelField === 'id:suffix') {
         return doc.id.split(':').pop() || doc.id;
       } else {
-        const value = doc[nodeLabelField];
+        const value = doc[labelField];
         if (value !== undefined && value !== null) {
           return String(value);
         }

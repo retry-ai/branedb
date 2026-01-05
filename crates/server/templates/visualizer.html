@@ -2153,7 +2153,10 @@
       discoveredTypes.clear();
       discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
 
-      allBranes.forEach(brane => {
+      // Look at both allBranes and filteredBranes to catch all loaded data
+      const branesToScan = filteredBranes.length > 0 ? filteredBranes : allBranes;
+
+      branesToScan.forEach(brane => {
         brane.docs?.forEach(doc => {
           // Discover type from 'type' field or ID prefix
           const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
@@ -2167,6 +2170,21 @@
           });
         });
       });
+
+      // Also scan allBranes if we only looked at filtered
+      if (filteredBranes.length > 0) {
+        allBranes.forEach(brane => {
+          brane.docs?.forEach(doc => {
+            const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
+            discoveredTypes.add(nodeType);
+            Object.keys(doc).forEach(key => {
+              if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
+                discoveredFields.add(key);
+              }
+            });
+          });
+        });
+      }
     }
 
     // Populate the type-specific label configuration UI
@@ -3289,16 +3307,42 @@
       const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
 
       // Determine parent field based on document type
-      // Common patterns: "parent" for hierarchies, "classified_as" for TOL classification
+      // Try multiple common parent field names
       let parentField = 'parent';
 
       // Try to detect the parent field from the node's document
       if (contextMenuNode && contextMenuNode.document) {
         const doc = contextMenuNode.document;
-        // Check common parent field names
-        if (doc.parent !== undefined) parentField = 'parent';
-        else if (doc.parent_id !== undefined) parentField = 'parent_id';
-        else if (doc.parent_code !== undefined) parentField = 'parent_code';
+        // Check common parent field names in order of preference
+        const candidateFields = [
+          'parent',
+          'parent_id',
+          'parent_code',
+          'parent_tol',
+          'parentId',
+          'parentCode'
+        ];
+
+        for (const field of candidateFields) {
+          if (doc[field] !== undefined && doc[field] !== null && doc[field] !== '') {
+            parentField = field;
+            console.log(`Detected parent field: ${field} = ${doc[field]}`);
+            break;
+          }
+        }
+      }
+
+      console.log(`Tree traversal: nodeId=${nodeId}, direction=${direction}, parentField=${parentField}`);
+
+      // If no parent field found and this looks like a TOL code, inform user
+      if (parentField === 'parent' && contextMenuNode && contextMenuNode.document) {
+        const doc = contextMenuNode.document;
+        const hasParentField = ['parent', 'parent_id', 'parent_code', 'parent_tol'].some(f => doc[f]);
+        if (!hasParentField) {
+          console.log('No parent field detected. Document fields:', Object.keys(doc));
+          // For TOL codes, the hierarchy might be encoded in the code itself
+          // e.g., code "47400" has parent "4740" has parent "474" etc.
+        }
       }
 
       try {

@@ -314,21 +314,44 @@ impl Storage {
             for node_id in &frontier {
                 if let Some(doc) = docs.get(node_id) {
                     // Get parent ID from the parent field
-                    if let Some(parent_id) = doc.data.get(parent_field).and_then(|v| v.as_str()) {
-                        if !parent_id.is_empty() {
-                            // Add edge from child to parent
-                            edges.push(Edge {
-                                source: node_id.clone(),
-                                target: parent_id.to_string(),
-                                edge_type: "parent".to_string(),
-                            });
-
-                            // Add parent to frontier if not visited
-                            if visited.insert(parent_id.to_string()) {
-                                node_depths.insert(parent_id.to_string(), depth + 1);
-                                next_frontier.push(parent_id.to_string());
-                                path.push(parent_id.to_string());
+                    // Support both string fields ("parent": "tol:123") and
+                    // array fields ("child_of": ["tol:123"])
+                    let parent_id: Option<String> = doc
+                        .data
+                        .get(parent_field)
+                        .and_then(|v| {
+                            // If it's a string, use it directly
+                            if let Some(s) = v.as_str() {
+                                if !s.is_empty() {
+                                    return Some(s.to_string());
+                                }
                             }
+                            // If it's an array, take the first element
+                            if let Some(arr) = v.as_array() {
+                                if let Some(first) = arr.first() {
+                                    if let Some(s) = first.as_str() {
+                                        if !s.is_empty() {
+                                            return Some(s.to_string());
+                                        }
+                                    }
+                                }
+                            }
+                            None
+                        });
+
+                    if let Some(parent_id) = parent_id {
+                        // Add edge from child to parent
+                        edges.push(Edge {
+                            source: node_id.clone(),
+                            target: parent_id.clone(),
+                            edge_type: parent_field.to_string(),
+                        });
+
+                        // Add parent to frontier if not visited
+                        if visited.insert(parent_id.clone()) {
+                            node_depths.insert(parent_id.clone(), depth + 1);
+                            next_frontier.push(parent_id.clone());
+                            path.push(parent_id);
                         }
                     }
                 }
@@ -397,6 +420,7 @@ impl Storage {
     }
 
     /// Find all documents that have a given parent ID
+    /// Supports both string fields ("parent": "tol:123") and array fields ("child_of": ["tol:123"])
     fn find_children_batch(
         &self,
         collection: &str,
@@ -407,30 +431,54 @@ impl Storage {
             return Ok(HashMap::new());
         }
 
-        // Use JSON extraction to find children
-        // SQLite's json_extract can query the parent field
+        let mut children: HashMap<String, Vec<String>> = HashMap::new();
+
+        // First try: simple string field match
         let placeholders: String = (0..parent_ids.len())
             .map(|i| format!("?{}", i + 2))
             .collect::<Vec<_>>()
             .join(",");
 
-        let sql = format!(
+        let sql_string = format!(
             "SELECT id, json_extract(data, '$.{}') as parent_id
              FROM _documents
              WHERE collection = ?1
+             AND json_type(data, '$.{}') = 'text'
              AND json_extract(data, '$.{}') IN ({})",
-            parent_field, parent_field, placeholders
+            parent_field, parent_field, parent_field, placeholders
         );
 
         let mut params: Vec<String> = vec![collection.to_string()];
         params.extend(parent_ids.iter().cloned());
 
-        let mut stmt = self.conn().prepare(&sql)?;
+        let mut stmt = self.conn().prepare(&sql_string)?;
         let mut rows = stmt.query(rusqlite::params_from_iter(params.iter()))?;
 
-        let mut children: HashMap<String, Vec<String>> = HashMap::new();
-
         while let Some(row) = rows.next()? {
+            let child_id: String = row.get(0)?;
+            let parent_id: String = row.get(1)?;
+
+            children
+                .entry(parent_id)
+                .or_insert_with(Vec::new)
+                .push(child_id);
+        }
+
+        // Second try: array field match (e.g., child_of: ["tol:123"])
+        // Use json_each to iterate array elements
+        let sql_array = format!(
+            "SELECT d.id, j.value as parent_id
+             FROM _documents d, json_each(d.data, '$.{}') j
+             WHERE d.collection = ?1
+             AND json_type(d.data, '$.{}') = 'array'
+             AND j.value IN ({})",
+            parent_field, parent_field, placeholders
+        );
+
+        let mut stmt2 = self.conn().prepare(&sql_array)?;
+        let mut rows2 = stmt2.query(rusqlite::params_from_iter(params.iter()))?;
+
+        while let Some(row) = rows2.next()? {
             let child_id: String = row.get(0)?;
             let parent_id: String = row.get(1)?;
 

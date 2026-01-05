@@ -2153,7 +2153,10 @@
       discoveredTypes.clear();
       discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
 
-      allBranes.forEach(brane => {
+      // Look at both allBranes and filteredBranes to catch all loaded data
+      const branesToScan = filteredBranes.length > 0 ? filteredBranes : allBranes;
+
+      branesToScan.forEach(brane => {
         brane.docs?.forEach(doc => {
           // Discover type from 'type' field or ID prefix
           const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
@@ -2167,6 +2170,21 @@
           });
         });
       });
+
+      // Also scan allBranes if we only looked at filtered
+      if (filteredBranes.length > 0) {
+        allBranes.forEach(brane => {
+          brane.docs?.forEach(doc => {
+            const nodeType = doc.type || doc.id?.split(':')[0] || 'unknown';
+            discoveredTypes.add(nodeType);
+            Object.keys(doc).forEach(key => {
+              if (typeof doc[key] === 'string' || typeof doc[key] === 'number') {
+                discoveredFields.add(key);
+              }
+            });
+          });
+        });
+      }
     }
 
     // Populate the type-specific label configuration UI
@@ -3289,17 +3307,44 @@
       const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
 
       // Determine parent field based on document type
-      // Common patterns: "parent" for hierarchies, "classified_as" for TOL classification
+      // Try multiple common parent field names
       let parentField = 'parent';
 
       // Try to detect the parent field from the node's document
       if (contextMenuNode && contextMenuNode.document) {
         const doc = contextMenuNode.document;
-        // Check common parent field names
-        if (doc.parent !== undefined) parentField = 'parent';
-        else if (doc.parent_id !== undefined) parentField = 'parent_id';
-        else if (doc.parent_code !== undefined) parentField = 'parent_code';
+        // Check common parent field names in order of preference
+        // Include array-based edge fields like child_of
+        const candidateFields = [
+          'child_of',      // Array field: ["tol:123"] - common for hierarchies
+          'parent',        // String field: "tol:123"
+          'parent_id',
+          'parent_code',
+          'parent_tol',
+          'parentId',
+          'parentCode',
+          'belongs_to',    // Array edge field
+          'member_of'      // Array edge field
+        ];
+
+        for (const field of candidateFields) {
+          const val = doc[field];
+          // Check string fields
+          if (typeof val === 'string' && val !== '') {
+            parentField = field;
+            console.log(`Detected parent field (string): ${field} = ${val}`);
+            break;
+          }
+          // Check array fields (edge arrays like child_of: ["tol:123"])
+          if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
+            parentField = field;
+            console.log(`Detected parent field (array): ${field} = ${JSON.stringify(val)}`);
+            break;
+          }
+        }
       }
+
+      console.log(`Tree traversal: nodeId=${nodeId}, direction=${direction}, parentField=${parentField}`);
 
       try {
         const params = new URLSearchParams({

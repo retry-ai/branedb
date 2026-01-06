@@ -3958,13 +3958,19 @@
         // 1. It's the FIRST snapshot where the node appears (creation point)
         // 2. It's the last snapshot (HEAD) - shows current state
         // 3. (For manual search only) The searched node is in the delta changes
+        // 4. (For LLM search) Show all snapshots containing matched documents for temporal context
         const isFirstAppearance = matchingIds.some(id => firstAppearance.get(id) === braneIndex);
         const isHeadSnapshot = braneIndex === allBranes.length - 1;
+
+        // For LLM searches, show all snapshots with matching documents (temporal context matters)
+        // For manual searches, only show snapshots with changes to searched nodes
         let hasRelevantChange = isFirstAppearance || isHeadSnapshot;
 
-        // For LLM searches, only show first appearance + HEAD (avoid noise from periodic updates)
-        // For manual searches, also show snapshots with delta changes
-        if (!isLlmSearch && !hasRelevantChange && brane.string && brane.string.changes) {
+        if (isLlmSearch) {
+          // LLM search: include all snapshots with matching documents
+          hasRelevantChange = true;
+        } else if (!hasRelevantChange && brane.string && brane.string.changes) {
+          // Manual search: also show snapshots with delta changes
           const changedDocIds = new Set(brane.string.changes.map(c => c.doc_id));
           hasRelevantChange = matchingIds.some(id => changedDocIds.has(id));
         }

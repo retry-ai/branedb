@@ -3270,102 +3270,78 @@
       await smartExpandHierarchies(braneResults);
     }
 
-    // Smart expansion: detect nodes with hierarchical edges and auto-traverse to root
+    // Smart expansion: use EDGE data to detect and traverse hierarchies
+    // No hardcoded field names - purely data-driven from the graph edges
     async function smartExpandHierarchies(braneResults) {
       if (!braneResults || braneResults.length === 0) return;
 
       const headBrane = allBranes[allBranes.length - 1];
-      if (!headBrane) return;
+      if (!headBrane || !headBrane.edges || headBrane.edges.length === 0) return;
 
-      // Build a set of all node IDs in the head brane for reference detection
-      const allNodeIds = new Set(headBrane.docs.map(d => d.id));
+      const expandedIds = new Set();
+      braneResults.forEach(r => r.expandedIds.forEach(id => expandedIds.add(id)));
 
-      // Dynamically detect hierarchical fields by finding fields that:
-      // 1. Contain string values that look like node IDs (contain ':' prefix like 'tol:123')
-      // 2. Are arrays of such strings
-      // 3. Reference nodes that themselves have the same field (forming a chain)
-      const detectedHierarchyFields = new Set();
+      // Analyze edges to detect hierarchical patterns
+      // A hierarchical edge type is one where: A --type--> B --type--> C (chains)
+      // Build a map: edge_type -> { sources: Set, targets: Set }
+      const edgeTypeStats = {};
+      for (const edge of headBrane.edges) {
+        const t = edge.type;
+        if (!edgeTypeStats[t]) edgeTypeStats[t] = { sources: new Set(), targets: new Set() };
+        edgeTypeStats[t].sources.add(edge.source);
+        edgeTypeStats[t].targets.add(edge.target);
+      }
 
-      // Check ALL expanded nodes (including neighbors from the expansion)
-      for (const result of braneResults) {
-        for (const id of result.expandedIds) {
-          const doc = result.brane.docs.find(d => d.id === id);
-          if (!doc) continue;
-
-          // Scan all fields for potential parent references
-          for (const [fieldName, fieldValue] of Object.entries(doc)) {
-            // Skip known non-hierarchy fields
-            if (['id', 'name', 'type', 'code', 'description', 'level',
-                 'created_at', 'updated_at', 'hostname', 'business_id'].includes(fieldName)) continue;
-
-            let targetIds = [];
-            if (typeof fieldValue === 'string' && fieldValue.includes(':')) {
-              targetIds = [fieldValue];
-            } else if (Array.isArray(fieldValue) && fieldValue.length > 0 &&
-                       typeof fieldValue[0] === 'string' && fieldValue[0].includes(':')) {
-              targetIds = fieldValue;
-            }
-
-            // Check if any target has the same field (indicating a hierarchy chain)
-            for (const targetId of targetIds) {
-              const targetDoc = headBrane.docs.find(d => d.id === targetId);
-              if (targetDoc && targetDoc[fieldName]) {
-                // This field forms a chain - it's hierarchical
-                detectedHierarchyFields.add(fieldName);
-                break;
-              }
-            }
+      // Detect hierarchy edge types: where some nodes are BOTH source AND target
+      // (indicating a chain like A->B->C where B is both target of A and source to C)
+      const hierarchyEdgeTypes = new Set();
+      for (const [edgeType, stats] of Object.entries(edgeTypeStats)) {
+        // Check for chain pattern: some node is both source and target of same edge type
+        for (const nodeId of stats.sources) {
+          if (stats.targets.has(nodeId)) {
+            hierarchyEdgeTypes.add(edgeType);
+            break;
           }
         }
       }
 
-      // Also include common hierarchy field names even if chain not detected yet
-      // (the parent might not be loaded yet)
-      const commonHierarchyFields = ['child_of', 'belongs_to', 'member_of', 'parent', 'part_of', 'under', 'parent_code', 'classified_as', 'category', 'owned_by'];
-      commonHierarchyFields.forEach(f => {
-        // Check if any expanded node has this field with a valid-looking reference
-        for (const result of braneResults) {
-          for (const id of result.expandedIds) {
-            const doc = result.brane.docs.find(d => d.id === id);
-            if (!doc) continue;
-            const val = doc[f];
-            if (typeof val === 'string' && val.includes(':')) {
-              detectedHierarchyFields.add(f);
-            } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string' && val[0].includes(':')) {
-              detectedHierarchyFields.add(f);
-            }
-          }
+      // Also find "leaf" nodes: nodes that are sources but have targets outside our loaded set
+      // These might be hierarchy chains we haven't fully loaded yet
+      const loadedNodeIds = new Set(headBrane.docs.map(d => d.id));
+      const potentialHierarchySeeds = [];
+
+      for (const edge of headBrane.edges) {
+        // If edge target is not loaded, this might be a hierarchy we should traverse
+        if (expandedIds.has(edge.source) && !loadedNodeIds.has(edge.target)) {
+          potentialHierarchySeeds.push({ nodeId: edge.source, edgeType: edge.type, targetId: edge.target });
         }
-      });
+      }
 
-      if (detectedHierarchyFields.size === 0) return;
-
-      console.log('Smart expansion: detected hierarchy fields:', [...detectedHierarchyFields]);
-
-      // Find nodes with hierarchical edges that should be expanded
-      const nodesToExpand = [];
-
-      for (const result of braneResults) {
-        for (const id of result.expandedIds) {
-          const doc = result.brane.docs.find(d => d.id === id);
-          if (!doc) continue;
-
-          // Check if this node has any detected hierarchical edge field
-          for (const field of detectedHierarchyFields) {
-            const val = doc[field];
-            if (typeof val === 'string' && val !== '') {
-              nodesToExpand.push({ id, field, doc });
-              break;
-            }
-            if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
-              nodesToExpand.push({ id, field, doc });
-              break;
-            }
+      // For detected hierarchy types, find leaf nodes (nodes with outgoing edges of that type)
+      const nodesToTraverse = [];
+      for (const edgeType of hierarchyEdgeTypes) {
+        // Find nodes in our expanded set that have this edge type going OUT
+        for (const edge of headBrane.edges) {
+          if (edge.type === edgeType && expandedIds.has(edge.source)) {
+            nodesToTraverse.push({ nodeId: edge.source, edgeType });
           }
         }
       }
 
-      if (nodesToExpand.length === 0) return;
+      // Also add any nodes with edges pointing to unloaded targets (regardless of detected hierarchy)
+      for (const seed of potentialHierarchySeeds) {
+        if (!nodesToTraverse.some(n => n.nodeId === seed.nodeId && n.edgeType === seed.edgeType)) {
+          nodesToTraverse.push({ nodeId: seed.nodeId, edgeType: seed.edgeType });
+        }
+      }
+
+      if (nodesToTraverse.length === 0) {
+        console.log('Smart expansion: no hierarchy edges detected');
+        return;
+      }
+
+      console.log('Smart expansion: detected hierarchy edge types:', [...hierarchyEdgeTypes]);
+      console.log('Smart expansion: nodes to traverse:', nodesToTraverse.length);
 
       // Track which nodes we've already processed to avoid infinite loops
       const processedNodes = new Set();
@@ -3373,30 +3349,34 @@
       let iterations = 0;
       const maxIterations = 3; // Prevent infinite loops
 
-      // Multi-pass expansion: after adding nodes, check if they have hierarchy fields too
+      // Multi-pass expansion: after adding nodes, check for more hierarchy edges
       while (newNodesAdded && iterations < maxIterations) {
         newNodesAdded = false;
         iterations++;
 
-        // Group by field and traverse to root for each
-        const fieldGroups = {};
-        nodesToExpand.forEach(n => {
-          if (processedNodes.has(`${n.id}:${n.field}`)) return;
-          if (!fieldGroups[n.field]) fieldGroups[n.field] = new Set();
-          fieldGroups[n.field].add(n.id);
+        // Group by edge type and traverse to root for each
+        const edgeTypeGroups = {};
+        nodesToTraverse.forEach(n => {
+          if (processedNodes.has(`${n.nodeId}:${n.edgeType}`)) return;
+          if (!edgeTypeGroups[n.edgeType]) edgeTypeGroups[n.edgeType] = new Set();
+          edgeTypeGroups[n.edgeType].add(n.nodeId);
         });
 
+        // Skip if no new groups to process
+        if (Object.keys(edgeTypeGroups).length === 0) break;
+
         // Traverse each group to root
-        for (const [field, nodeIds] of Object.entries(fieldGroups)) {
+        for (const [edgeType, nodeIds] of Object.entries(edgeTypeGroups)) {
           // Only expand a sample to avoid too many API calls (max 5 seeds)
           const seeds = [...nodeIds].slice(0, 5);
-          seeds.forEach(id => processedNodes.add(`${id}:${field}`));
+          seeds.forEach(id => processedNodes.add(`${id}:${edgeType}`));
 
           try {
+            // Use the edge type as the parent_field (they should match in BraneDB)
             const params = new URLSearchParams({
               seeds: seeds.join(','),
               direction: 'to_root',
-              parent_field: field,
+              parent_field: edgeType,
               max_depth: 100,
               max_nodes: 200
             });
@@ -3406,7 +3386,7 @@
 
             if (result.error || !result.nodes) continue;
 
-            console.log(`Smart expansion pass ${iterations} (${field}): ${result.nodes.length} hierarchy nodes`);
+            console.log(`Smart expansion pass ${iterations} (${edgeType}): ${result.nodes.length} hierarchy nodes`);
 
             // Inject tree nodes into head brane (if not already present)
             const existingDocIds = new Set(headBrane.docs.map(d => d.id));
@@ -3423,15 +3403,6 @@
                 existingDocIds.add(node.id);
                 injectedCount++;
                 newNodesAdded = true;
-
-                // Check if this new node has hierarchy fields that need expansion
-                for (const hField of detectedHierarchyFields) {
-                  const val = newDoc[hField];
-                  if ((typeof val === 'string' && val.includes(':')) ||
-                      (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string' && val[0].includes(':'))) {
-                    nodesToExpand.push({ id: node.id, field: hField, doc: newDoc });
-                  }
-                }
               }
             }
 
@@ -3442,11 +3413,15 @@
               if (existingDocIds.has(edge.source) && existingDocIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
                 headBrane.edges.push(edge);
                 existingEdgeKeys.add(edgeKey);
+
+                // Check if new edge creates more hierarchy to traverse
+                if (!processedNodes.has(`${edge.source}:${edge.type}`)) {
+                  nodesToTraverse.push({ nodeId: edge.source, edgeType: edge.type });
+                }
               }
             }
 
-            // Always add tree nodes to filtered results (even if already in brane)
-            // This ensures repeat searches show the full tree
+            // Always add tree nodes to filtered results
             const braneResult = braneResults.find(r => r.brane === headBrane);
             if (braneResult) {
               result.nodes.forEach(n => {
@@ -3456,7 +3431,7 @@
               headBrane._expandedIds = braneResult.expandedIds;
             }
           } catch (err) {
-            console.error(`Smart expansion failed for field ${field}:`, err);
+            console.error(`Smart expansion failed for edge type ${edgeType}:`, err);
           }
         }
       }

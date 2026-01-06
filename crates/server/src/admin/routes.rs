@@ -818,26 +818,21 @@ Be concise. Reference specific document IDs when relevant."#,
                     ..Default::default()
                 };
 
-                // Get snapshot timeline for temporal context
-                let snapshots: Vec<serde_json::Value> = db
-                    .list_snapshots(&coll, None, 100, 0)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|s| {
-                        let effective = s.effective_at.unwrap_or(s.created_at);
-                        let date = chrono::DateTime::from_timestamp(effective, 0)
-                            .map(|dt| dt.format("%Y-%m-%d").to_string())
-                            .unwrap_or_else(|| effective.to_string());
-                        json!({
-                            "id": s.id,
-                            "effective_date": date,
-                            "metadata": s.metadata
-                        })
-                    })
-                    .collect();
-
                 match db.search(&coll, query, options) {
                     Ok(result) => {
+                        // Collect doc IDs for first appearance lookup
+                        let doc_ids: Vec<String> = result
+                            .hits
+                            .iter()
+                            .take(10)
+                            .map(|hit| hit.id.clone())
+                            .collect();
+
+                        // Get first appearance dates for all documents
+                        let first_dates = db
+                            .get_first_appearance_dates(&coll, &doc_ids)
+                            .unwrap_or_default();
+
                         let hits: Vec<serde_json::Value> = result
                             .hits
                             .into_iter()
@@ -845,7 +840,15 @@ Be concise. Reference specific document IDs when relevant."#,
                             .map(|hit| {
                                 // Return full document data so LLM can see all fields
                                 let mut doc = hit.document.clone();
-                                doc["_id"] = serde_json::Value::String(hit.id);
+                                doc["_id"] = serde_json::Value::String(hit.id.clone());
+
+                                // Add registration date if available
+                                if let Some(&timestamp) = first_dates.get(&hit.id) {
+                                    let date = chrono::DateTime::from_timestamp(timestamp, 0)
+                                        .map(|dt| dt.format("%Y-%m-%d").to_string())
+                                        .unwrap_or_else(|| timestamp.to_string());
+                                    doc["_registered_date"] = serde_json::Value::String(date);
+                                }
                                 doc
                             })
                             .collect();
@@ -857,10 +860,7 @@ Be concise. Reference specific document IDs when relevant."#,
                                 "found": result.found,
                                 "showing": hits.len(),
                                 "hits": hits,
-                                "timeline": {
-                                    "snapshots": snapshots,
-                                    "note": "Documents appear in snapshots. The effective_date shows when that data was valid. First snapshot a document appears in = when it was registered/created."
-                                }
+                                "note": "Each document includes _registered_date which is when it first appeared in the system (registration/creation date)."
                             }),
                         })
                     }

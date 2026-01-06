@@ -678,6 +678,18 @@ impl Brane {
         )
     }
 
+    /// Get the first appearance (registration) date for multiple documents
+    ///
+    /// Returns a map of doc_id -> first effective_at timestamp.
+    /// This is useful for finding when documents were first created/registered.
+    pub fn get_first_appearance_dates(
+        &self,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> Result<std::collections::HashMap<String, i64>> {
+        self.storage.get_first_appearance_dates(collection, doc_ids)
+    }
+
     /// Get all ghost (deleted) nodes in a collection
     ///
     /// Ghost nodes are entities that were deleted but remain queryable for context.

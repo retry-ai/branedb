@@ -2442,12 +2442,13 @@
       }
     }
 
-    // Navigate to first snapshot (for registration date questions)
-    function navigateToFirstSnapshot() {
-      console.log('navigateToFirstSnapshot called, filteredBranes:', filteredBranes?.length);
+    // Navigate to latest snapshot (most current state - default for most questions)
+    function navigateToLatestSnapshot() {
+      console.log('navigateToLatestSnapshot called, filteredBranes:', filteredBranes?.length);
       if (filteredBranes && filteredBranes.length > 0) {
-        console.log('Selecting brane index 0:', filteredBranes[0]);
-        selectBraneByIndex(0); // First snapshot = oldest = registration
+        const lastIndex = filteredBranes.length - 1;
+        console.log('Selecting brane index', lastIndex, '(latest):', filteredBranes[lastIndex]);
+        selectBraneByIndex(lastIndex); // Last snapshot = newest = current state
       } else {
         console.log('No filtered branes available');
       }
@@ -2602,11 +2603,11 @@
 
                   case 'tool_result':
                     console.log('Tool result received for:', lastToolCall);
-                    // After search completes, navigate to first snapshot (oldest = registration date)
+                    // After search completes, navigate to latest snapshot (current state)
                     if (lastToolCall === 'search_documents') {
                       setTimeout(() => {
-                        navigateToFirstSnapshot();
-                        console.log('Navigated to first snapshot');
+                        navigateToLatestSnapshot();
+                        console.log('Navigated to latest snapshot');
                       }, 300);
                     }
                     // Switch back to Chat tab after a delay to let user see search results

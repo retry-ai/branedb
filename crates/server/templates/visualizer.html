@@ -4132,6 +4132,53 @@
 
       const g = svg.append('g');
 
+      // Viewport culling margin (pixels outside viewport to keep rendered)
+      const cullMargin = 50;
+
+      // Update visibility of nodes/links based on viewport (called on pan/zoom)
+      function updateVisibility() {
+        const data = braneNodeData[brane.id];
+        if (!data) return;
+
+        const transform = braneTransforms[brane.id] || d3.zoomIdentity;
+        const scale = transform.k;
+        const visibleMinX = (-transform.x / scale) - cullMargin;
+        const visibleMaxX = (width - transform.x) / scale + cullMargin;
+        const visibleMinY = (-transform.y / scale) - cullMargin;
+        const visibleMaxY = (height - transform.y) / scale + cullMargin;
+
+        const inViewport = (x, y) =>
+          x >= visibleMinX && x <= visibleMaxX &&
+          y >= visibleMinY && y <= visibleMaxY;
+
+        // Update node visibility
+        data.nodeSelection?.each(function(d) {
+          const visible = inViewport(d.x, d.y);
+          if (d._visible !== visible) {
+            d._visible = visible;
+            d3.select(this).style('display', visible ? null : 'none');
+          }
+        });
+
+        // Update link visibility
+        data.linkSelection?.each(function(d) {
+          const visible = inViewport(d.source.x, d.source.y) || inViewport(d.target.x, d.target.y);
+          if (d._visible !== visible) {
+            d._visible = visible;
+            d3.select(this).style('display', visible ? null : 'none');
+          }
+        });
+
+        // Update edge label visibility
+        data.edgeLabelSelection?.each(function(d) {
+          const visible = inViewport(d.source.x, d.source.y) || inViewport(d.target.x, d.target.y);
+          if (d._labelVisible !== visible) {
+            d._labelVisible = visible;
+            d3.select(this).style('display', visible ? null : 'none');
+          }
+        });
+      }
+
       // Zoom behavior - redraw strings on zoom
       const zoom = d3.zoom()
         .scaleExtent([0.3, 3])
@@ -4139,6 +4186,8 @@
           g.attr('transform', e.transform);
           // Store transform for viewport culling
           braneTransforms[brane.id] = e.transform;
+          // Update visibility on pan/zoom (not just during simulation)
+          updateVisibility();
           drawStringsThrottled();
         });
       svg.call(zoom);
@@ -4570,8 +4619,6 @@
       }
 
       let tickCount = 0;
-      // Viewport culling margin (pixels outside viewport to keep rendered)
-      const cullMargin = 50;
 
       simulation.on('tick', () => {
         // Skip expensive updates for frozen (non-visible) branes

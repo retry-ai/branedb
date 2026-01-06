@@ -2404,6 +2404,7 @@
     let lastToolCall = null; // Track last tool for post-result actions
     let lastSearchQuery = null; // Track search query for node selection
     let showingSearchTab = false; // Prevent premature tab switch back
+    let llmSearchMode = false; // When true, search shows only HEAD snapshot
 
     // Tab switching - with LLM check
     function switchTab(tab) {
@@ -2642,6 +2643,8 @@
                       switchTab('search');
 
                       // Trigger the actual search in the visualizer!
+                      // Use LLM search mode to only show HEAD snapshot (current state)
+                      llmSearchMode = true;
                       document.getElementById('search').value = query;
                       performSearch();
                     } else if (event.name === 'expand_graph') {
@@ -2656,6 +2659,7 @@
                     console.log('Tool result received for:', lastToolCall);
                     // After search completes, navigate to latest snapshot and select the node
                     if (lastToolCall === 'search_documents') {
+                      llmSearchMode = false; // Clear flag
                       setTimeout(() => {
                         navigateToLatestSnapshot();
                         console.log('Navigated to latest snapshot');
@@ -3942,12 +3946,14 @@
         // Show snapshot if:
         // 1. It's the FIRST snapshot where the node appears (creation point)
         // 2. It's the last snapshot (HEAD) - shows current state
-        // 3. The searched node is in the delta changes for this snapshot
+        // 3. (For manual search only) The searched node is in the delta changes
         const isFirstAppearance = matchingIds.some(id => firstAppearance.get(id) === braneIndex);
         const isHeadSnapshot = braneIndex === allBranes.length - 1;
         let hasRelevantChange = isFirstAppearance || isHeadSnapshot;
 
-        if (!hasRelevantChange && brane.string && brane.string.changes) {
+        // For LLM searches, only show first appearance + HEAD (avoid noise from periodic updates)
+        // For manual searches, also show snapshots with delta changes
+        if (!llmSearchMode && !hasRelevantChange && brane.string && brane.string.changes) {
           const changedDocIds = new Set(brane.string.changes.map(c => c.doc_id));
           hasRelevantChange = matchingIds.some(id => changedDocIds.has(id));
         }
@@ -3957,6 +3963,12 @@
 
         const adjacency = buildAdjacencyMap(brane);
         const expandedIds = expandHops(matchingIds, adjacency, expansionDepth);
+
+        // Skip branes with no nodes to render
+        if (expandedIds.size === 0) {
+          console.log(`Skipping brane ${brane.id} - no expanded nodes`);
+          return;
+        }
 
         braneResults.push({
           brane: brane,

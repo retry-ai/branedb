@@ -3946,12 +3946,14 @@
         // Show snapshot if:
         // 1. It's the FIRST snapshot where the node appears (creation point)
         // 2. It's the last snapshot (HEAD) - shows current state
-        // 3. The searched node is in the delta changes for this snapshot
+        // 3. (For manual search only) The searched node is in the delta changes
         const isFirstAppearance = matchingIds.some(id => firstAppearance.get(id) === braneIndex);
         const isHeadSnapshot = braneIndex === allBranes.length - 1;
         let hasRelevantChange = isFirstAppearance || isHeadSnapshot;
 
-        if (!hasRelevantChange && brane.string && brane.string.changes) {
+        // For LLM searches, only show first appearance + HEAD (avoid noise from periodic updates)
+        // For manual searches, also show snapshots with delta changes
+        if (!llmSearchMode && !hasRelevantChange && brane.string && brane.string.changes) {
           const changedDocIds = new Set(brane.string.changes.map(c => c.doc_id));
           hasRelevantChange = matchingIds.some(id => changedDocIds.has(id));
         }
@@ -3961,6 +3963,12 @@
 
         const adjacency = buildAdjacencyMap(brane);
         const expandedIds = expandHops(matchingIds, adjacency, expansionDepth);
+
+        // Skip branes with no nodes to render
+        if (expandedIds.size === 0) {
+          console.log(`Skipping brane ${brane.id} - no expanded nodes`);
+          return;
+        }
 
         braneResults.push({
           brane: brane,
@@ -3979,16 +3987,6 @@
 
       // Build filtered branes and node set
       filteredBranes = braneResults.map(r => r.brane);
-
-      // In LLM search mode, only show the HEAD (latest) snapshot
-      if (llmSearchMode && filteredBranes.length > 0) {
-        const headBrane = filteredBranes[filteredBranes.length - 1];
-        const headResult = braneResults[braneResults.length - 1];
-        filteredBranes = [headBrane];
-        braneResults = [headResult];
-        console.log('LLM search mode: showing only HEAD snapshot');
-      }
-
       filteredNodeIds = new Set();
       let nodeCountLimited = false;
       braneResults.forEach(r => {

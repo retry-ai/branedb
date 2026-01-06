@@ -3221,13 +3221,43 @@
       }
 
       // Find matching nodes in loaded branes and expand
+      // Only show snapshots where the searched node actually CHANGED
       const braneResults = [];
-      allBranes.forEach(brane => {
+
+      // First, find the first snapshot where each searched node appears (creation point)
+      const firstAppearance = new Map(); // doc_id -> braneIndex
+      allBranes.forEach((brane, braneIndex) => {
+        const braneDocIds = new Set(brane.docs.map(d => d.id));
+        for (const docId of matchingDocIds) {
+          if (braneDocIds.has(docId) && !firstAppearance.has(docId)) {
+            firstAppearance.set(docId, braneIndex);
+          }
+        }
+      });
+
+      allBranes.forEach((brane, braneIndex) => {
         // Filter to IDs that exist in this brane AND match the search
         const braneDocIds = new Set(brane.docs.map(d => d.id));
         const matchingIds = [...matchingDocIds].filter(id => braneDocIds.has(id));
 
         if (matchingIds.length === 0) return;
+
+        // Check if any searched node changed in this snapshot
+        // Show snapshot if:
+        // 1. It's the FIRST snapshot where the node appears (creation point)
+        // 2. It's the last snapshot (HEAD) - shows current state
+        // 3. The searched node is in the delta changes for this snapshot
+        const isFirstAppearance = matchingIds.some(id => firstAppearance.get(id) === braneIndex);
+        const isHeadSnapshot = braneIndex === allBranes.length - 1;
+        let hasRelevantChange = isFirstAppearance || isHeadSnapshot;
+
+        if (!hasRelevantChange && brane.string && brane.string.changes) {
+          const changedDocIds = new Set(brane.string.changes.map(c => c.doc_id));
+          hasRelevantChange = matchingIds.some(id => changedDocIds.has(id));
+        }
+
+        // Skip this snapshot if no relevant changes to searched nodes
+        if (!hasRelevantChange) return;
 
         const adjacency = buildAdjacencyMap(brane);
         const expandedIds = expandHops(matchingIds, adjacency, expansionDepth);

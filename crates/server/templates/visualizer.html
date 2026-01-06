@@ -2402,6 +2402,7 @@
     let chatMessages = [];
     let chatLoading = false;
     let lastToolCall = null; // Track last tool for post-result actions
+    let lastSearchQuery = null; // Track search query for node selection
     let showingSearchTab = false; // Prevent premature tab switch back
 
     // Tab switching - with LLM check
@@ -2451,6 +2452,55 @@
         selectBraneByIndex(lastIndex); // Last snapshot = newest = current state
       } else {
         console.log('No filtered branes available');
+      }
+    }
+
+    // Select a node in the graph by matching a search query
+    function selectNodeByQuery(query) {
+      if (!query) return;
+      const lowerQuery = query.toLowerCase();
+      console.log('selectNodeByQuery:', query);
+
+      // Find matching node in D3 selection
+      let foundNode = null;
+      let foundElement = null;
+
+      d3.selectAll('.node').each(function(d) {
+        if (foundNode) return; // Already found one
+        // Match by label or ID
+        if (d.label?.toLowerCase().includes(lowerQuery) ||
+            d.id?.toLowerCase().includes(lowerQuery)) {
+          foundNode = d;
+          foundElement = this;
+        }
+      });
+
+      if (foundNode && foundElement) {
+        console.log('Found matching node:', foundNode.id);
+        // Update selection state
+        selectedNode = foundNode;
+        selectedStringDocId = null;
+
+        // Update node styling
+        document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
+        foundElement.classList.add('selected');
+
+        // Update inspector panel
+        const el = document.getElementById('node-inspector');
+        if (el) {
+          el.innerHTML = `
+            <div class="node-title">${foundNode.label} <span style="color:#8b949e">(${foundNode.type})</span></div>
+            <pre>${JSON.stringify(foundNode.document, null, 2)}</pre>
+          `;
+        }
+
+        // Update strings panel if in selected mode
+        if (stringFilter === 'selected' && filteredBranes && filteredBranes[activeIndex]) {
+          updateStringsPanel(filteredBranes[activeIndex]);
+          drawStrings();
+        }
+      } else {
+        console.log('No matching node found for query:', query);
       }
     }
 
@@ -2583,6 +2633,7 @@
                     // Show tool call indicator
                     if (event.name === 'search_documents') {
                       const query = event.args?.query || '';
+                      lastSearchQuery = query; // Save for node selection later
                       addChatMessage('assistant', query, true, 'search');
 
                       // Switch to Search tab to show the search happening
@@ -2603,12 +2654,18 @@
 
                   case 'tool_result':
                     console.log('Tool result received for:', lastToolCall);
-                    // After search completes, navigate to latest snapshot (current state)
+                    // After search completes, navigate to latest snapshot and select the node
                     if (lastToolCall === 'search_documents') {
                       setTimeout(() => {
                         navigateToLatestSnapshot();
                         console.log('Navigated to latest snapshot');
                       }, 300);
+                      // Select the matching node after graph renders
+                      setTimeout(() => {
+                        if (lastSearchQuery) {
+                          selectNodeByQuery(lastSearchQuery);
+                        }
+                      }, 600);
                     }
                     // Switch back to Chat tab after a delay to let user see search results
                     setTimeout(() => {

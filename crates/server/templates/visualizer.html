@@ -2659,7 +2659,6 @@
                     console.log('Tool result received for:', lastToolCall);
                     // After search completes, navigate to latest snapshot and select the node
                     if (lastToolCall === 'search_documents') {
-                      llmSearchMode = false; // Clear flag
                       setTimeout(() => {
                         navigateToLatestSnapshot();
                         console.log('Navigated to latest snapshot');
@@ -3731,6 +3730,11 @@
       const typeFilter = document.getElementById('search-type-filter')?.value || '';
       const maxNodes = parseInt(document.getElementById('max-rendered-nodes')?.value || '500');
 
+      // Capture LLM search mode at start (before async operations clear it)
+      const isLlmSearch = llmSearchMode;
+      llmSearchMode = false; // Clear immediately so next manual search works
+      console.log('performSearch: isLlmSearch =', isLlmSearch);
+
       if (!query) {
         clearSearch();
         return;
@@ -3953,7 +3957,7 @@
 
         // For LLM searches, only show first appearance + HEAD (avoid noise from periodic updates)
         // For manual searches, also show snapshots with delta changes
-        if (!llmSearchMode && !hasRelevantChange && brane.string && brane.string.changes) {
+        if (!isLlmSearch && !hasRelevantChange && brane.string && brane.string.changes) {
           const changedDocIds = new Set(brane.string.changes.map(c => c.doc_id));
           hasRelevantChange = matchingIds.some(id => changedDocIds.has(id));
         }

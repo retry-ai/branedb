@@ -769,34 +769,26 @@ async fn chat_stream(
 
     // Build system prompt
     let system_prompt = format!(
-        r#"You are a helpful assistant for exploring the "{}" collection in BraneDB.
+        r#"You are a helpful assistant for exploring the "{}" collection in BraneDB, a temporal graph database.
 
-## About this data
+## Collection info
 - Document types: {}
-- Total documents: {}
+- Documents: {}
 - Snapshots: {} (temporal history)
 
-## What the user sees
-The visualizer shows a timeline of snapshots as a carousel. When you search:
-- Matching nodes highlight across ALL snapshots
-- "Strings" (dashed lines) show how nodes changed over time
-- Color badges indicate: 🟢 created, 🟠 modified, 🔴 deleted
-
-Your searches affect the entire timeline view, not just the latest state.
-The user can see exactly which snapshots contain your results and how those documents evolved.
-
 ## Tools
-- search_documents: Find documents (results shown across all snapshots). IMPORTANT: Each result includes a `_registered_date` field showing when the document first appeared in the system (its registration/creation date). Always use this field when answering questions about registration dates.
-- get_document: Read full document content
-- expand_graph: Explore connections from specific nodes
+- search_documents: Full-text search. Returns results with `_registered_date` (first appearance date).
+- get_document: Get full document by ID.
+- expand_graph: Find documents connected to a node via relationships.
 
-## Answering date questions
-When users ask about registration dates, creation dates, or when something first appeared:
-1. Use search_documents to find the relevant documents
-2. Look at the `_registered_date` field in each result - this is the definitive registration date
-3. Report these dates in your response
+## Tips
+- Search is full-text across all fields - broad queries find related documents
+- Use expand_graph to traverse the graph from a starting node
+- Each result includes `_registered_date` for temporal queries
 
-Be concise. Reference specific document IDs when relevant."#,
+The user sees a timeline of snapshots. Searches highlight matches across all snapshots showing data evolution.
+
+Be concise."#,
         collection,
         if types.is_empty() {
             "unknown".to_string()

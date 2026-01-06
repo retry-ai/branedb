@@ -4727,6 +4727,11 @@
 
       // Wait for fade out, then update carousel
       setTimeout(() => {
+        // Guard: filteredBranes may have changed due to new search
+        if (!filteredBranes[idx]) {
+          console.log('selectBraneByIndex: filteredBranes[idx] no longer exists, aborting');
+          return;
+        }
         activeIndex = idx;
         activeBraneId = filteredBranes[idx].id;
         updateCarouselPositions();

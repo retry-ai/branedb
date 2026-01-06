@@ -5333,6 +5333,12 @@
         return;
       }
 
+      // Guard: ensure activeIndex is valid
+      if (activeIndex < 0 || activeIndex >= filteredBranes.length || !filteredBranes[activeIndex]) {
+        d3.select('#strings-overlay').selectAll('*').remove();
+        return;
+      }
+
       // In 'selected' mode, don't show any strings until a node is selected
       if (stringFilter === 'selected' && !selectedNode) {
         d3.select('#strings-overlay').selectAll('*').remove();

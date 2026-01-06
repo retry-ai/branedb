@@ -53,6 +53,13 @@ impl LlmConfig {
             LlmProvider::Gemini => env::var("BRANEDB_GEMINI_API_KEY").unwrap_or_default(),
         };
 
+        // Debug: show if key was found (without revealing it)
+        if api_key.is_empty() {
+            eprintln!("DEBUG: BRANEDB_GEMINI_API_KEY not found or empty");
+        } else {
+            eprintln!("DEBUG: BRANEDB_GEMINI_API_KEY found ({} chars)", api_key.len());
+        }
+
         let model = env::var("BRANEDB_LLM_MODEL").unwrap_or_else(|_| "gemini-2.5-flash".to_string());
 
         // Auto-enable if API key is present

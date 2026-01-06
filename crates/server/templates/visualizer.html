@@ -2401,16 +2401,50 @@
     // Chat state
     let chatMessages = [];
     let chatLoading = false;
+    let lastToolCall = null; // Track last tool for post-result actions
 
-    // Tab switching
+    // Tab switching - with LLM check
     function switchTab(tab) {
-      // Update tab buttons
-      document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
-      document.getElementById(`tab-${tab}`)?.classList.add('active');
+      console.log('switchTab called:', tab, 'LLM_ENABLED:', LLM_ENABLED);
+      if (!LLM_ENABLED) {
+        console.log('LLM not enabled, returning');
+        return;
+      }
 
-      // Update tab content
-      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-      document.getElementById(`${tab}-content`)?.classList.add('active');
+      // Update tab buttons
+      const tabs = document.querySelectorAll('.panel-tab');
+      console.log('Found tab buttons:', tabs.length);
+      tabs.forEach(t => t.classList.remove('active'));
+      const targetTab = document.getElementById(`tab-${tab}`);
+      if (targetTab) {
+        targetTab.classList.add('active');
+        console.log('Activated tab button:', targetTab.id);
+      }
+
+      // Update tab content - use direct IDs for reliability
+      const searchContent = document.getElementById('search-content');
+      const chatContent = document.getElementById('chat-content');
+
+      if (tab === 'search') {
+        if (searchContent) searchContent.classList.add('active');
+        if (chatContent) chatContent.classList.remove('active');
+        console.log('Switched to search tab');
+      } else if (tab === 'chat') {
+        if (searchContent) searchContent.classList.remove('active');
+        if (chatContent) chatContent.classList.add('active');
+        console.log('Switched to chat tab');
+      }
+    }
+
+    // Navigate to first snapshot (for registration date questions)
+    function navigateToFirstSnapshot() {
+      console.log('navigateToFirstSnapshot called, filteredBranes:', filteredBranes?.length);
+      if (filteredBranes && filteredBranes.length > 0) {
+        console.log('Selecting brane index 0:', filteredBranes[0]);
+        selectBraneByIndex(0); // First snapshot = oldest = registration
+      } else {
+        console.log('No filtered branes available');
+      }
     }
 
     // Chat functionality
@@ -2536,12 +2570,16 @@
                 switch (event.type) {
                   case 'tool_call':
                     removeThinkingIndicator();
+                    lastToolCall = event.name; // Track for post-result actions
+                    console.log('Tool call:', event.name, event.args);
+
                     // Show tool call indicator
                     if (event.name === 'search_documents') {
                       const query = event.args?.query || '';
                       addChatMessage('assistant', query, true, 'search');
 
                       // Switch to Search tab to show the search happening
+                      console.log('Calling switchTab(search) for search_documents');
                       switchTab('search');
 
                       // Trigger the actual search in the visualizer!
@@ -2556,8 +2594,19 @@
                     break;
 
                   case 'tool_result':
-                    // Tool completed - switch back to Chat tab after a brief delay
-                    setTimeout(() => switchTab('chat'), 800);
+                    console.log('Tool result received for:', lastToolCall);
+                    // After search completes, navigate to first snapshot (oldest = registration date)
+                    if (lastToolCall === 'search_documents') {
+                      setTimeout(() => {
+                        navigateToFirstSnapshot();
+                        console.log('Navigated to first snapshot');
+                      }, 300);
+                    }
+                    // Switch back to Chat tab after a brief delay
+                    setTimeout(() => {
+                      switchTab('chat');
+                      console.log('Switched back to chat tab');
+                    }, 1000);
                     break;
 
                   case 'content':

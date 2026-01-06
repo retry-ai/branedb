@@ -2404,6 +2404,7 @@
     let lastToolCall = null; // Track last tool for post-result actions
     let lastSearchQuery = null; // Track search query for node selection
     let showingSearchTab = false; // Prevent premature tab switch back
+    let llmSearchMode = false; // When true, search shows only HEAD snapshot
 
     // Tab switching - with LLM check
     function switchTab(tab) {
@@ -2642,6 +2643,8 @@
                       switchTab('search');
 
                       // Trigger the actual search in the visualizer!
+                      // Use LLM search mode to only show HEAD snapshot (current state)
+                      llmSearchMode = true;
                       document.getElementById('search').value = query;
                       performSearch();
                     } else if (event.name === 'expand_graph') {
@@ -2656,6 +2659,7 @@
                     console.log('Tool result received for:', lastToolCall);
                     // After search completes, navigate to latest snapshot and select the node
                     if (lastToolCall === 'search_documents') {
+                      llmSearchMode = false; // Clear flag
                       setTimeout(() => {
                         navigateToLatestSnapshot();
                         console.log('Navigated to latest snapshot');
@@ -3975,6 +3979,16 @@
 
       // Build filtered branes and node set
       filteredBranes = braneResults.map(r => r.brane);
+
+      // In LLM search mode, only show the HEAD (latest) snapshot
+      if (llmSearchMode && filteredBranes.length > 0) {
+        const headBrane = filteredBranes[filteredBranes.length - 1];
+        const headResult = braneResults[braneResults.length - 1];
+        filteredBranes = [headBrane];
+        braneResults = [headResult];
+        console.log('LLM search mode: showing only HEAD snapshot');
+      }
+
       filteredNodeIds = new Set();
       let nodeCountLimited = false;
       braneResults.forEach(r => {

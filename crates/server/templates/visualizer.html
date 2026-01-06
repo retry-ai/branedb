@@ -3939,6 +3939,13 @@
         }
       });
 
+      // Debug: log first appearances
+      console.log('Total branes:', allBranes.length);
+      console.log('Searched doc IDs:', [...matchingDocIds]);
+      console.log('First appearances:', [...firstAppearance.entries()].map(([id, idx]) =>
+        `${id} -> brane ${idx} (${allBranes[idx]?.id})`
+      ));
+
       allBranes.forEach((brane, braneIndex) => {
         // Filter to IDs that exist in this brane AND match the search
         const braneDocIds = new Set(brane.docs.map(d => d.id));

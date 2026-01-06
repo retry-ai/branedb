@@ -1847,6 +1847,57 @@ impl Storage {
         })
     }
 
+    /// Get the first appearance (registration) date for multiple documents
+    ///
+    /// Returns a map of doc_id -> first effective_at timestamp.
+    /// This is useful for finding when documents were first created/registered.
+    pub fn get_first_appearance_dates(
+        &self,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> Result<HashMap<String, i64>> {
+        if doc_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        // Build placeholders for IN clause
+        let placeholders: String = (0..doc_ids.len())
+            .map(|i| format!("?{}", i + 2))
+            .collect::<Vec<_>>()
+            .join(",");
+
+        // Query to find the first snapshot (by effective_at) where each document appeared
+        let sql = format!(
+            "SELECT ds.doc_id, MIN(COALESCE(s.effective_at, s.created_at)) as first_date
+             FROM _document_states ds
+             JOIN _snapshots s ON ds.collection = s.collection AND ds.snapshot_id = s.snapshot_id
+             WHERE ds.collection = ?1 AND ds.doc_id IN ({}) AND ds.state = 'active'
+             GROUP BY ds.doc_id",
+            placeholders
+        );
+
+        let mut stmt = self.conn().prepare(&sql)?;
+
+        // Bind collection and all doc_ids
+        let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+        params_vec.push(Box::new(collection.to_string()));
+        for id in doc_ids {
+            params_vec.push(Box::new(id.clone()));
+        }
+
+        let params_refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|b| b.as_ref()).collect();
+        let mut rows = stmt.query(params_refs.as_slice())?;
+
+        let mut result = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let doc_id: String = row.get(0)?;
+            let first_date: i64 = row.get(1)?;
+            result.insert(doc_id, first_date);
+        }
+
+        Ok(result)
+    }
+
     // ==========================================
     // Ghost node operations
     // ==========================================

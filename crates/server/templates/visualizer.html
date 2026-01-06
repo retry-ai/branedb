@@ -2402,6 +2402,7 @@
     let chatMessages = [];
     let chatLoading = false;
     let lastToolCall = null; // Track last tool for post-result actions
+    let showingSearchTab = false; // Prevent premature tab switch back
 
     // Tab switching - with LLM check
     function switchTab(tab) {
@@ -2580,6 +2581,7 @@
 
                       // Switch to Search tab to show the search happening
                       console.log('Calling switchTab(search) for search_documents');
+                      showingSearchTab = true; // Prevent content handler from switching back
                       switchTab('search');
 
                       // Trigger the actual search in the visualizer!
@@ -2602,17 +2604,20 @@
                         console.log('Navigated to first snapshot');
                       }, 300);
                     }
-                    // Switch back to Chat tab after a brief delay
+                    // Switch back to Chat tab after a delay to let user see search results
                     setTimeout(() => {
+                      showingSearchTab = false; // Allow tab switching again
                       switchTab('chat');
                       console.log('Switched back to chat tab');
-                    }, 1000);
+                    }, 1500);
                     break;
 
                   case 'content':
                     removeThinkingIndicator();
-                    // Ensure we're on Chat tab when content arrives
-                    switchTab('chat');
+                    // Only switch to chat if we're not intentionally showing search
+                    if (!showingSearchTab) {
+                      switchTab('chat');
+                    }
                     if (!assistantMsgEl) {
                       assistantMsgEl = addChatMessage('assistant', '');
                     }

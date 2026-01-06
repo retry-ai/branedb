@@ -5326,27 +5326,14 @@
         if (tickCount % 10 === 0) drawStringsThrottled();
       });
 
-      // Track if initial fit has been done
-      let initialFitDone = false;
+      simulation.on('end', drawStrings);
 
-      simulation.on('end', () => {
-        // Auto-fit the view when simulation settles (only once per render)
-        if (!initialFitDone) {
-          initialFitDone = true;
-          fitGraphToView();
-        }
+      // Fit view after simulation settles
+      setTimeout(() => {
+        fitGraphToView();
         // Draw strings after view is fit
         setTimeout(drawStrings, 100);
-      });
-
-      // Fallback: fit view after a timeout in case simulation doesn't fire 'end'
-      setTimeout(() => {
-        if (!initialFitDone) {
-          initialFitDone = true;
-          fitGraphToView();
-          setTimeout(drawStrings, 100);
-        }
-      }, 1500);
+      }, 800);
     }
 
     // ========== DRAW STRINGS BETWEEN BRANES ==========

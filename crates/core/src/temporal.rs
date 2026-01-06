@@ -548,21 +548,10 @@ impl Storage {
             }
         }
 
-        // Get parent snapshot state
-        let parent_doc_ids: HashSet<String> = {
-            let mut stmt = self.conn().prepare(
-                "SELECT doc_id FROM _document_states WHERE collection = ?1 AND snapshot_id = ?2 AND state = 'active'",
-            )?;
-            let mut rows = stmt.query(params![collection, parent_snapshot_id])?;
-            let mut ids = HashSet::new();
-            while let Some(row) = rows.next()? {
-                ids.insert(row.get(0)?);
-            }
-            ids
-        };
-
-        // Get parent document data for comparison
-        let parent_docs = self.get_snapshot_documents_internal(collection, parent_snapshot_id)?;
+        // Get parent snapshot state by walking the chain (not just direct entries)
+        // This is critical for delta-based snapshots where unchanged docs aren't stored per-snapshot
+        let parent_docs = self.resolve_all_documents_at_snapshot(collection, parent_snapshot_id)?;
+        let parent_doc_ids: HashSet<String> = parent_docs.keys().cloned().collect();
 
         // Insert states for new/modified documents
         for (doc_id, (data, _)) in &current_docs {
@@ -628,18 +617,13 @@ impl Storage {
             }
         }
 
-        // Get parent edges
-        let mut parent_edges: HashSet<(String, String, String)> = HashSet::new();
-        {
-            let mut stmt = self.conn().prepare(
-                "SELECT source, target, edge_type FROM _edge_states
-                 WHERE collection = ?1 AND snapshot_id = ?2 AND state = 'active'",
-            )?;
-            let mut rows = stmt.query(params![collection, parent_snapshot_id])?;
-            while let Some(row) = rows.next()? {
-                parent_edges.insert((row.get(0)?, row.get(1)?, row.get(2)?));
-            }
-        }
+        // Get parent edges by walking the chain (not just direct entries)
+        // This is critical for delta-based snapshots where unchanged edges aren't stored per-snapshot
+        let parent_edges_vec = self.get_edges_at_snapshot(collection, parent_snapshot_id)?;
+        let parent_edges: HashSet<(String, String, String)> = parent_edges_vec
+            .into_iter()
+            .map(|e| (e.source, e.target, e.edge_type))
+            .collect();
 
         // Store new edges
         for (source, target, edge_type) in current_edges.difference(&parent_edges) {

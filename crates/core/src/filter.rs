@@ -186,6 +186,19 @@ impl FilterOp {
     }
 
     fn get_field_value(doc: &Value, field: &str) -> Option<Value> {
+        // Special handling for "type" field: if not present, infer from ID prefix
+        if field == "type" {
+            if let Some(v) = doc.get("type") {
+                return Some(v.clone());
+            }
+            // Infer type from ID prefix (e.g., "domain:xxx" -> "domain")
+            if let Some(id) = doc.get("id").and_then(|v| v.as_str()) {
+                if let Some(prefix) = id.split(':').next() {
+                    return Some(Value::String(prefix.to_string()));
+                }
+            }
+            return None;
+        }
         doc.get(field).cloned()
     }
 

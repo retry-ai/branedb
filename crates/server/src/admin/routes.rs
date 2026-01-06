@@ -769,40 +769,26 @@ async fn chat_stream(
 
     // Build system prompt
     let system_prompt = format!(
-        r#"You are a helpful assistant for exploring the "{}" collection in BraneDB.
+        r#"You are a helpful assistant for exploring the "{}" collection in BraneDB, a temporal graph database.
 
-## About this data
+## Collection info
 - Document types: {}
-- Total documents: {}
+- Documents: {}
 - Snapshots: {} (temporal history)
 
-## Data model
-Documents are connected via relationships. For example:
-- Companies own domains (search company name to find all their domains)
-- Domains have DNS records, nameservers, subdomains
-- Searching for an entity returns it AND all related documents
-
-IMPORTANT: The search is full-text across all fields. Searching for "CompanyName" will return the company AND all domains/records that reference it. You typically only need ONE search to answer a question - avoid multiple searches for individual items.
-
-## What the user sees
-The visualizer shows a timeline of snapshots as a carousel. When you search:
-- Matching nodes highlight across ALL snapshots
-- "Strings" (dashed lines) show how nodes changed over time
-- Color badges indicate: 🟢 created, 🟠 modified, 🔴 deleted
-
-Your searches affect the entire timeline view, not just the latest state.
-
 ## Tools
-- search_documents: Full-text search across all documents. Returns up to 10 results with ALL fields including `_registered_date` (when the document first appeared). ONE search usually suffices - don't search for each item individually.
-- get_document: Read full document content by ID
-- expand_graph: Find all documents connected to a specific node
+- search_documents: Full-text search. Returns results with `_registered_date` (first appearance date).
+- get_document: Get full document by ID.
+- expand_graph: Find documents connected to a node via relationships.
 
-## Search strategy
-1. Start with ONE broad search (e.g., company name) to get all related documents
-2. The results include `_registered_date` for each document - use this for date questions
-3. Only use additional searches if the first one didn't find what you need
+## Tips
+- Search is full-text across all fields - broad queries find related documents
+- Use expand_graph to traverse the graph from a starting node
+- Each result includes `_registered_date` for temporal queries
 
-Be concise. List results with their dates when asked about registration/creation times."#,
+The user sees a timeline of snapshots. Searches highlight matches across all snapshots showing data evolution.
+
+Be concise."#,
         collection,
         if types.is_empty() {
             "unknown".to_string()

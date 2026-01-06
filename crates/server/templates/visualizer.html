@@ -3793,12 +3793,17 @@
         });
       }
 
-      // Build a map of search results by ID
+      // Build maps of search results by ID and their first appearance timestamps
       const searchResultsById = new Map();
+      const serverFirstAppearance = new Map(); // doc_id -> timestamp from server
       searchHits.forEach(hit => {
         // Merge id into document for visualization
         const doc = { id: hit.id, ...hit.document };
         searchResultsById.set(hit.id, doc);
+        // Store server-provided first appearance timestamp
+        if (hit.first_appearance) {
+          serverFirstAppearance.set(hit.id, hit.first_appearance);
+        }
       });
 
       const matchingDocIds = new Set(searchResultsById.keys());
@@ -3932,30 +3937,62 @@
       // Only show snapshots where the searched node actually CHANGED
       const braneResults = [];
 
-      // First, find the first snapshot where each searched node appears (creation point)
+      // Build brane timestamp index for matching first appearances
+      // Branes are sorted by effective_at/created_at
+      const braneTimestamps = allBranes.map((brane, idx) => ({
+        idx,
+        timestamp: brane.effective_at || brane.created_at || 0
+      }));
+
+      // Find first appearance brane for each doc using server-provided timestamps
       const firstAppearance = new Map(); // doc_id -> braneIndex
-      allBranes.forEach((brane, braneIndex) => {
-        const braneDocIds = new Set(brane.docs.map(d => d.id));
-        for (const docId of matchingDocIds) {
-          if (braneDocIds.has(docId) && !firstAppearance.has(docId)) {
-            firstAppearance.set(docId, braneIndex);
+      for (const docId of matchingDocIds) {
+        const docTimestamp = serverFirstAppearance.get(docId);
+        if (docTimestamp) {
+          // Find the brane whose timestamp matches (or is closest to) doc's first appearance
+          let bestBraneIdx = 0;
+          for (const { idx, timestamp } of braneTimestamps) {
+            if (timestamp <= docTimestamp) {
+              bestBraneIdx = idx;
+            } else {
+              break; // Branes are sorted, so we can stop
+            }
           }
+          firstAppearance.set(docId, bestBraneIdx);
         }
-      });
+      }
 
       // Debug: log first appearances
       console.log('Total branes:', allBranes.length);
       console.log('Searched doc IDs:', [...matchingDocIds]);
-      console.log('First appearances:', [...firstAppearance.entries()].map(([id, idx]) =>
+      console.log('Server first appearances:', [...serverFirstAppearance.entries()].map(([id, ts]) =>
+        `${id} -> ${new Date(ts * 1000).toISOString()}`
+      ));
+      console.log('Matched to branes:', [...firstAppearance.entries()].map(([id, idx]) =>
         `${id} -> brane ${idx} (${allBranes[idx]?.id})`
       ));
 
-      allBranes.forEach((brane, braneIndex) => {
-        // Filter to IDs that exist in this brane AND match the search
-        const braneDocIds = new Set(brane.docs.map(d => d.id));
-        const matchingIds = [...matchingDocIds].filter(id => braneDocIds.has(id));
+      // Inject search result docs into branes where they first appeared (for visualization)
+      for (const [docId, braneIdx] of firstAppearance.entries()) {
+        const brane = allBranes[braneIdx];
+        if (brane && searchResultsById.has(docId)) {
+          const loadedIds = new Set(brane.docs.map(d => d.id));
+          if (!loadedIds.has(docId)) {
+            brane.docs.push(searchResultsById.get(docId));
+          }
+        }
+      }
 
-        console.log(`Brane ${braneIndex} (${brane.id}): ${matchingIds.length} matching docs, isLlmSearch=${isLlmSearch}`);
+      allBranes.forEach((brane, braneIndex) => {
+        const braneTimestamp = brane.effective_at || brane.created_at || 0;
+
+        // Find docs that exist in this snapshot (first appeared at or before this brane)
+        const matchingIds = [...matchingDocIds].filter(id => {
+          const docFirstAppearance = serverFirstAppearance.get(id);
+          return docFirstAppearance && docFirstAppearance <= braneTimestamp;
+        });
+
+        console.log(`Brane ${braneIndex} (${brane.id}): ${matchingIds.length} matching docs`);
 
         if (matchingIds.length === 0) return;
 

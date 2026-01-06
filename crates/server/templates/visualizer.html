@@ -2433,6 +2433,11 @@
       } else if (tab === 'chat') {
         if (searchContent) searchContent.classList.remove('active');
         if (chatContent) chatContent.classList.add('active');
+        // Scroll chat to bottom to show latest message
+        const chatMessages = document.getElementById('chat-messages');
+        if (chatMessages) {
+          chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
         console.log('Switched to chat tab');
       }
     }

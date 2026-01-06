@@ -3274,11 +3274,73 @@
     async function smartExpandHierarchies(braneResults) {
       if (!braneResults || braneResults.length === 0) return;
 
-      const headBrane = allBranes[0];
+      const headBrane = allBranes[allBranes.length - 1];
       if (!headBrane) return;
 
-      // Hierarchical edge fields to auto-expand
-      const hierarchyFields = ['child_of', 'belongs_to', 'member_of', 'parent'];
+      // Build a set of all node IDs in the head brane for reference detection
+      const allNodeIds = new Set(headBrane.docs.map(d => d.id));
+
+      // Dynamically detect hierarchical fields by finding fields that:
+      // 1. Contain string values that look like node IDs (contain ':' prefix like 'tol:123')
+      // 2. Are arrays of such strings
+      // 3. Reference nodes that themselves have the same field (forming a chain)
+      const detectedHierarchyFields = new Set();
+
+      // Check ALL expanded nodes (including neighbors from the expansion)
+      for (const result of braneResults) {
+        for (const id of result.expandedIds) {
+          const doc = result.brane.docs.find(d => d.id === id);
+          if (!doc) continue;
+
+          // Scan all fields for potential parent references
+          for (const [fieldName, fieldValue] of Object.entries(doc)) {
+            // Skip known non-hierarchy fields
+            if (['id', 'name', 'type', 'code', 'description', 'level',
+                 'created_at', 'updated_at', 'hostname', 'business_id'].includes(fieldName)) continue;
+
+            let targetIds = [];
+            if (typeof fieldValue === 'string' && fieldValue.includes(':')) {
+              targetIds = [fieldValue];
+            } else if (Array.isArray(fieldValue) && fieldValue.length > 0 &&
+                       typeof fieldValue[0] === 'string' && fieldValue[0].includes(':')) {
+              targetIds = fieldValue;
+            }
+
+            // Check if any target has the same field (indicating a hierarchy chain)
+            for (const targetId of targetIds) {
+              const targetDoc = headBrane.docs.find(d => d.id === targetId);
+              if (targetDoc && targetDoc[fieldName]) {
+                // This field forms a chain - it's hierarchical
+                detectedHierarchyFields.add(fieldName);
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      // Also include common hierarchy field names even if chain not detected yet
+      // (the parent might not be loaded yet)
+      const commonHierarchyFields = ['child_of', 'belongs_to', 'member_of', 'parent', 'part_of', 'under', 'parent_code'];
+      commonHierarchyFields.forEach(f => {
+        // Check if any expanded node has this field with a valid-looking reference
+        for (const result of braneResults) {
+          for (const id of result.expandedIds) {
+            const doc = result.brane.docs.find(d => d.id === id);
+            if (!doc) continue;
+            const val = doc[f];
+            if (typeof val === 'string' && val.includes(':')) {
+              detectedHierarchyFields.add(f);
+            } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string' && val[0].includes(':')) {
+              detectedHierarchyFields.add(f);
+            }
+          }
+        }
+      });
+
+      if (detectedHierarchyFields.size === 0) return;
+
+      console.log('Smart expansion: detected hierarchy fields:', [...detectedHierarchyFields]);
 
       // Find nodes with hierarchical edges that should be expanded
       const nodesToExpand = [];
@@ -3288,8 +3350,8 @@
           const doc = result.brane.docs.find(d => d.id === id);
           if (!doc) continue;
 
-          // Check if this node has a hierarchical edge field
-          for (const field of hierarchyFields) {
+          // Check if this node has any detected hierarchical edge field
+          for (const field of detectedHierarchyFields) {
             const val = doc[field];
             if (typeof val === 'string' && val !== '') {
               nodesToExpand.push({ id, field, doc });

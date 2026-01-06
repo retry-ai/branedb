@@ -61,7 +61,9 @@ async fn main() {
     let auth_state = AuthState::new(admin_token.clone(), localhost_only);
     let llm_config = LlmConfig::from_env();
     if llm_config.is_ready() {
-        println!("LLM chat enabled with provider: {:?}", llm_config.provider);
+        println!("LLM chat enabled with provider: {:?}, model: {}", llm_config.provider, llm_config.model);
+    } else {
+        println!("LLM chat disabled (set BRANEDB_GEMINI_API_KEY to enable)");
     }
     let state = AppState {
         db: Arc::new(Mutex::new(db)),

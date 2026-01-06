@@ -4722,6 +4722,12 @@
 
         // Wait for carousel transition, then redraw and fade in strings
         setTimeout(() => {
+          // Re-fit the active brane's graph to ensure it's centered
+          const braneData = braneNodeData[activeBraneId];
+          if (braneData && braneData.fitGraphToView) {
+            braneData.fitGraphToView();
+          }
+
           drawStrings();
           if (overlay) {
             overlay.classList.remove('fading');
@@ -5172,7 +5178,10 @@
         nodeSelection: node,
         linkSelection: link,
         edgeLabelSelection: edgeLabels,
-        maxConnections: Math.max(...nodes.map(n => n.connections), 1)
+        maxConnections: Math.max(...nodes.map(n => n.connections), 1),
+        fitGraphToView: fitGraphToView,
+        svg: svg,
+        zoom: zoom
       };
       node.each(function(d) {
         braneNodeElements[brane.id][d.id] = this;
@@ -5317,36 +5326,27 @@
         if (tickCount % 10 === 0) drawStringsThrottled();
       });
 
-      simulation.on('end', drawStrings);
+      // Track if initial fit has been done
+      let initialFitDone = false;
 
-      // Fit view after simulation settles - higher zoom to fill container
-      setTimeout(() => {
-        const padding = 30;
-        if (nodes.length > 0) {
-          const xs = nodes.map(n => n.x);
-          const ys = nodes.map(n => n.y);
-          const bounds = {
-            minX: Math.min(...xs) - padding,
-            maxX: Math.max(...xs) + padding,
-            minY: Math.min(...ys) - padding,
-            maxY: Math.max(...ys) + padding
-          };
-          const scale = Math.min(
-            width / (bounds.maxX - bounds.minX),
-            height / (bounds.maxY - bounds.minY),
-            2.0
-          ) * 1.1; // Increased zoom factor
-          svg.transition().duration(500).call(
-            zoom.transform,
-            d3.zoomIdentity
-              .translate(width / 2, height / 2)
-              .scale(scale)
-              .translate(-(bounds.minX + bounds.maxX) / 2, -(bounds.minY + bounds.maxY) / 2)
-          );
+      simulation.on('end', () => {
+        // Auto-fit the view when simulation settles (only once per render)
+        if (!initialFitDone) {
+          initialFitDone = true;
+          fitGraphToView();
         }
         // Draw strings after view is fit
-        setTimeout(drawStrings, 600);
-      }, 800);
+        setTimeout(drawStrings, 100);
+      });
+
+      // Fallback: fit view after a timeout in case simulation doesn't fire 'end'
+      setTimeout(() => {
+        if (!initialFitDone) {
+          initialFitDone = true;
+          fitGraphToView();
+          setTimeout(drawStrings, 100);
+        }
+      }, 1500);
     }
 
     // ========== DRAW STRINGS BETWEEN BRANES ==========

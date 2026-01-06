@@ -781,9 +781,15 @@ Your searches affect the entire timeline view, not just the latest state.
 The user can see exactly which snapshots contain your results and how those documents evolved.
 
 ## Tools
-- search_documents: Find documents (results shown across all snapshots)
+- search_documents: Find documents (results shown across all snapshots). IMPORTANT: Each result includes a `_registered_date` field showing when the document first appeared in the system (its registration/creation date). Always use this field when answering questions about registration dates.
 - get_document: Read full document content
 - expand_graph: Explore connections from specific nodes
+
+## Answering date questions
+When users ask about registration dates, creation dates, or when something first appeared:
+1. Use search_documents to find the relevant documents
+2. Look at the `_registered_date` field in each result - this is the definitive registration date
+3. Report these dates in your response
 
 Be concise. Reference specific document IDs when relevant."#,
         collection,

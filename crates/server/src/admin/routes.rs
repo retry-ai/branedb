@@ -874,8 +874,25 @@ Be concise. Reference specific document IDs when relevant."#,
             "get_document" => {
                 let id = call.args["id"].as_str().unwrap_or("");
 
-                match db.get_document(&coll, id) {
-                    Ok(doc) => Some(ToolResult {
+                // Try exact ID first, then common prefixes
+                let prefixes = ["", "domain:", "company:", "subdomain:", "nameserver:", "dns_record:", "toi:"];
+                let mut found_doc = None;
+
+                for prefix in prefixes {
+                    let full_id = if prefix.is_empty() {
+                        id.to_string()
+                    } else {
+                        format!("{}{}", prefix, id)
+                    };
+
+                    if let Ok(doc) = db.get_document(&coll, &full_id) {
+                        found_doc = Some(doc);
+                        break;
+                    }
+                }
+
+                match found_doc {
+                    Some(doc) => Some(ToolResult {
                         id: call.id.clone(),
                         name: call.name.clone(),
                         result: json!({
@@ -883,11 +900,16 @@ Be concise. Reference specific document IDs when relevant."#,
                             "data": doc.data
                         }),
                     }),
-                    Err(e) => Some(ToolResult {
-                        id: call.id.clone(),
-                        name: call.name.clone(),
-                        result: json!({ "error": e.to_string() }),
-                    }),
+                    None => {
+                        // If not found, suggest using search instead
+                        Some(ToolResult {
+                            id: call.id.clone(),
+                            name: call.name.clone(),
+                            result: json!({
+                                "error": format!("Document '{}' not found. Try using search_documents instead to find it.", id)
+                            }),
+                        })
+                    }
                 }
             }
             "expand_graph" => {

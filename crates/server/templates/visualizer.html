@@ -3274,7 +3274,7 @@
     async function smartExpandHierarchies(braneResults) {
       if (!braneResults || braneResults.length === 0) return;
 
-      const headBrane = allBranes[0];
+      const headBrane = allBranes[allBranes.length - 1];
       if (!headBrane) return;
 
       // Hierarchical edge fields to auto-expand

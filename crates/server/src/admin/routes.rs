@@ -776,6 +776,14 @@ async fn chat_stream(
 - Total documents: {}
 - Snapshots: {} (temporal history)
 
+## Data model
+Documents are connected via relationships. For example:
+- Companies own domains (search company name to find all their domains)
+- Domains have DNS records, nameservers, subdomains
+- Searching for an entity returns it AND all related documents
+
+IMPORTANT: The search is full-text across all fields. Searching for "CompanyName" will return the company AND all domains/records that reference it. You typically only need ONE search to answer a question - avoid multiple searches for individual items.
+
 ## What the user sees
 The visualizer shows a timeline of snapshots as a carousel. When you search:
 - Matching nodes highlight across ALL snapshots
@@ -783,20 +791,18 @@ The visualizer shows a timeline of snapshots as a carousel. When you search:
 - Color badges indicate: 🟢 created, 🟠 modified, 🔴 deleted
 
 Your searches affect the entire timeline view, not just the latest state.
-The user can see exactly which snapshots contain your results and how those documents evolved.
 
 ## Tools
-- search_documents: Find documents (results shown across all snapshots). IMPORTANT: Each result includes a `_registered_date` field showing when the document first appeared in the system (its registration/creation date). Always use this field when answering questions about registration dates.
-- get_document: Read full document content
-- expand_graph: Explore connections from specific nodes
+- search_documents: Full-text search across all documents. Returns up to 10 results with ALL fields including `_registered_date` (when the document first appeared). ONE search usually suffices - don't search for each item individually.
+- get_document: Read full document content by ID
+- expand_graph: Find all documents connected to a specific node
 
-## Answering date questions
-When users ask about registration dates, creation dates, or when something first appeared:
-1. Use search_documents to find the relevant documents
-2. Look at the `_registered_date` field in each result - this is the definitive registration date
-3. Report these dates in your response
+## Search strategy
+1. Start with ONE broad search (e.g., company name) to get all related documents
+2. The results include `_registered_date` for each document - use this for date questions
+3. Only use additional searches if the first one didn't find what you need
 
-Be concise. Reference specific document IDs when relevant."#,
+Be concise. List results with their dates when asked about registration/creation times."#,
         collection,
         if types.is_empty() {
             "unknown".to_string()

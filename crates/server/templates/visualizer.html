@@ -4632,8 +4632,11 @@
     function unfreezeBrane(braneId) {
       if (!frozenBranes.has(braneId)) return;
       frozenBranes.delete(braneId);
-      // Don't restart simulation - it's likely already settled
-      // Just allow tick updates to resume if user interacts
+      const simulation = braneSimulations[braneId];
+      if (simulation) {
+        // Restart simulation briefly to ensure nodes are properly positioned
+        simulation.alpha(0.3).restart();
+      }
     }
 
     // Update which branes are frozen based on distance from active
@@ -4720,7 +4723,7 @@
         // Freeze/unfreeze branes based on new active index
         updateFrozenBranes();
 
-        // Wait for carousel transition, then redraw and fade in strings
+        // Wait for carousel transition + simulation to settle, then fit and redraw
         setTimeout(() => {
           // Re-fit the active brane's graph to ensure it's centered
           const braneData = braneNodeData[activeBraneId];
@@ -4728,11 +4731,14 @@
             braneData.fitGraphToView();
           }
 
-          drawStrings();
-          if (overlay) {
-            overlay.classList.remove('fading');
-          }
-        }, 500);
+          // Draw strings after fit animation completes
+          setTimeout(() => {
+            drawStrings();
+            if (overlay) {
+              overlay.classList.remove('fading');
+            }
+          }, 300);
+        }, 700); // Give simulation time to position nodes
       }, showStrings ? 250 : 0);
     }
 

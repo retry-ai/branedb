@@ -3962,11 +3962,15 @@
         }
       }
 
-      // Debug: log first appearances
+      // Debug: log first appearances and brane timestamps
+      console.log('=== SEARCH DEBUG ===');
       console.log('Total branes:', allBranes.length);
+      console.log('Brane timestamps:', allBranes.map((b, i) =>
+        `${i}: ${b.id} -> ${b.effective_at || b.created_at} (${new Date((b.effective_at || b.created_at) * 1000).toISOString()})`
+      ));
       console.log('Searched doc IDs:', [...matchingDocIds]);
       console.log('Server first appearances:', [...serverFirstAppearance.entries()].map(([id, ts]) =>
-        `${id} -> ${new Date(ts * 1000).toISOString()}`
+        `${id} -> ${ts} (${new Date(ts * 1000).toISOString()})`
       ));
       console.log('Matched to branes:', [...firstAppearance.entries()].map(([id, idx]) =>
         `${id} -> brane ${idx} (${allBranes[idx]?.id})`
@@ -3985,14 +3989,22 @@
 
       allBranes.forEach((brane, braneIndex) => {
         const braneTimestamp = brane.effective_at || brane.created_at || 0;
+        const braneDocIds = new Set(brane.docs.map(d => d.id));
 
-        // Find docs that exist in this snapshot (first appeared at or before this brane)
+        // Find docs that exist in this snapshot
+        // Use server timestamp if available, otherwise fall back to checking brane.docs
         const matchingIds = [...matchingDocIds].filter(id => {
           const docFirstAppearance = serverFirstAppearance.get(id);
-          return docFirstAppearance && docFirstAppearance <= braneTimestamp;
+          if (docFirstAppearance) {
+            // Server provided first appearance - use timestamp comparison
+            return docFirstAppearance <= braneTimestamp;
+          } else {
+            // No server timestamp - fall back to checking if doc is in brane
+            return braneDocIds.has(id);
+          }
         });
 
-        console.log(`Brane ${braneIndex} (${brane.id}): ${matchingIds.length} matching docs`);
+        console.log(`Brane ${braneIndex} (${brane.id}): ts=${braneTimestamp}, ${matchingIds.length} matching docs`);
 
         if (matchingIds.length === 0) return;
 

@@ -3393,11 +3393,11 @@
       // Store per-brane expanded IDs for rendering (also limited)
       filteredBranes.forEach((brane, i) => {
         // Limit expanded IDs to only those in filteredNodeIds
-        // expandedIds/matchingIds may be Sets, so convert to array first
-        const expandedArr = [...braneResults[i].expandedIds];
-        const matchingArr = [...braneResults[i].matchingIds];
-        brane._expandedIds = expandedArr.filter(id => filteredNodeIds.has(id));
-        brane._matchingIds = matchingArr.filter(id => filteredNodeIds.has(id));
+        // Keep as Sets since other code uses .has() on them
+        const expandedFiltered = [...braneResults[i].expandedIds].filter(id => filteredNodeIds.has(id));
+        const matchingFiltered = [...braneResults[i].matchingIds].filter(id => filteredNodeIds.has(id));
+        brane._expandedIds = new Set(expandedFiltered);
+        brane._matchingIds = new Set(matchingFiltered);
       });
 
       // Update UI

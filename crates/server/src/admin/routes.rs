@@ -572,15 +572,23 @@ async fn visualizer_search(
 
     match db.search(&collection, &query.q, options) {
         Ok(result) => {
-            // Return just the IDs and basic info for visualization
+            // Get first appearance dates for all matched docs
+            let doc_ids: Vec<String> = result.hits.iter().map(|h| h.id.clone()).collect();
+            let first_dates = db
+                .get_first_appearance_dates(&collection, &doc_ids)
+                .unwrap_or_default();
+
+            // Return IDs, docs, and first appearance timestamps
             let hits: Vec<serde_json::Value> = result
                 .hits
                 .into_iter()
                 .map(|hit| {
+                    let first_appearance = first_dates.get(&hit.id).copied();
                     json!({
                         "id": hit.id,
                         "score": hit.score,
-                        "document": hit.document
+                        "document": hit.document,
+                        "first_appearance": first_appearance
                     })
                 })
                 .collect();

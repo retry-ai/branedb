@@ -863,7 +863,7 @@ Be concise."#,
                                 "found": result.found,
                                 "showing": hits.len(),
                                 "hits": hits,
-                                "note": "Each document includes _registered_date which is when it first appeared in the system (registration/creation date)."
+                                "note": "Results include _registered_date (first appearance date) for each document. You have all the data needed - do NOT search for individual items separately."
                             }),
                         })
                     }

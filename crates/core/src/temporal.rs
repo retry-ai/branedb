@@ -24,7 +24,12 @@ pub struct Snapshot {
     pub id: String,
     pub parent_id: Option<String>,
     pub branch: String,
+    /// Timestamp when the snapshot was created (auto-set)
     pub created_at: i64,
+    /// User-specified timestamp for when the data was effective/valid
+    /// Useful for importing historical snapshots where the import time differs from data validity
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_at: Option<i64>,
     pub metadata: Option<Value>,
     /// Whether this snapshot is a materialization point (full snapshot, not just delta)
     #[serde(default)]
@@ -58,6 +63,10 @@ pub struct CommitSnapshotOptions {
     pub name: Option<String>,
     pub description: Option<String>,
     pub metadata: Option<Value>,
+    /// User-specified timestamp for when the data was effective/valid (Unix timestamp in seconds)
+    /// If not provided, the snapshot will only have `created_at` (auto-set to current time)
+    /// Useful for importing historical data where the import time differs from when the data was valid
+    pub effective_at: Option<i64>,
 }
 
 /// A change record in a Delta (diff between snapshots)
@@ -355,8 +364,8 @@ impl Storage {
 
         // Create the snapshot record (initial snapshot is always materialized)
         self.conn().execute(
-            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, metadata, is_materialized)
-             VALUES (?1, ?2, NULL, 'main', ?3, ?4, 1)",
+            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized)
+             VALUES (?1, ?2, NULL, 'main', ?3, NULL, ?4, 1)",
             params![
                 collection,
                 snapshot_id,
@@ -433,13 +442,14 @@ impl Storage {
 
         // Create the snapshot record with materialization flag
         self.conn().execute(
-            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, metadata, is_materialized)
-             VALUES (?1, ?2, ?3, 'main', ?4, ?5, ?6)",
+            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized)
+             VALUES (?1, ?2, ?3, 'main', ?4, ?5, ?6, ?7)",
             params![
                 collection,
                 snapshot_id,
                 parent_id,
                 now,
+                options.effective_at,
                 metadata.to_string(),
                 if should_materialize { 1 } else { 0 }
             ],
@@ -877,7 +887,7 @@ impl Storage {
     /// Get the HEAD (most recent) snapshot for a collection
     pub fn get_head_snapshot(&self, collection: &str) -> Result<Snapshot> {
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
+            "SELECT snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized
              FROM _snapshots
              WHERE collection = ?1 AND branch = 'main'
              ORDER BY created_at DESC
@@ -885,13 +895,14 @@ impl Storage {
         )?;
 
         let result = stmt.query_row(params![collection], |row| {
-            let metadata_str: Option<String> = row.get(4)?;
-            let is_materialized: i64 = row.get(5)?;
+            let metadata_str: Option<String> = row.get(5)?;
+            let is_materialized: i64 = row.get(6)?;
             Ok(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
+                effective_at: row.get(4)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
                 is_materialized: is_materialized == 1,
             })
@@ -908,19 +919,20 @@ impl Storage {
     /// Get a specific snapshot by ID
     pub fn get_snapshot(&self, collection: &str, snapshot_id: &str) -> Result<Snapshot> {
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
+            "SELECT snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized
              FROM _snapshots
              WHERE collection = ?1 AND snapshot_id = ?2",
         )?;
 
         let result = stmt.query_row(params![collection, snapshot_id], |row| {
-            let metadata_str: Option<String> = row.get(4)?;
-            let is_materialized: i64 = row.get(5)?;
+            let metadata_str: Option<String> = row.get(5)?;
+            let is_materialized: i64 = row.get(6)?;
             Ok(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
+                effective_at: row.get(4)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
                 is_materialized: is_materialized == 1,
             })
@@ -945,7 +957,7 @@ impl Storage {
         let branch_filter = branch.unwrap_or("main");
 
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
+            "SELECT snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized
              FROM _snapshots
              WHERE collection = ?1 AND branch = ?2
              ORDER BY created_at DESC
@@ -961,13 +973,14 @@ impl Storage {
         ])?;
 
         while let Some(row) = rows.next()? {
-            let metadata_str: Option<String> = row.get(4)?;
-            let is_materialized: i64 = row.get(5)?;
+            let metadata_str: Option<String> = row.get(5)?;
+            let is_materialized: i64 = row.get(6)?;
             snapshots.push(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
+                effective_at: row.get(4)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
                 is_materialized: is_materialized == 1,
             });
@@ -1493,23 +1506,25 @@ impl Storage {
     /// Get the snapshot that was active at a specific timestamp
     ///
     /// Returns the most recent snapshot created before or at the given timestamp.
+    /// If snapshots have `effective_at` set, uses that for ordering; otherwise uses `created_at`.
     pub fn get_snapshot_at_time(&self, collection: &str, timestamp: i64) -> Result<Snapshot> {
         let mut stmt = self.conn().prepare(
-            "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
+            "SELECT snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized
              FROM _snapshots
-             WHERE collection = ?1 AND created_at <= ?2
-             ORDER BY created_at DESC
+             WHERE collection = ?1 AND COALESCE(effective_at, created_at) <= ?2
+             ORDER BY COALESCE(effective_at, created_at) DESC
              LIMIT 1",
         )?;
 
         let result = stmt.query_row(params![collection, timestamp], |row| {
-            let metadata_str: Option<String> = row.get(4)?;
-            let is_materialized: i64 = row.get(5)?;
+            let metadata_str: Option<String> = row.get(5)?;
+            let is_materialized: i64 = row.get(6)?;
             Ok(Snapshot {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
                 branch: row.get(2)?,
                 created_at: row.get(3)?,
+                effective_at: row.get(4)?,
                 metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
                 is_materialized: is_materialized == 1,
             })
@@ -2067,7 +2082,7 @@ impl Storage {
             let to_snapshot = self.get_snapshot(collection, to)?;
 
             let mut stmt = self.conn().prepare(
-                "SELECT snapshot_id, parent_id, branch, created_at, metadata, is_materialized
+                "SELECT snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized
                  FROM _snapshots
                  WHERE collection = ?1 AND created_at >= ?2 AND created_at <= ?3
                  ORDER BY created_at ASC",
@@ -2081,13 +2096,14 @@ impl Storage {
             ])?;
 
             while let Some(row) = rows.next()? {
-                let metadata_str: Option<String> = row.get(4)?;
-                let is_materialized: i64 = row.get(5)?;
+                let metadata_str: Option<String> = row.get(5)?;
+                let is_materialized: i64 = row.get(6)?;
                 snapshots.push(Snapshot {
                     id: row.get(0)?,
                     parent_id: row.get(1)?,
                     branch: row.get(2)?,
                     created_at: row.get(3)?,
+                    effective_at: row.get(4)?,
                     metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
                     is_materialized: is_materialized == 1,
                 });

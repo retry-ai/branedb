@@ -579,6 +579,7 @@ impl Brane {
                     .and_then(|v| v.as_str())
                     .map(String::from),
                 metadata: v.get("metadata").cloned(),
+                effective_at: v.get("effective_at").and_then(|v| v.as_i64()),
             }
         } else {
             CommitSnapshotOptions::default()

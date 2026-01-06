@@ -372,6 +372,7 @@ async fn visualizer_data(
             "id": snapshot.id,
             "branch": snapshot.branch,
             "created_at": snapshot.created_at,
+            "effective_at": snapshot.effective_at,
             "parent_id": snapshot.parent_id,
             "metadata": snapshot.metadata,
             "report": report,
@@ -499,6 +500,7 @@ async fn visualizer_commit(
         name: req.message.clone(),
         description: req.message,
         metadata: None,
+        effective_at: None,
     };
 
     match db.commit_snapshot(&collection, &options) {

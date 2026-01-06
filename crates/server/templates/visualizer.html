@@ -2118,6 +2118,15 @@
     // Collection to visualize (from template)
     const COLLECTION = "{{ collection }}";
 
+    // Helper function to format Unix timestamps
+    // Uses effective_at if set, otherwise falls back to created_at
+    function formatSnapshotDate(brane) {
+      const timestamp = brane.effective_at || brane.created_at;
+      if (!timestamp) return '';
+      const date = new Date(timestamp * 1000);
+      return date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+    }
+
     // allBranes will be loaded from API
     let allBranes = [];
     let dataLoaded = false;
@@ -3804,6 +3813,10 @@
           if (s.deleted > 0) badgesHtml += '<span class="change-badge deleted">-' + s.deleted + '</span>';
         }
 
+        // Get date to display - prefer effective_at for historical imports
+        const displayDate = r.date || formatSnapshotDate(brane);
+        const effectiveLabel = brane.effective_at ? ' (effective)' : '';
+
         panel.innerHTML = `
           <div class="brane-header">
             <div class="version">${r.version || 'Snapshot ' + (idx + 1)}</div>
@@ -3811,7 +3824,7 @@
             <div class="meta">
               <span class="commit">${r.commit || brane.id.slice(0, 8)}</span>
               <span>${r.author || ''}</span>
-              <span>${r.date || ''}</span>
+              <span title="${brane.effective_at ? 'Effective date (historical import)' : 'Created date'}">${displayDate}${effectiveLabel}</span>
             </div>
             ${badgesHtml ? '<div class="change-badges">' + badgesHtml + '</div>' : ''}
           </div>

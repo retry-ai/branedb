@@ -534,9 +534,17 @@ Commit a new snapshot of the current state.
 {
   "name": "Q4 Update",
   "description": "End of quarter data refresh",
-  "metadata": {"source": "batch_job"}
+  "metadata": {"source": "batch_job"},
+  "effective_at": 1704067200
 }
 ```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Optional snapshot name |
+| `description` | string | Optional description |
+| `metadata` | object | Optional custom metadata |
+| `effective_at` | integer | Optional Unix timestamp (seconds) for when the data was effective/valid. Useful for importing historical snapshots where the import time differs from when the data was originally valid. If not provided, only `created_at` (auto-set) is used. |
 
 **Response:**
 
@@ -559,10 +567,16 @@ Get a specific snapshot by ID.
   "name": "Q4 Update",
   "description": "End of quarter refresh",
   "parent_id": "snap_abc123",
-  "created_at": "2024-12-15T10:30:00Z",
+  "created_at": 1702633800,
+  "effective_at": 1704067200,
   "branch": "main"
 }
 ```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `created_at` | integer | Unix timestamp when the snapshot was saved (auto-set) |
+| `effective_at` | integer | Optional Unix timestamp for when the data was valid (user-provided for historical imports) |
 
 ### GET /collections/:collection/snapshots/at-time
 

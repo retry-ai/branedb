@@ -818,6 +818,24 @@ Be concise. Reference specific document IDs when relevant."#,
                     ..Default::default()
                 };
 
+                // Get snapshot timeline for temporal context
+                let snapshots: Vec<serde_json::Value> = db
+                    .list_snapshots(&coll, None, 100, 0)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|s| {
+                        let effective = s.effective_at.unwrap_or(s.created_at);
+                        let date = chrono::DateTime::from_timestamp(effective, 0)
+                            .map(|dt| dt.format("%Y-%m-%d").to_string())
+                            .unwrap_or_else(|| effective.to_string());
+                        json!({
+                            "id": s.id,
+                            "effective_date": date,
+                            "metadata": s.metadata
+                        })
+                    })
+                    .collect();
+
                 match db.search(&coll, query, options) {
                     Ok(result) => {
                         let hits: Vec<serde_json::Value> = result
@@ -838,7 +856,11 @@ Be concise. Reference specific document IDs when relevant."#,
                             result: json!({
                                 "found": result.found,
                                 "showing": hits.len(),
-                                "hits": hits
+                                "hits": hits,
+                                "timeline": {
+                                    "snapshots": snapshots,
+                                    "note": "Documents appear in snapshots. The effective_date shows when that data was valid. First snapshot a document appears in = when it was registered/created."
+                                }
                             }),
                         })
                     }

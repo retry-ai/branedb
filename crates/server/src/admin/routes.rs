@@ -269,9 +269,14 @@ async fn visualizer_data(
         "owns", "has_domain",
     ];
 
-    // Get all snapshots (oldest first for proper indexing)
-    let snapshots = db.list_snapshots(&collection, None, 1000, 0).unwrap_or_default();
-    let snapshots: Vec<_> = snapshots.into_iter().rev().collect(); // Reverse to oldest-first
+    // Get all snapshots and sort by effective_at (for historical imports) or created_at
+    let mut snapshots = db.list_snapshots(&collection, None, 1000, 0).unwrap_or_default();
+    // Sort by effective_at if set, otherwise created_at (oldest first for proper timeline)
+    snapshots.sort_by(|a, b| {
+        let a_time = a.effective_at.unwrap_or(a.created_at);
+        let b_time = b.effective_at.unwrap_or(b.created_at);
+        a_time.cmp(&b_time)
+    });
 
     let mut branes_data: Vec<serde_json::Value> = Vec::new();
 

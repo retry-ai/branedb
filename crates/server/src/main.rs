@@ -578,6 +578,8 @@ struct CommitSnapshotBody {
     name: Option<String>,
     description: Option<String>,
     metadata: Option<Value>,
+    /// User-specified timestamp for when the data was effective/valid (Unix timestamp)
+    effective_at: Option<i64>,
 }
 
 async fn commit_snapshot(
@@ -590,6 +592,7 @@ async fn commit_snapshot(
         name: body.name,
         description: body.description,
         metadata: body.metadata,
+        effective_at: body.effective_at,
     };
     let snapshot_id = db.commit_snapshot(&collection, &options)?;
     Ok(Json(json!({ "ok": true, "snapshot_id": snapshot_id })))

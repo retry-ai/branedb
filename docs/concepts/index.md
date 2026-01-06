@@ -191,12 +191,30 @@ console.log(`${delta.summary.created} created, ${delta.summary.modified} modifie
 const timeline = db.getTimeline('entities', 'company:1', true);
 ```
 
+### Importing Historical Data
+
+When importing historical data, use `effective_at` to specify when the data was originally valid (rather than when it's being imported):
+
+```javascript
+// Import historical snapshots with their original effective dates
+db.commitSnapshot('entities', {
+  name: 'Historical import: 2023 Q2 data',
+  effective_at: 1688169600  // Unix timestamp for July 1, 2023
+});
+```
+
+The `effective_at` timestamp:
+- Is used for timeline queries (`get_snapshot_at_time`)
+- Is displayed in the visualizer (with "(effective)" label)
+- Helps LLMs understand when data was valid vs when it was imported
+
 Key features:
 - **Snapshots**: Capture the full state at a point in time
 - **Deltas**: See exactly what changed between snapshots
 - **Timeline**: Track all changes to a specific entity
 - **Ghost Nodes**: Track deleted entities still referenced by others
 - **Reports**: Attach LLM-generated summaries to snapshots/deltas
+- **Historical Imports**: Use `effective_at` to specify when data was valid
 
 See [REST API Reference](/api/rest#temporal-snapshots--versioning) for complete temporal API documentation.
 

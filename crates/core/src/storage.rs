@@ -161,6 +161,7 @@ impl Storage {
                 parent_id TEXT,
                 branch TEXT NOT NULL DEFAULT 'main',
                 created_at INTEGER NOT NULL,
+                effective_at INTEGER,  -- User-specified timestamp for historical imports
                 metadata JSON,
                 is_materialized INTEGER NOT NULL DEFAULT 0,  -- 1 = full snapshot, 0 = delta only
                 PRIMARY KEY (collection, snapshot_id)
@@ -168,6 +169,9 @@ impl Storage {
 
             CREATE INDEX IF NOT EXISTS _snapshots_time
                 ON _snapshots(collection, created_at);
+
+            CREATE INDEX IF NOT EXISTS _snapshots_effective
+                ON _snapshots(collection, effective_at);
 
             CREATE INDEX IF NOT EXISTS _snapshots_branch
                 ON _snapshots(collection, branch, created_at);

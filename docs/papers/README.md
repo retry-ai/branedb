@@ -267,6 +267,20 @@ Tips:
 | HuggingFace | Model cards with usage examples |
 | Dev.to | "Using Temporal LoRA for your projects" tutorial |
 
+### Paper 7: Multi-Agent Context Rot
+**Core message**: "Why multi-agent systems forget and how temporal grounding fixes it"
+
+| Platform | Angle |
+|----------|-------|
+| arXiv | Formalization + MATCH benchmark + experiments |
+| Blog | "Why Your Multi-Agent System Forgets: Context Rot Across Agent Boundaries" |
+| LinkedIn | "Multi-agent AI fails 40% of the time on temporal tasks—here's why" |
+| Twitter | Thread on context rot failure modes with examples |
+| Reddit | "We benchmarked AutoGen/CrewAI/LangGraph on temporal tasks—results are concerning" |
+| HN | Show HN: MATCH benchmark for multi-agent temporal consistency |
+| Medium | "The Hidden Reason Your AI Agents Keep Contradicting Each Other" |
+| YouTube | Explainer with failure mode demos |
+
 ---
 
 ## Release Calendar
@@ -317,6 +331,19 @@ Thursday:   Paper 2 → LinkedIn + HN
 Friday:     Paper 2 → Reddit + Medium
 
 Next week:  YouTube explainer (if doing video)
+```
+
+### Week 9-10: Multi-Agent (Capstone)
+```
+Monday:     Paper 7 (Context Rot) → arXiv + MATCH benchmark release
+Tuesday:    Paper 7 → Blog (detailed)
+Wednesday:  Paper 7 → Twitter thread (failure mode examples)
+Thursday:   Paper 7 → LinkedIn + HN (Show HN: MATCH benchmark)
+Friday:     Paper 7 → Reddit (r/MachineLearning, r/LocalLLaMA)
+
+Monday:     Paper 7 → Medium
+Tuesday:    Paper 7 → YouTube explainer (demo failure modes)
+Wednesday:  Buffer / engagement
 ```
 
 ---
@@ -378,6 +405,11 @@ flowchart TB
         end
 
         more["... Papers 3-6 follow same pattern"]
+
+        subgraph paper7["Paper 7: Multi-Agent Context Rot"]
+            p7a[07-arxiv-multi-agent-context-rot.md]
+            p7b[07-blog-multi-agent-context-rot.md]
+        end
 
         social[social-media-templates.md]
         assets["assets/ (diagrams, images)"]

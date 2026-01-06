@@ -2978,6 +2978,7 @@
     const braneNodeElements = {}; // Track node DOM elements per brane
     const braneNodeData = {}; // Store node data for resizing
     const braneTransforms = {}; // Store zoom transforms for viewport culling
+    const frozenBranes = new Set(); // Track which branes have frozen (stopped) simulations
     const SHOW_ALL_WARNING_THRESHOLD = 150; // Show warning when string count exceeds this
 
 
@@ -3959,6 +3960,9 @@
       // Initial carousel positioning
       updateCarouselPositions();
 
+      // Freeze non-visible branes to save CPU
+      updateFrozenBranes();
+
       // Draw strings after a delay to let layouts settle
       setTimeout(drawStrings, 800);
 
@@ -3988,6 +3992,38 @@
         const label = type.charAt(0).toUpperCase() + type.slice(1);
         return '<div class="legend-item"><span class="legend-dot" style="background: ' + color + '"></span> ' + label + '</div>';
       }).join('');
+    }
+
+    // ========== BRANE SIMULATION FREEZE/UNFREEZE ==========
+    // Freeze a brane's simulation to save CPU (for non-visible branes)
+    function freezeBrane(braneId) {
+      if (frozenBranes.has(braneId)) return;
+      const simulation = braneSimulations[braneId];
+      if (simulation) {
+        simulation.stop();
+        frozenBranes.add(braneId);
+      }
+    }
+
+    // Unfreeze a brane's simulation (when it becomes visible/active)
+    function unfreezeBrane(braneId) {
+      if (!frozenBranes.has(braneId)) return;
+      frozenBranes.delete(braneId);
+      // Don't restart simulation - it's likely already settled
+      // Just allow tick updates to resume if user interacts
+    }
+
+    // Update which branes are frozen based on distance from active
+    // Keep active brane and ±1 neighbors unfrozen (needed for strings)
+    function updateFrozenBranes() {
+      filteredBranes.forEach((brane, idx) => {
+        const distance = Math.abs(idx - activeIndex);
+        if (distance <= 1) {
+          unfreezeBrane(brane.id);
+        } else {
+          freezeBrane(brane.id);
+        }
+      });
     }
 
     // ========== CAROUSEL POSITIONING ==========
@@ -4058,6 +4094,8 @@
         activeIndex = idx;
         activeBraneId = filteredBranes[idx].id;
         updateCarouselPositions();
+        // Freeze/unfreeze branes based on new active index
+        updateFrozenBranes();
 
         // Wait for carousel transition, then redraw and fade in strings
         setTimeout(() => {
@@ -4536,6 +4574,9 @@
       const cullMargin = 50;
 
       simulation.on('tick', () => {
+        // Skip expensive updates for frozen (non-visible) branes
+        if (frozenBranes.has(brane.id)) return;
+
         // Re-select to include any dynamically added elements
         const data = braneNodeData[brane.id];
         const currentLinks = data?.linkSelection || link;

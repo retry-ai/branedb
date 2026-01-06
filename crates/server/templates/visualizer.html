@@ -1424,18 +1424,18 @@
     }
 
     .tab-content {
-      display: none;
+      display: none !important;
     }
 
     .tab-content.active {
-      display: block;
+      display: block !important;
     }
 
     /* Chat UI */
-    #chat-content {
-      display: flex;
+    #chat-content.active {
+      display: flex !important;
       flex-direction: column;
-      height: 400px;
+      height: 350px;
     }
 
     #chat-messages {

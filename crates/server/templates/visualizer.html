@@ -3321,7 +3321,7 @@
 
       // Also include common hierarchy field names even if chain not detected yet
       // (the parent might not be loaded yet)
-      const commonHierarchyFields = ['child_of', 'belongs_to', 'member_of', 'parent', 'part_of', 'under', 'parent_code'];
+      const commonHierarchyFields = ['child_of', 'belongs_to', 'member_of', 'parent', 'part_of', 'under', 'parent_code', 'classified_as', 'category', 'owned_by'];
       commonHierarchyFields.forEach(f => {
         // Check if any expanded node has this field with a valid-looking reference
         for (const result of braneResults) {
@@ -3367,77 +3367,102 @@
 
       if (nodesToExpand.length === 0) return;
 
-      // Group by field and traverse to root for each
-      const fieldGroups = {};
-      nodesToExpand.forEach(n => {
-        if (!fieldGroups[n.field]) fieldGroups[n.field] = new Set();
-        fieldGroups[n.field].add(n.id);
-      });
+      // Track which nodes we've already processed to avoid infinite loops
+      const processedNodes = new Set();
+      let newNodesAdded = true;
+      let iterations = 0;
+      const maxIterations = 3; // Prevent infinite loops
 
-      // Traverse each group to root
-      for (const [field, nodeIds] of Object.entries(fieldGroups)) {
-        // Only expand a sample to avoid too many API calls (max 5 seeds)
-        const seeds = [...nodeIds].slice(0, 5);
+      // Multi-pass expansion: after adding nodes, check if they have hierarchy fields too
+      while (newNodesAdded && iterations < maxIterations) {
+        newNodesAdded = false;
+        iterations++;
 
-        try {
-          const params = new URLSearchParams({
-            seeds: seeds.join(','),
-            direction: 'to_root',
-            parent_field: field,
-            max_depth: 100,
-            max_nodes: 200
-          });
+        // Group by field and traverse to root for each
+        const fieldGroups = {};
+        nodesToExpand.forEach(n => {
+          if (processedNodes.has(`${n.id}:${n.field}`)) return;
+          if (!fieldGroups[n.field]) fieldGroups[n.field] = new Set();
+          fieldGroups[n.field].add(n.id);
+        });
 
-          const response = await fetch(`/admin/api/visualizer/${COLLECTION}/tree?${params}`);
-          const result = await response.json();
+        // Traverse each group to root
+        for (const [field, nodeIds] of Object.entries(fieldGroups)) {
+          // Only expand a sample to avoid too many API calls (max 5 seeds)
+          const seeds = [...nodeIds].slice(0, 5);
+          seeds.forEach(id => processedNodes.add(`${id}:${field}`));
 
-          if (result.error || !result.nodes) continue;
-
-          console.log(`Smart expansion (${field}): ${result.nodes.length} hierarchy nodes`);
-
-          // Inject tree nodes into head brane (if not already present)
-          const existingDocIds = new Set(headBrane.docs.map(d => d.id));
-          let injectedCount = 0;
-
-          for (const node of result.nodes) {
-            if (!existingDocIds.has(node.id) && node.document) {
-              headBrane.docs.push({
-                id: node.id,
-                type: node.type || node.document?.type || node.id.split(':')[0],
-                ...node.document
-              });
-              existingDocIds.add(node.id);
-              injectedCount++;
-            }
-          }
-
-          // Inject tree edges
-          const existingEdgeKeys = new Set(headBrane.edges.map(e => `${e.source}->${e.target}:${e.type}`));
-          for (const edge of result.edges || []) {
-            const edgeKey = `${edge.source}->${edge.target}:${edge.type}`;
-            if (existingDocIds.has(edge.source) && existingDocIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
-              headBrane.edges.push(edge);
-              existingEdgeKeys.add(edgeKey);
-            }
-          }
-
-          // Always add tree nodes to filtered results (even if already in brane)
-          // This ensures repeat searches show the full tree
-          const braneResult = braneResults.find(r => r.brane === headBrane);
-          if (braneResult) {
-            result.nodes.forEach(n => {
-              braneResult.expandedIds.add(n.id);
-              filteredNodeIds.add(n.id);
+          try {
+            const params = new URLSearchParams({
+              seeds: seeds.join(','),
+              direction: 'to_root',
+              parent_field: field,
+              max_depth: 100,
+              max_nodes: 200
             });
-            headBrane._expandedIds = braneResult.expandedIds;
-          }
 
-          // Re-render to show the expanded hierarchy
-          renderFilteredBranes();
-        } catch (err) {
-          console.error(`Smart expansion failed for field ${field}:`, err);
+            const response = await fetch(`/admin/api/visualizer/${COLLECTION}/tree?${params}`);
+            const result = await response.json();
+
+            if (result.error || !result.nodes) continue;
+
+            console.log(`Smart expansion pass ${iterations} (${field}): ${result.nodes.length} hierarchy nodes`);
+
+            // Inject tree nodes into head brane (if not already present)
+            const existingDocIds = new Set(headBrane.docs.map(d => d.id));
+            let injectedCount = 0;
+
+            for (const node of result.nodes) {
+              if (!existingDocIds.has(node.id) && node.document) {
+                const newDoc = {
+                  id: node.id,
+                  type: node.type || node.document?.type || node.id.split(':')[0],
+                  ...node.document
+                };
+                headBrane.docs.push(newDoc);
+                existingDocIds.add(node.id);
+                injectedCount++;
+                newNodesAdded = true;
+
+                // Check if this new node has hierarchy fields that need expansion
+                for (const hField of detectedHierarchyFields) {
+                  const val = newDoc[hField];
+                  if ((typeof val === 'string' && val.includes(':')) ||
+                      (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string' && val[0].includes(':'))) {
+                    nodesToExpand.push({ id: node.id, field: hField, doc: newDoc });
+                  }
+                }
+              }
+            }
+
+            // Inject tree edges
+            const existingEdgeKeys = new Set(headBrane.edges.map(e => `${e.source}->${e.target}:${e.type}`));
+            for (const edge of result.edges || []) {
+              const edgeKey = `${edge.source}->${edge.target}:${edge.type}`;
+              if (existingDocIds.has(edge.source) && existingDocIds.has(edge.target) && !existingEdgeKeys.has(edgeKey)) {
+                headBrane.edges.push(edge);
+                existingEdgeKeys.add(edgeKey);
+              }
+            }
+
+            // Always add tree nodes to filtered results (even if already in brane)
+            // This ensures repeat searches show the full tree
+            const braneResult = braneResults.find(r => r.brane === headBrane);
+            if (braneResult) {
+              result.nodes.forEach(n => {
+                braneResult.expandedIds.add(n.id);
+                filteredNodeIds.add(n.id);
+              });
+              headBrane._expandedIds = braneResult.expandedIds;
+            }
+          } catch (err) {
+            console.error(`Smart expansion failed for field ${field}:`, err);
+          }
         }
       }
+
+      // Re-render once at the end to show all expanded hierarchy
+      renderFilteredBranes();
     }
 
     function clearSearch() {

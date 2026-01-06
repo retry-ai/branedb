@@ -1943,6 +1943,13 @@
       <input type="text" id="search" placeholder="Start typing..." />
       <div class="search-options">
         <div class="option-group">
+          <label>Filter by type</label>
+          <select id="search-type-filter">
+            <option value="">All types</option>
+            <!-- Populated dynamically from discovered types -->
+          </select>
+        </div>
+        <div class="option-group">
           <label>Expansion depth</label>
           <select id="expansion-depth">
             <option value="0">Direct matches only</option>
@@ -2228,6 +2235,46 @@
       });
     }
 
+    // Populate the search type filter dropdown with discovered types
+    function populateSearchTypeFilter() {
+      discoverTypesAndFields();
+
+      const select = document.getElementById('search-type-filter');
+      if (!select) return;
+
+      // Remember current selection
+      const currentValue = select.value;
+
+      // Clear and rebuild options
+      select.innerHTML = '<option value="">All types</option>';
+
+      // Sort types alphabetically
+      const sortedTypes = [...discoveredTypes].sort();
+
+      sortedTypes.forEach(type => {
+        const option = document.createElement('option');
+        option.value = type;
+        option.textContent = type;
+        // Add count if we can
+        let count = 0;
+        allBranes.forEach(brane => {
+          brane.docs?.forEach(doc => {
+            const docType = doc.type || doc.id?.split(':')[0];
+            if (docType === type) count++;
+          });
+        });
+        if (count > 0) {
+          option.textContent = `${type} (${count})`;
+        }
+        select.appendChild(option);
+      });
+
+      // Restore selection if it still exists
+      if (currentValue && [...select.options].some(o => o.value === currentValue)) {
+        select.value = currentValue;
+      }
+    }
+
     // Populate the type-specific label configuration UI
     function populateTypeLabelConfig() {
       discoverTypesAndFields();
@@ -2376,6 +2423,9 @@
         if (docCountEl) {
           docCountEl.textContent = `${totalDocs} documents across ${allBranes.length} snapshots`;
         }
+
+        // Populate search type filter with discovered types
+        populateSearchTypeFilter();
 
         // Don't auto-load - wait for user to search or click "Show All Snapshots"
       } catch (err) {
@@ -3055,6 +3105,7 @@
     async function performSearch() {
       const query = document.getElementById('search').value.trim();
       const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
+      const typeFilter = document.getElementById('search-type-filter')?.value || '';
 
       if (!query) {
         clearSearch();
@@ -3067,7 +3118,13 @@
       // This properly handles special characters like dots, hyphens, etc.
       let searchHits = [];
       try {
-        const response = await fetch(`/admin/api/visualizer/${COLLECTION}/search?q=${encodeURIComponent(query)}`);
+        // Build search URL with optional type filter
+        let searchUrl = `/admin/api/visualizer/${COLLECTION}/search?q=${encodeURIComponent(query)}`;
+        if (typeFilter) {
+          // Filter by type using the filter_by syntax
+          searchUrl += `&filter_by=${encodeURIComponent('type:' + typeFilter)}`;
+        }
+        const response = await fetch(searchUrl);
         const result = await response.json();
 
         if (result.error) {
@@ -3082,7 +3139,8 @@
         if (searchHits.length === 0) {
           clearBranePanels();
           emptyStateOverlay.classList.remove('hidden');
-          emptyStateOverlay.querySelector('p').textContent = 'No nodes found matching "' + query + '"';
+          const filterMsg = typeFilter ? ` (type: ${typeFilter})` : '';
+          emptyStateOverlay.querySelector('p').textContent = 'No nodes found matching "' + query + '"' + filterMsg;
           return;
         }
       } catch (err) {
@@ -3091,7 +3149,14 @@
         allBranes.forEach(brane => {
           findMatchingNodes(brane, query).forEach(id => {
             const doc = brane.docs.find(d => d.id === id);
-            if (doc) searchHits.push({ id, document: doc });
+            if (doc) {
+              // Apply type filter if specified
+              if (typeFilter) {
+                const docType = doc.type || doc.id?.split(':')[0];
+                if (docType !== typeFilter) return;
+              }
+              searchHits.push({ id, document: doc });
+            }
           });
         });
       }
@@ -3304,6 +3369,9 @@
 
       // Render filtered branes first (show results immediately)
       renderFilteredBranes();
+
+      // Refresh type filter with any newly discovered types from search results
+      populateSearchTypeFilter();
 
       // Smart expansion: auto-expand hierarchical edges (like child_of) to show full trees
       await smartExpandHierarchies(braneResults);

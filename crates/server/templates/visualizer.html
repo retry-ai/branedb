@@ -2405,6 +2405,7 @@
     let lastSearchQuery = null; // Track search query for node selection
     let showingSearchTab = false; // Prevent premature tab switch back
     let llmSearchMode = false; // When true, search shows only HEAD snapshot
+    let searchSequence = 0; // Debounce counter for rapid searches
 
     // Tab switching - with LLM check
     function switchTab(tab) {
@@ -3730,10 +3731,13 @@
       const typeFilter = document.getElementById('search-type-filter')?.value || '';
       const maxNodes = parseInt(document.getElementById('max-rendered-nodes')?.value || '500');
 
+      // Debounce: track this search's sequence number
+      const thisSearch = ++searchSequence;
+
       // Capture LLM search mode at start (before async operations clear it)
       const isLlmSearch = llmSearchMode;
       llmSearchMode = false; // Clear immediately so next manual search works
-      console.log('performSearch: isLlmSearch =', isLlmSearch);
+      console.log('performSearch: isLlmSearch =', isLlmSearch, 'sequence =', thisSearch);
 
       if (!query) {
         clearSearch();
@@ -4034,6 +4038,12 @@
         brane._expandedIds = new Set(expandedFiltered);
         brane._matchingIds = new Set(matchingFiltered);
       });
+
+      // Debounce: skip rendering if a newer search has started
+      if (thisSearch !== searchSequence) {
+        console.log(`Search ${thisSearch} superseded by ${searchSequence}, skipping render`);
+        return;
+      }
 
       // Update UI
       emptyStateOverlay.classList.add('hidden');

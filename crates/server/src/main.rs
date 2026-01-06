@@ -18,14 +18,17 @@ use tower_http::cors::CorsLayer;
 
 mod admin;
 mod auth;
+mod llm;
 
 use auth::AuthState;
+use llm::LlmConfig;
 
 /// Shared application state
 #[derive(Clone)]
 pub struct AppState {
     pub db: Arc<Mutex<Brane>>,
     pub auth: AuthState,
+    pub llm: LlmConfig,
 }
 
 #[tokio::main]
@@ -56,9 +59,14 @@ async fn main() {
 
     // Create app state
     let auth_state = AuthState::new(admin_token.clone(), localhost_only);
+    let llm_config = LlmConfig::from_env();
+    if llm_config.is_ready() {
+        println!("LLM chat enabled with provider: {:?}", llm_config.provider);
+    }
     let state = AppState {
         db: Arc::new(Mutex::new(db)),
         auth: auth_state.clone(),
+        llm: llm_config,
     };
 
     // Build API routes

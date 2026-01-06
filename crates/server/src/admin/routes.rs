@@ -2,17 +2,24 @@
 
 use axum::{
     extract::{Path, Query, State},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{
+        sse::{Event, Sse},
+        Html, IntoResponse, Redirect, Response,
+    },
     routing::{delete, get, post},
     Json, Router,
 };
 use chrono::Utc;
+use futures::stream::Stream;
 use serde::Deserialize;
 use serde_json::json;
+use std::convert::Infallible;
+use tokio_stream::StreamExt as _;
 use tower_http::services::ServeDir;
 
 use super::templates::*;
 use crate::auth::{Operation, ScopedToken, TokenScope};
+use crate::llm::{ChatMessage, ChatRequest, ChatEvent, GeminiClient, ToolCall, ToolResult};
 use crate::AppState;
 
 /// Create the admin router
@@ -48,6 +55,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/visualizer/:collection/commit", post(visualizer_commit))
         .route("/api/visualizer/:collection/search", get(visualizer_search))
         .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
+        // LLM Chat API
+        .route("/api/chat/:collection", post(chat_stream))
         // Static files
         .nest_service("/static", ServeDir::new("static"))
 }
@@ -216,13 +225,20 @@ async fn visualizer_page(State(state): State<AppState>) -> impl IntoResponse {
         .map(|c| c.name)
         .unwrap_or_default();
 
-    VisualizerTemplate { collection }
+    VisualizerTemplate {
+        collection,
+        llm_enabled: state.llm.is_ready(),
+    }
 }
 
 async fn visualizer_with_collection(
+    State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> impl IntoResponse {
-    VisualizerTemplate { collection }
+    VisualizerTemplate {
+        collection,
+        llm_enabled: state.llm.is_ready(),
+    }
 }
 
 /// API endpoint that returns visualizer data as JSON
@@ -685,6 +701,242 @@ async fn visualizer_tree_traverse(
         }))
         .into_response(),
     }
+}
+
+// === LLM Chat Handler ===
+
+/// Chat with LLM, streaming responses via SSE
+/// Tool calls trigger searches that the frontend can visualize
+async fn chat_stream(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(request): Json<ChatRequest>,
+) -> Response {
+    use branedb_core::SearchOptions;
+
+    // Check if LLM is enabled
+    if !state.llm.is_ready() {
+        return Json(json!({ "error": "LLM chat is not enabled" })).into_response();
+    }
+
+    // Get collection info for system prompt
+    let (doc_count, snapshot_count, types) = {
+        let db = state.db.lock().unwrap();
+
+        // Check collection exists
+        if db.get_collection(&collection).is_err() {
+            return Json(json!({ "error": "Collection not found" })).into_response();
+        }
+
+        let doc_count = db
+            .list_documents(&collection, 1, 0)
+            .map(|_| {
+                db.list_collections()
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|c| c.name == collection)
+                    .map(|c| c.num_documents)
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+
+        let snapshot_count = db
+            .list_snapshots(&collection, None, 1000, 0)
+            .map(|s| s.len())
+            .unwrap_or(0);
+
+        // Get unique types from documents
+        let docs = db.list_documents(&collection, 500, 0).unwrap_or_default();
+        let mut types: Vec<String> = docs
+            .iter()
+            .filter_map(|d| {
+                d.data
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect();
+        types.sort();
+        types.dedup();
+
+        (doc_count, snapshot_count, types)
+    };
+
+    // Build system prompt
+    let system_prompt = format!(
+        r#"You are a helpful assistant for exploring the "{}" collection in BraneDB.
+
+## About this data
+- Document types: {}
+- Total documents: {}
+- Snapshots: {} (temporal history)
+
+## What the user sees
+The visualizer shows a timeline of snapshots as a carousel. When you search:
+- Matching nodes highlight across ALL snapshots
+- "Strings" (dashed lines) show how nodes changed over time
+- Color badges indicate: 🟢 created, 🟠 modified, 🔴 deleted
+
+Your searches affect the entire timeline view, not just the latest state.
+The user can see exactly which snapshots contain your results and how those documents evolved.
+
+## Tools
+- search_documents: Find documents (results shown across all snapshots)
+- get_document: Read full document content
+- expand_graph: Explore connections from specific nodes
+
+Be concise. Reference specific document IDs when relevant."#,
+        collection,
+        if types.is_empty() {
+            "unknown".to_string()
+        } else {
+            types.join(", ")
+        },
+        doc_count,
+        snapshot_count
+    );
+
+    // Create Gemini client
+    let client = GeminiClient::new(state.llm.api_key.clone(), state.llm.model.clone());
+
+    // Clone what we need for the tool executor closure
+    let db = state.db.clone();
+    let coll = collection.clone();
+
+    // Tool executor - executes tools and returns results
+    let tool_executor = move |call: &ToolCall| -> Option<ToolResult> {
+        let db = db.lock().unwrap();
+
+        match call.name.as_str() {
+            "search_documents" => {
+                let query = call.args["query"].as_str().unwrap_or("");
+                let type_filter = call.args.get("type_filter").and_then(|v| v.as_str());
+
+                let options = SearchOptions {
+                    limit: Some(50),
+                    filter_by: type_filter.map(|t| format!("type:{}", t)),
+                    ..Default::default()
+                };
+
+                match db.search(&coll, query, options) {
+                    Ok(result) => {
+                        let hits: Vec<serde_json::Value> = result
+                            .hits
+                            .into_iter()
+                            .take(20)
+                            .map(|hit| {
+                                json!({
+                                    "id": hit.id,
+                                    "type": hit.document.get("type"),
+                                    "name": hit.document.get("name"),
+                                })
+                            })
+                            .collect();
+
+                        Some(ToolResult {
+                            id: call.id.clone(),
+                            name: call.name.clone(),
+                            result: json!({
+                                "found": result.found,
+                                "hits": hits
+                            }),
+                        })
+                    }
+                    Err(e) => Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({ "error": e.to_string() }),
+                    }),
+                }
+            }
+            "get_document" => {
+                let id = call.args["id"].as_str().unwrap_or("");
+
+                match db.get_document(&coll, id) {
+                    Ok(doc) => Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({
+                            "id": doc.id,
+                            "data": doc.data
+                        }),
+                    }),
+                    Err(e) => Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({ "error": e.to_string() }),
+                    }),
+                }
+            }
+            "expand_graph" => {
+                let seeds: Vec<String> = call.args["seeds"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let depth = call.args.get("depth").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+
+                use branedb_core::ExpandOptions;
+                let options = ExpandOptions {
+                    depth,
+                    max_nodes: Some(100),
+                    ..Default::default()
+                };
+
+                match db.expand(&coll, &seeds, options) {
+                    Ok(result) => {
+                        let nodes: Vec<serde_json::Value> = result
+                            .nodes
+                            .into_iter()
+                            .map(|n| {
+                                json!({
+                                    "id": n.id,
+                                    "type": n.node_type,
+                                })
+                            })
+                            .collect();
+
+                        Some(ToolResult {
+                            id: call.id.clone(),
+                            name: call.name.clone(),
+                            result: json!({
+                                "nodes": nodes,
+                                "edges_count": result.edges.len()
+                            }),
+                        })
+                    }
+                    Err(e) => Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({ "error": e.to_string() }),
+                    }),
+                }
+            }
+            _ => None,
+        }
+    };
+
+    // Run the chat and collect events
+    let events = match client
+        .chat(&request.messages, Some(&system_prompt), tool_executor)
+        .await
+    {
+        Ok(events) => events,
+        Err(e) => {
+            return Json(json!({ "error": e })).into_response();
+        }
+    };
+
+    // Convert events to SSE stream
+    let stream = futures::stream::iter(events.into_iter().map(|event| {
+        let data = serde_json::to_string(&event).unwrap_or_default();
+        Ok::<_, Infallible>(Event::default().data(data))
+    }));
+
+    Sse::new(stream).into_response()
 }
 
 async fn tokens_page(State(state): State<AppState>) -> impl IntoResponse {

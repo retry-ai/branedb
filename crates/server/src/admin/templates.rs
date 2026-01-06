@@ -68,6 +68,7 @@ pub struct CollectionDetailTemplate {
 #[template(path = "visualizer.html")]
 pub struct VisualizerTemplate {
     pub collection: String,
+    pub llm_enabled: bool,
 }
 
 /// Token management page

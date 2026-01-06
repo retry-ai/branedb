@@ -1387,17 +1387,17 @@
     /* Panel tabs */
     .panel-tabs {
       display: flex;
-      gap: 0;
+      gap: 12px;
       margin-bottom: 16px;
-      border-bottom: 1px solid #30363d;
+      padding: 0 4px;
     }
 
     .panel-tab {
       flex: 1;
       padding: 10px 16px;
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 6px;
       color: #8b949e;
       font-size: 13px;
       cursor: pointer;
@@ -1410,12 +1410,14 @@
 
     .panel-tab:hover {
       color: #c9d1d9;
-      background: rgba(255, 255, 255, 0.05);
+      background: #30363d;
+      border-color: #484f58;
     }
 
     .panel-tab.active {
       color: #f0883e;
-      border-bottom-color: #f0883e;
+      background: rgba(240, 136, 62, 0.15);
+      border-color: #f0883e;
     }
 
     .panel-tab svg {
@@ -2539,12 +2541,12 @@
                       const query = event.args?.query || '';
                       addChatMessage('assistant', query, true, 'search');
 
+                      // Switch to Search tab to show the search happening
+                      switchTab('search');
+
                       // Trigger the actual search in the visualizer!
                       document.getElementById('search').value = query;
                       performSearch();
-
-                      // Switch to search tab briefly to show results
-                      // switchTab('search');
                     } else if (event.name === 'expand_graph') {
                       addChatMessage('assistant', 'Expanding graph...', true, 'expand');
                     } else if (event.name === 'get_document') {
@@ -2554,11 +2556,14 @@
                     break;
 
                   case 'tool_result':
-                    // Tool completed, continue waiting for content
+                    // Tool completed - switch back to Chat tab after a brief delay
+                    setTimeout(() => switchTab('chat'), 800);
                     break;
 
                   case 'content':
                     removeThinkingIndicator();
+                    // Ensure we're on Chat tab when content arrives
+                    switchTab('chat');
                     if (!assistantMsgEl) {
                       assistantMsgEl = addChatMessage('assistant', '');
                     }
@@ -2573,6 +2578,8 @@
                     if (assistantContent) {
                       chatMessages.push({ role: 'model', content: assistantContent });
                     }
+                    // Make sure we're back on Chat tab
+                    switchTab('chat');
                     break;
 
                   case 'error':

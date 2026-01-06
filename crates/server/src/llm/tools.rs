@@ -32,17 +32,17 @@ pub fn get_tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "search_documents".to_string(),
-            description: "Search for documents in the database using full-text search. Results will be displayed in the graph visualizer across all snapshots in the timeline.".to_string(),
+            description: "PREFERRED: Search for documents using full-text search. Use this first to find documents. Results show in the graph across all snapshots. Returns document data AND timeline of snapshots with effective dates (use to answer 'when was X registered' questions).".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Search query - can be keywords, phrases, or document IDs"
+                        "description": "Search query - domain names, company names, keywords, etc."
                     },
                     "type_filter": {
                         "type": "string",
-                        "description": "Optional: filter results to a specific document type"
+                        "description": "Optional: filter to type (domain, company, subdomain, nameserver, dns_record)"
                     }
                 },
                 "required": ["query"]
@@ -50,13 +50,13 @@ pub fn get_tools() -> Vec<Tool> {
         },
         Tool {
             name: "get_document".to_string(),
-            description: "Get the full content of a specific document by ID".to_string(),
+            description: "Get full document by ID. Only use if you know the exact ID from a previous search. IDs are formatted as 'type:name' (e.g., 'domain:example.fi'). If unsure, use search_documents first.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "The document ID to retrieve"
+                        "description": "Document ID - can be just the name (e.g., 'example.fi') or full ID (e.g., 'domain:example.fi')"
                     }
                 },
                 "required": ["id"]
@@ -64,7 +64,7 @@ pub fn get_tools() -> Vec<Tool> {
         },
         Tool {
             name: "expand_graph".to_string(),
-            description: "Expand the graph from seed nodes to find connected documents. Results will be displayed in the visualizer.".to_string(),
+            description: "Expand connections from nodes. Use after search to explore relationships.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -75,7 +75,7 @@ pub fn get_tools() -> Vec<Tool> {
                     },
                     "depth": {
                         "type": "integer",
-                        "description": "How many hops to traverse (1-3 recommended)",
+                        "description": "How many hops (1-3)",
                         "default": 1
                     }
                 },

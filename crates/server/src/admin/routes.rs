@@ -836,24 +836,43 @@ Be concise."#,
                             .get_first_appearance_dates(&coll, &doc_ids)
                             .unwrap_or_default();
 
-                        let hits: Vec<serde_json::Value> = result
-                            .hits
-                            .into_iter()
-                            .take(50) // Return up to 50 results - LLMs have large context
-                            .map(|hit| {
-                                // Return full document data so LLM can see all fields
-                                let mut doc = hit.document.clone();
-                                doc["_id"] = serde_json::Value::String(hit.id.clone());
+                        // Build time-bucketed results for easy LLM consumption
+                        let mut entries: Vec<(String, String, String, String)> = Vec::new(); // (date, id, type, name)
+                        let mut type_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
-                                // Add registration date if available
-                                if let Some(&timestamp) = first_dates.get(&hit.id) {
-                                    let date = chrono::DateTime::from_timestamp(timestamp, 0)
-                                        .map(|dt| dt.format("%Y-%m-%d").to_string())
-                                        .unwrap_or_else(|| timestamp.to_string());
-                                    doc["_registered_date"] = serde_json::Value::String(date);
-                                }
-                                doc
-                            })
+                        for hit in result.hits.iter().take(50) {
+                            let date = first_dates.get(&hit.id)
+                                .and_then(|&ts| chrono::DateTime::from_timestamp(ts, 0))
+                                .map(|dt| dt.format("%Y-%m-%d").to_string())
+                                .unwrap_or_else(|| "unknown".to_string());
+
+                            let doc_type = hit.document.get("type")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("unknown")
+                                .to_string();
+
+                            let name = hit.document.get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(&hit.id)
+                                .to_string();
+
+                            *type_counts.entry(doc_type.clone()).or_insert(0) += 1;
+                            entries.push((date, hit.id.clone(), doc_type, name));
+                        }
+
+                        // Sort by date
+                        entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+                        // Build formatted timeline
+                        let mut timeline = String::new();
+                        for (date, id, doc_type, name) in &entries {
+                            let display = if name != id { format!("{} ({})", name, id) } else { id.clone() };
+                            timeline.push_str(&format!("{}: {} [{}]\n", date, display, doc_type));
+                        }
+
+                        // Build type summary
+                        let type_summary: Vec<String> = type_counts.iter()
+                            .map(|(t, c)| format!("{}: {}", t, c))
                             .collect();
 
                         Some(ToolResult {
@@ -861,9 +880,9 @@ Be concise."#,
                             name: call.name.clone(),
                             result: json!({
                                 "found": result.found,
-                                "showing": hits.len(),
-                                "hits": hits,
-                                "note": "Results include _registered_date (first appearance date) for each document. You have all the data needed - do NOT search for individual items separately."
+                                "showing": entries.len(),
+                                "timeline": format!("Results by first appearance date:\n{}", timeline.trim()),
+                                "types": type_summary.join(", "),
                             }),
                         })
                     }

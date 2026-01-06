@@ -827,7 +827,7 @@ Be concise."#,
                         let doc_ids: Vec<String> = result
                             .hits
                             .iter()
-                            .take(10)
+                            .take(50)
                             .map(|hit| hit.id.clone())
                             .collect();
 
@@ -839,7 +839,7 @@ Be concise."#,
                         let hits: Vec<serde_json::Value> = result
                             .hits
                             .into_iter()
-                            .take(10) // Limit to 10 to avoid token overflow
+                            .take(50) // Return up to 50 results - LLMs have large context
                             .map(|hit| {
                                 // Return full document data so LLM can see all fields
                                 let mut doc = hit.document.clone();

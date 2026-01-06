@@ -3311,8 +3311,9 @@
       const potentialHierarchySeeds = [];
 
       for (const edge of headBrane.edges) {
-        // If edge target is not loaded, this might be a hierarchy we should traverse
-        if (expandedIds.has(edge.source) && !loadedNodeIds.has(edge.target)) {
+        // If edge target is not DISPLAYED (even if loaded), this might be a hierarchy we should traverse
+        // We check expandedIds (displayed nodes) not loadedNodeIds (all loaded docs)
+        if (expandedIds.has(edge.source) && !expandedIds.has(edge.target)) {
           potentialHierarchySeeds.push({ nodeId: edge.source, edgeType: edge.type, targetId: edge.target });
         }
       }
@@ -3429,6 +3430,18 @@
                 filteredNodeIds.add(n.id);
               });
               headBrane._expandedIds = braneResult.expandedIds;
+
+              // Re-scan ALL edges for newly expanded nodes that have edges to unexpanded targets
+              // This catches cases like: company->TOL via classified_as, TOL->parent via child_of
+              // where child_of edges were already in headBrane.edges but TOL wasn't expanded yet
+              for (const edge of headBrane.edges) {
+                if (braneResult.expandedIds.has(edge.source) &&
+                    !braneResult.expandedIds.has(edge.target) &&
+                    !processedNodes.has(`${edge.source}:${edge.type}`)) {
+                  nodesToTraverse.push({ nodeId: edge.source, edgeType: edge.type });
+                  newNodesAdded = true;
+                }
+              }
             }
           } catch (err) {
             console.error(`Smart expansion failed for edge type ${edgeType}:`, err);

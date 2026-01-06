@@ -823,13 +823,12 @@ Be concise. Reference specific document IDs when relevant."#,
                         let hits: Vec<serde_json::Value> = result
                             .hits
                             .into_iter()
-                            .take(20)
+                            .take(10) // Limit to 10 to avoid token overflow
                             .map(|hit| {
-                                json!({
-                                    "id": hit.id,
-                                    "type": hit.document.get("type"),
-                                    "name": hit.document.get("name"),
-                                })
+                                // Return full document data so LLM can see all fields
+                                let mut doc = hit.document.clone();
+                                doc["_id"] = serde_json::Value::String(hit.id);
+                                doc
                             })
                             .collect();
 
@@ -838,6 +837,7 @@ Be concise. Reference specific document IDs when relevant."#,
                             name: call.name.clone(),
                             result: json!({
                                 "found": result.found,
+                                "showing": hits.len(),
                                 "hits": hits
                             }),
                         })

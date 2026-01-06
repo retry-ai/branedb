@@ -2977,6 +2977,7 @@
     const braneSimulations = {};
     const braneNodeElements = {}; // Track node DOM elements per brane
     const braneNodeData = {}; // Store node data for resizing
+    const braneTransforms = {}; // Store zoom transforms for viewport culling
     const SHOW_ALL_WARNING_THRESHOLD = 150; // Show warning when string count exceeds this
 
 
@@ -4098,9 +4099,13 @@
         .scaleExtent([0.3, 3])
         .on('zoom', e => {
           g.attr('transform', e.transform);
-          drawStrings();
+          // Store transform for viewport culling
+          braneTransforms[brane.id] = e.transform;
+          drawStringsThrottled();
         });
       svg.call(zoom);
+      // Initialize transform
+      braneTransforms[brane.id] = d3.zoomIdentity;
 
       // Add graph control buttons
       let controlsContainer = graphContainer.querySelector('.graph-controls');
@@ -4342,10 +4347,21 @@
         .attr('height', 12)
         .attr('y', -6);
 
-      // Label text
+      // Label text - cache dimensions to avoid getBBox() in tick loop
       edgeLabels.append('text')
         .attr('class', 'edge-label')
-        .text(d => d.type || '');
+        .text(d => d.type || '')
+        .each(function(d) {
+          // Cache bbox dimensions once on creation
+          const bbox = this.getBBox();
+          d._labelWidth = bbox.width;
+          d._labelHeight = bbox.height;
+        });
+
+      // Set initial rect widths from cached dimensions
+      edgeLabels.select('rect')
+        .attr('x', d => -(d._labelWidth || 0) / 2 - 3)
+        .attr('width', d => (d._labelWidth || 0) + 6);
 
       // Nodes
       const nodeGroup = g.append('g').attr('class', 'nodes');
@@ -4368,13 +4384,13 @@
           .on('drag', (e, d) => {
             d.fx = e.x;
             d.fy = e.y;
-            drawStrings();
+            drawStringsThrottled();
           })
           .on('end', (e, d) => {
             if (!e.active) simulation.alphaTarget(0);
             d.fx = null;
             d.fy = null;
-            drawStrings();
+            drawStrings(); // Final draw on drag end - not throttled for accuracy
           }));
 
       // Helper to compute node radius based on size mode
@@ -4516,6 +4532,9 @@
       }
 
       let tickCount = 0;
+      // Viewport culling margin (pixels outside viewport to keep rendered)
+      const cullMargin = 50;
+
       simulation.on('tick', () => {
         // Re-select to include any dynamically added elements
         const data = braneNodeData[brane.id];
@@ -4523,30 +4542,68 @@
         const currentNodes = data?.nodeSelection || node;
         const currentLabels = data?.edgeLabelSelection || edgeLabels;
 
-        // Update link paths with curves
-        currentLinks.attr('d', computeLinkPath);
+        // Get current transform for viewport culling
+        const transform = braneTransforms[brane.id] || d3.zoomIdentity;
+        const scale = transform.k;
+        // Calculate visible bounds in graph coordinates
+        const visibleMinX = (-transform.x / scale) - cullMargin;
+        const visibleMaxX = (width - transform.x) / scale + cullMargin;
+        const visibleMinY = (-transform.y / scale) - cullMargin;
+        const visibleMaxY = (height - transform.y) / scale + cullMargin;
 
-        // Update edge label positions
-        currentLabels.each(function(d) {
-          const pos = computeLabelPosition(d);
-          const g = d3.select(this);
-          g.attr('transform', `translate(${pos.x},${pos.y}) rotate(${pos.angle})`);
+        // Helper to check if a point is in viewport
+        const inViewport = (x, y) =>
+          x >= visibleMinX && x <= visibleMaxX &&
+          y >= visibleMinY && y <= visibleMaxY;
 
-          // Size background to fit text
-          const text = g.select('text').node();
-          if (text) {
-            const bbox = text.getBBox();
-            g.select('rect')
-              .attr('x', -bbox.width / 2 - 3)
-              .attr('width', bbox.width + 6);
+        // Update nodes with viewport culling
+        currentNodes.each(function(d) {
+          const visible = inViewport(d.x, d.y);
+          const el = d3.select(this);
+          // Only update DOM if visibility changed (avoid layout thrashing)
+          if (d._visible !== visible) {
+            d._visible = visible;
+            el.style('display', visible ? null : 'none');
+          }
+          if (visible) {
+            el.attr('transform', 'translate(' + d.x + ',' + d.y + ')');
           }
         });
 
-        currentNodes.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')');
+        // Update links with viewport culling (visible if either endpoint is in viewport)
+        currentLinks.each(function(d) {
+          const sourceVisible = inViewport(d.source.x, d.source.y);
+          const targetVisible = inViewport(d.target.x, d.target.y);
+          const visible = sourceVisible || targetVisible;
+          const el = d3.select(this);
+          if (d._visible !== visible) {
+            d._visible = visible;
+            el.style('display', visible ? null : 'none');
+          }
+          if (visible) {
+            el.attr('d', computeLinkPath(d));
+          }
+        });
 
-        // Redraw strings every 10 ticks for performance
+        // Update edge labels with viewport culling
+        currentLabels.each(function(d) {
+          const sourceVisible = inViewport(d.source.x, d.source.y);
+          const targetVisible = inViewport(d.target.x, d.target.y);
+          const visible = sourceVisible || targetVisible;
+          const el = d3.select(this);
+          if (d._labelVisible !== visible) {
+            d._labelVisible = visible;
+            el.style('display', visible ? null : 'none');
+          }
+          if (visible) {
+            const pos = computeLabelPosition(d);
+            el.attr('transform', `translate(${pos.x},${pos.y}) rotate(${pos.angle})`);
+          }
+        });
+
+        // Redraw strings using throttled version (coalesces to 1 call per frame)
         tickCount++;
-        if (tickCount % 10 === 0) drawStrings();
+        if (tickCount % 10 === 0) drawStringsThrottled();
       });
 
       simulation.on('end', drawStrings);
@@ -4819,6 +4876,19 @@
             handleStringLineClick(docId, currBrane.id);
           });
         });
+      });
+    }
+
+    // Throttled version of drawStrings using requestAnimationFrame
+    // Prevents multiple draws per frame and coalesces rapid calls
+    let drawStringsScheduled = false;
+    let drawStringsRAFId = null;
+    function drawStringsThrottled() {
+      if (drawStringsScheduled) return;
+      drawStringsScheduled = true;
+      drawStringsRAFId = requestAnimationFrame(() => {
+        drawStringsScheduled = false;
+        drawStrings();
       });
     }
 

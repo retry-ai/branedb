@@ -521,6 +521,8 @@ async fn visualizer_commit(
 #[derive(Debug, Deserialize)]
 struct VisualizerSearchQuery {
     q: String,
+    /// Optional filter to narrow results (e.g., "type:domain" or "type:[company,domain]")
+    filter_by: Option<String>,
 }
 
 /// Search documents for the visualizer using FTS5
@@ -543,6 +545,7 @@ async fn visualizer_search(
     // Search using FTS5 (handles special characters like dots, hyphens)
     let options = SearchOptions {
         limit: Some(1000), // Return up to 1000 matching IDs
+        filter_by: query.filter_by.clone(),
         ..Default::default()
     };
 

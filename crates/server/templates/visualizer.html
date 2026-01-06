@@ -2614,9 +2614,13 @@
 
                   case 'content':
                     removeThinkingIndicator();
+                    console.log('Content event, showingSearchTab:', showingSearchTab);
                     // Only switch to chat if we're not intentionally showing search
                     if (!showingSearchTab) {
+                      console.log('showingSearchTab is false, switching to chat');
                       switchTab('chat');
+                    } else {
+                      console.log('showingSearchTab is true, NOT switching');
                     }
                     if (!assistantMsgEl) {
                       assistantMsgEl = addChatMessage('assistant', '');
@@ -2632,8 +2636,11 @@
                     if (assistantContent) {
                       chatMessages.push({ role: 'model', content: assistantContent });
                     }
-                    // Make sure we're back on Chat tab
-                    switchTab('chat');
+                    // Make sure we're back on Chat tab (only if not showing search)
+                    console.log('Done event, showingSearchTab:', showingSearchTab);
+                    if (!showingSearchTab) {
+                      switchTab('chat');
+                    }
                     break;
 
                   case 'error':

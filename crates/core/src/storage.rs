@@ -3,6 +3,9 @@ use crate::Result;
 use rusqlite::Connection;
 use std::path::Path;
 
+#[cfg(feature = "embeddings")]
+use crate::embeddings::EmbeddingConfig;
+
 /// Storage configuration options
 #[derive(Debug, Clone)]
 pub struct StorageConfig {
@@ -10,6 +13,9 @@ pub struct StorageConfig {
     pub cache: CacheConfig,
     /// Enable WAL mode for better concurrent read performance (default: true)
     pub wal_mode: bool,
+    /// Embedding configuration (requires 'embeddings' feature)
+    #[cfg(feature = "embeddings")]
+    pub embeddings: EmbeddingConfig,
 }
 
 impl Default for StorageConfig {
@@ -17,6 +23,8 @@ impl Default for StorageConfig {
         Self {
             cache: CacheConfig::default(),
             wal_mode: true,
+            #[cfg(feature = "embeddings")]
+            embeddings: EmbeddingConfig::default(),
         }
     }
 }
@@ -31,6 +39,8 @@ impl StorageConfig {
                 enabled: true,
             },
             wal_mode: true,
+            #[cfg(feature = "embeddings")]
+            embeddings: EmbeddingConfig::default(),
         }
     }
 
@@ -43,6 +53,8 @@ impl StorageConfig {
                 enabled: true,
             },
             wal_mode: true,
+            #[cfg(feature = "embeddings")]
+            embeddings: EmbeddingConfig::default(),
         }
     }
 }
@@ -239,6 +251,40 @@ impl Storage {
                 content JSON NOT NULL,
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY (collection, from_snapshot, to_snapshot, report_type)
+            );
+
+            -- ============================================
+            -- SEMANTIC EMBEDDINGS (optional, enable with 'embeddings' feature)
+            -- ============================================
+
+            -- Embeddings stored at change points (temporal semantic search)
+            -- Only re-embeds when content actually changes (content_hash)
+            CREATE TABLE IF NOT EXISTS _embeddings (
+                collection TEXT NOT NULL,
+                doc_id TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,  -- Snapshot when this embedding was computed
+                content_hash TEXT NOT NULL, -- SHA-256 of embedded content for change detection
+                embedding BLOB NOT NULL,    -- Serialized f32 vector (384 dims for MiniLM)
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (collection, doc_id, snapshot_id)
+            );
+
+            -- Index for efficient temporal queries (find latest embedding at or before snapshot)
+            CREATE INDEX IF NOT EXISTS _embeddings_doc_time
+                ON _embeddings(collection, doc_id, snapshot_id);
+
+            -- Index for batch retrieval by snapshot
+            CREATE INDEX IF NOT EXISTS _embeddings_snapshot
+                ON _embeddings(collection, snapshot_id);
+
+            -- Embedding queue for background processing
+            CREATE TABLE IF NOT EXISTS _embedding_queue (
+                collection TEXT NOT NULL,
+                doc_id TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
+                priority INTEGER NOT NULL DEFAULT 0, -- Higher = more urgent
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (collection, doc_id, snapshot_id)
             );
 
             -- Collection-level setting for temporal features

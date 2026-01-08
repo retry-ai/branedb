@@ -134,6 +134,33 @@ impl BraneBuilder {
         self
     }
 
+    /// Set the embedding mode (requires 'embeddings' feature)
+    ///
+    /// - `EmbeddingMode::Sync` - Generate embeddings synchronously on insert/update
+    /// - `EmbeddingMode::Background` - Queue for background processing
+    /// - `EmbeddingMode::Off` - Disable automatic embedding generation
+    #[cfg(feature = "embeddings")]
+    pub fn embedding_mode(mut self, mode: crate::embeddings::EmbeddingMode) -> Self {
+        self.config.embeddings.mode = mode;
+        self
+    }
+
+    /// Set a custom model path for embeddings (requires 'embeddings' feature)
+    ///
+    /// If not set, the default model (all-MiniLM-L6-v2) will be downloaded from HuggingFace.
+    #[cfg(feature = "embeddings")]
+    pub fn embedding_model_path(mut self, path: &str) -> Self {
+        self.config.embeddings.model_path = Some(path.to_string());
+        self
+    }
+
+    /// Set the batch size for background embedding processing (requires 'embeddings' feature)
+    #[cfg(feature = "embeddings")]
+    pub fn embedding_batch_size(mut self, size: usize) -> Self {
+        self.config.embeddings.batch_size = size;
+        self
+    }
+
     /// Build the Brane database instance
     pub fn build(self) -> Result<Brane> {
         let path = self.path.unwrap_or_else(|| ":memory:".to_string());

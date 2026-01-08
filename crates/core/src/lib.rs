@@ -46,6 +46,10 @@ pub use embeddings::{
 /// BraneDB database instance
 pub struct Brane {
     storage: storage::Storage,
+    #[cfg(feature = "embeddings")]
+    embedder: Option<std::cell::RefCell<embeddings::Embedder>>,
+    #[cfg(feature = "embeddings")]
+    embedding_config: embeddings::EmbeddingConfig,
 }
 
 /// Fluent builder for configuring a Brane database instance
@@ -171,7 +175,13 @@ impl BraneBuilder {
             storage::Storage::open_with_config(&path, &self.config)?
         };
 
-        Ok(Brane { storage })
+        Ok(Brane {
+            storage,
+            #[cfg(feature = "embeddings")]
+            embedder: None, // Lazy initialized on first use
+            #[cfg(feature = "embeddings")]
+            embedding_config: self.config.embeddings,
+        })
     }
 }
 
@@ -183,7 +193,13 @@ impl Brane {
         } else {
             storage::Storage::open(path)?
         };
-        Ok(Self { storage })
+        Ok(Self {
+            storage,
+            #[cfg(feature = "embeddings")]
+            embedder: None,
+            #[cfg(feature = "embeddings")]
+            embedding_config: embeddings::EmbeddingConfig::default(),
+        })
     }
 
     /// Open a database with custom configuration using the builder pattern
@@ -206,7 +222,13 @@ impl Brane {
         } else {
             storage::Storage::open_with_config(path, config)?
         };
-        Ok(Self { storage })
+        Ok(Self {
+            storage,
+            #[cfg(feature = "embeddings")]
+            embedder: None,
+            #[cfg(feature = "embeddings")]
+            embedding_config: config.embeddings.clone(),
+        })
     }
 
     // ==========================================
@@ -761,6 +783,153 @@ impl Brane {
     ) -> Result<TemporalSubgraph> {
         self.storage
             .expand_with_history(collection, seed_ids, options)
+    }
+
+    // ============================================
+    // EMBEDDING METHODS (requires 'embeddings' feature)
+    // ============================================
+
+    /// Get or initialize the embedder (lazy initialization)
+    ///
+    /// The embedder is created on first use to avoid downloading the model
+    /// when the database is opened but embeddings aren't needed.
+    #[cfg(feature = "embeddings")]
+    fn get_or_init_embedder(&self) -> Result<std::cell::RefMut<'_, embeddings::Embedder>> {
+        // Initialize embedder if not already done
+        if self.embedder.is_none() {
+            // SAFETY: We're checking is_none() first and only setting once
+            // This is a limitation of using RefCell - we can't easily init in place
+            // For now, return an error if mode is Off
+            if self.embedding_config.mode == embeddings::EmbeddingMode::Off {
+                return Err(Error::EmbeddingError(
+                    "Embeddings are disabled (mode = Off)".to_string(),
+                ));
+            }
+        }
+
+        // Try to borrow the embedder
+        match &self.embedder {
+            Some(embedder) => Ok(embedder.borrow_mut()),
+            None => Err(Error::EmbeddingError(
+                "Embedder not initialized. Call init_embedder() first.".to_string(),
+            )),
+        }
+    }
+
+    /// Initialize the embedder manually
+    ///
+    /// This downloads the model if needed. Call this before using embedding features
+    /// to control when the download happens.
+    #[cfg(feature = "embeddings")]
+    pub fn init_embedder(&mut self) -> Result<()> {
+        if self.embedder.is_some() {
+            return Ok(()); // Already initialized
+        }
+
+        let model_path = self.embedding_config.model_path.as_deref();
+        let embedder = embeddings::Embedder::new(model_path)?;
+        self.embedder = Some(std::cell::RefCell::new(embedder));
+        Ok(())
+    }
+
+    /// Embed a document's content and store it for a snapshot
+    ///
+    /// The content is hashed to detect changes - if the hash matches the
+    /// previous embedding, no re-embedding is done.
+    #[cfg(feature = "embeddings")]
+    pub fn embed_document(
+        &mut self,
+        collection: &str,
+        doc_id: &str,
+        content: &str,
+        snapshot_id: &str,
+    ) -> Result<()> {
+        // Check if re-embedding is needed
+        let content_hash = embeddings::content_hash(content);
+        if !self.storage.needs_reembedding(collection, doc_id, &content_hash)? {
+            return Ok(()); // Content unchanged, skip embedding
+        }
+
+        // Ensure embedder is initialized
+        self.init_embedder()?;
+
+        // Generate embedding
+        let embedding_vec = {
+            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            embedder.encode(content)?
+        };
+
+        // Serialize and store
+        let embedding_bytes = embeddings::serialize_embedding(&embedding_vec);
+        self.storage
+            .store_embedding(collection, doc_id, snapshot_id, &content_hash, &embedding_bytes)?;
+
+        Ok(())
+    }
+
+    /// Embed multiple documents in batch (more efficient than individual calls)
+    #[cfg(feature = "embeddings")]
+    pub fn embed_documents_batch(
+        &mut self,
+        collection: &str,
+        docs: &[(&str, &str)], // (doc_id, content) pairs
+        snapshot_id: &str,
+    ) -> Result<usize> {
+        if docs.is_empty() {
+            return Ok(0);
+        }
+
+        // Filter to only docs that need re-embedding
+        let docs_to_embed: Vec<_> = docs
+            .iter()
+            .filter(|(doc_id, content)| {
+                let hash = embeddings::content_hash(content);
+                self.storage.needs_reembedding(collection, doc_id, &hash).unwrap_or(true)
+            })
+            .collect();
+
+        if docs_to_embed.is_empty() {
+            return Ok(0);
+        }
+
+        // Ensure embedder is initialized
+        self.init_embedder()?;
+
+        // Batch encode
+        let contents: Vec<&str> = docs_to_embed.iter().map(|(_, content)| *content).collect();
+        let embeddings = {
+            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            embedder.encode_batch(&contents)?
+        };
+
+        // Store each embedding
+        for ((doc_id, content), embedding_vec) in docs_to_embed.iter().zip(embeddings.iter()) {
+            let content_hash = embeddings::content_hash(content);
+            let embedding_bytes = embeddings::serialize_embedding(embedding_vec);
+            self.storage.store_embedding(
+                collection,
+                doc_id,
+                snapshot_id,
+                &content_hash,
+                &embedding_bytes,
+            )?;
+        }
+
+        Ok(docs_to_embed.len())
+    }
+
+    /// Get the embedding for a document at a specific snapshot
+    #[cfg(feature = "embeddings")]
+    pub fn get_document_embedding(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        snapshot_id: &str,
+    ) -> Result<Option<Vec<f32>>> {
+        match self.storage.get_embedding_at_snapshot(collection, doc_id, snapshot_id)? {
+            Some((_, bytes)) => Ok(Some(embeddings::deserialize_embedding(&bytes))),
+            None => Ok(None),
+        }
     }
 }
 

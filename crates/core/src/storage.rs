@@ -297,4 +297,200 @@ impl Storage {
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }
+
+    // ============================================
+    // EMBEDDING STORAGE METHODS
+    // ============================================
+
+    /// Store an embedding for a document at a specific snapshot
+    #[cfg(feature = "embeddings")]
+    pub fn store_embedding(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        snapshot_id: &str,
+        content_hash: &str,
+        embedding: &[u8],
+    ) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+
+        self.conn().execute(
+            "INSERT OR REPLACE INTO _embeddings
+             (collection, doc_id, snapshot_id, content_hash, embedding, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![collection, doc_id, snapshot_id, content_hash, embedding, now],
+        )?;
+
+        Ok(())
+    }
+
+    /// Get the latest embedding for a document at or before a specific snapshot
+    #[cfg(feature = "embeddings")]
+    pub fn get_embedding_at_snapshot(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        snapshot_id: &str,
+    ) -> Result<Option<(String, Vec<u8>)>> {
+        // Get the snapshot's created_at time first
+        let snapshot_time: i64 = self.conn().query_row(
+            "SELECT created_at FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+            rusqlite::params![collection, snapshot_id],
+            |row| row.get(0),
+        )?;
+
+        // Find the latest embedding at or before this snapshot
+        let mut stmt = self.conn().prepare(
+            "SELECT e.content_hash, e.embedding
+             FROM _embeddings e
+             JOIN _snapshots s ON e.collection = s.collection AND e.snapshot_id = s.snapshot_id
+             WHERE e.collection = ?1 AND e.doc_id = ?2 AND s.created_at <= ?3
+             ORDER BY s.created_at DESC
+             LIMIT 1",
+        )?;
+
+        let result = stmt.query_row(
+            rusqlite::params![collection, doc_id, snapshot_time],
+            |row| {
+                let hash: String = row.get(0)?;
+                let embedding: Vec<u8> = row.get(1)?;
+                Ok((hash, embedding))
+            },
+        );
+
+        match result {
+            Ok(data) => Ok(Some(data)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Get all embeddings for documents in a collection at a specific snapshot
+    #[cfg(feature = "embeddings")]
+    pub fn get_embeddings_at_snapshot(
+        &self,
+        collection: &str,
+        snapshot_id: &str,
+    ) -> Result<Vec<(String, Vec<u8>)>> {
+        // Get the snapshot's created_at time
+        let snapshot_time: i64 = self.conn().query_row(
+            "SELECT created_at FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
+            rusqlite::params![collection, snapshot_id],
+            |row| row.get(0),
+        )?;
+
+        // For each document in the snapshot, get the latest embedding
+        // This is a more complex query that finds the most recent embedding for each doc
+        let mut stmt = self.conn().prepare(
+            "WITH latest_embeddings AS (
+                SELECT e.doc_id, e.embedding, s.created_at,
+                       ROW_NUMBER() OVER (PARTITION BY e.doc_id ORDER BY s.created_at DESC) as rn
+                FROM _embeddings e
+                JOIN _snapshots s ON e.collection = s.collection AND e.snapshot_id = s.snapshot_id
+                WHERE e.collection = ?1 AND s.created_at <= ?2
+            )
+            SELECT doc_id, embedding
+            FROM latest_embeddings
+            WHERE rn = 1",
+        )?;
+
+        let mut results = Vec::new();
+        let mut rows = stmt.query(rusqlite::params![collection, snapshot_time])?;
+
+        while let Some(row) = rows.next()? {
+            let doc_id: String = row.get(0)?;
+            let embedding: Vec<u8> = row.get(1)?;
+            results.push((doc_id, embedding));
+        }
+
+        Ok(results)
+    }
+
+    /// Check if content hash has changed since last embedding
+    #[cfg(feature = "embeddings")]
+    pub fn needs_reembedding(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        new_content_hash: &str,
+    ) -> Result<bool> {
+        let mut stmt = self.conn().prepare(
+            "SELECT content_hash FROM _embeddings
+             WHERE collection = ?1 AND doc_id = ?2
+             ORDER BY created_at DESC LIMIT 1",
+        )?;
+
+        let result = stmt.query_row(
+            rusqlite::params![collection, doc_id],
+            |row| row.get::<_, String>(0),
+        );
+
+        match result {
+            Ok(old_hash) => Ok(old_hash != new_content_hash),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(true), // Never embedded
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Add document to embedding queue for background processing
+    #[cfg(feature = "embeddings")]
+    pub fn queue_for_embedding(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        snapshot_id: &str,
+        priority: i32,
+    ) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+
+        self.conn().execute(
+            "INSERT OR REPLACE INTO _embedding_queue
+             (collection, doc_id, snapshot_id, priority, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![collection, doc_id, snapshot_id, priority, now],
+        )?;
+
+        Ok(())
+    }
+
+    /// Get next batch of documents to embed from queue
+    #[cfg(feature = "embeddings")]
+    pub fn get_embedding_queue_batch(
+        &self,
+        collection: &str,
+        batch_size: usize,
+    ) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT doc_id, snapshot_id FROM _embedding_queue
+             WHERE collection = ?1
+             ORDER BY priority DESC, created_at ASC
+             LIMIT ?2",
+        )?;
+
+        let mut results = Vec::new();
+        let mut rows = stmt.query(rusqlite::params![collection, batch_size as i64])?;
+
+        while let Some(row) = rows.next()? {
+            results.push((row.get(0)?, row.get(1)?));
+        }
+
+        Ok(results)
+    }
+
+    /// Remove document from embedding queue
+    #[cfg(feature = "embeddings")]
+    pub fn remove_from_embedding_queue(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        snapshot_id: &str,
+    ) -> Result<()> {
+        self.conn().execute(
+            "DELETE FROM _embedding_queue
+             WHERE collection = ?1 AND doc_id = ?2 AND snapshot_id = ?3",
+            rusqlite::params![collection, doc_id, snapshot_id],
+        )?;
+
+        Ok(())
+    }
 }

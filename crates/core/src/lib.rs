@@ -16,6 +16,9 @@ pub mod search;
 pub mod storage;
 pub mod temporal;
 
+#[cfg(feature = "embeddings")]
+pub mod embeddings;
+
 pub use bulk::{BulkImportError, BulkImportOptions, BulkImportResult};
 pub use cache::{CacheConfig, CacheStats};
 pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
@@ -32,6 +35,12 @@ pub use temporal::{
     CommitSnapshotOptions, Delta, DeltaChange, DeltaOperation, DeltaSummary, DeltaSummaryEntry,
     ExpandWithHistoryOptions, GhostNode, Report, Snapshot, SnapshotNodeState, TemporalConfig,
     TemporalSubgraph, TimelineEntry,
+};
+
+#[cfg(feature = "embeddings")]
+pub use embeddings::{
+    cosine_similarity, content_hash, deserialize_embedding, serialize_embedding, Embedder,
+    EmbeddingConfig, EmbeddingMode, SemanticSearchOptions, EMBEDDING_DIM,
 };
 
 /// BraneDB database instance
@@ -1499,7 +1508,7 @@ mod tests {
                 &CommitSnapshotOptions {
                     name: Some("Added doc:2, modified doc:1".to_string()),
                     description: Some("Test commit".to_string()),
-                    metadata: None,
+                    ..Default::default()
                 },
             )
             .unwrap();

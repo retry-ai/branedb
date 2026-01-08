@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "BraneDB core library"
 
+[features]
+default = []
+embeddings = ["ort", "tokenizers", "ndarray", "hf-hub", "sha2", "hex"]
+
 [dependencies]
 rusqlite.workspace = true
 serde.workspace = true
@@ -12,3 +16,11 @@ serde_json.workspace = true
 thiserror.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 uuid = { version = "1.6", features = ["v4"] }
+
+# Embedding dependencies (optional)
+ort = { workspace = true, optional = true }
+tokenizers = { workspace = true, optional = true }
+ndarray = { workspace = true, optional = true }
+hf-hub = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }

@@ -13,6 +13,9 @@ pub enum Error {
 
     #[error("Serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+
+    #[error("Embedding error: {0}")]
+    EmbeddingError(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

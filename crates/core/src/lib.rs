@@ -931,6 +931,199 @@ impl Brane {
             None => Ok(None),
         }
     }
+
+    /// Perform semantic search at the current (latest) snapshot
+    ///
+    /// Returns documents ranked by semantic similarity to the query.
+    #[cfg(feature = "embeddings")]
+    pub fn semantic_search(
+        &mut self,
+        collection: &str,
+        query: &str,
+        options: &embeddings::SemanticSearchOptions,
+    ) -> Result<Vec<SemanticSearchHit>> {
+        // Get the latest snapshot
+        let latest_snapshot = self.storage.get_head_snapshot(collection);
+        let snapshot_id = match latest_snapshot {
+            Ok(s) => s.id,
+            Err(_) => {
+                // No snapshots yet - return empty results
+                return Ok(Vec::new());
+            }
+        };
+
+        self.semantic_search_at(collection, query, &snapshot_id, options)
+    }
+
+    /// Perform semantic search at a specific snapshot (point-in-time)
+    ///
+    /// This is the key temporal semantic search capability - find semantically
+    /// similar documents as they existed at a specific point in time.
+    #[cfg(feature = "embeddings")]
+    pub fn semantic_search_at(
+        &mut self,
+        collection: &str,
+        query: &str,
+        snapshot_id: &str,
+        options: &embeddings::SemanticSearchOptions,
+    ) -> Result<Vec<SemanticSearchHit>> {
+        // Ensure embedder is initialized
+        self.init_embedder()?;
+
+        // Embed the query
+        let query_embedding = {
+            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            embedder.encode(query)?
+        };
+
+        // Get all embeddings at this snapshot
+        let doc_embeddings = self.storage.get_embeddings_at_snapshot(collection, snapshot_id)?;
+
+        if doc_embeddings.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Calculate similarities
+        let min_score = options.min_score.unwrap_or(0.0);
+        let mut hits: Vec<SemanticSearchHit> = doc_embeddings
+            .into_iter()
+            .filter_map(|(doc_id, embedding_bytes)| {
+                let doc_embedding = embeddings::deserialize_embedding(&embedding_bytes);
+                let score = embeddings::cosine_similarity(&query_embedding, &doc_embedding);
+
+                if score >= min_score {
+                    Some(SemanticSearchHit {
+                        doc_id,
+                        score,
+                        document: None, // Will be populated below if needed
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        // Sort by score descending
+        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+
+        // Apply offset and limit
+        let offset = options.offset.unwrap_or(0);
+        let limit = options.limit.unwrap_or(10);
+        let hits: Vec<_> = hits.into_iter().skip(offset).take(limit).collect();
+
+        // Fetch documents for the hits
+        let hits_with_docs: Vec<SemanticSearchHit> = hits
+            .into_iter()
+            .map(|hit| {
+                // Get document at snapshot
+                let doc = self.storage
+                    .get_document_at_snapshot(collection, &hit.doc_id, snapshot_id)
+                    .ok()
+                    .flatten();
+
+                SemanticSearchHit {
+                    doc_id: hit.doc_id,
+                    score: hit.score,
+                    document: doc,
+                }
+            })
+            .collect();
+
+        Ok(hits_with_docs)
+    }
+
+    /// Find similar documents to a given document
+    #[cfg(feature = "embeddings")]
+    pub fn find_similar(
+        &mut self,
+        collection: &str,
+        doc_id: &str,
+        options: &embeddings::SemanticSearchOptions,
+    ) -> Result<Vec<SemanticSearchHit>> {
+        // Get the snapshot to search in
+        let snapshot_id = match &options.snapshot_id {
+            Some(id) => id.clone(),
+            None => {
+                let latest = self.storage.get_head_snapshot(collection);
+                match latest {
+                    Ok(s) => s.id,
+                    Err(_) => return Ok(Vec::new()),
+                }
+            }
+        };
+
+        // Get the document's embedding
+        let doc_embedding = match self.storage.get_embedding_at_snapshot(collection, doc_id, &snapshot_id)? {
+            Some((_, bytes)) => embeddings::deserialize_embedding(&bytes),
+            None => return Err(Error::EmbeddingError(format!(
+                "No embedding found for document '{}' at snapshot '{}'",
+                doc_id, snapshot_id
+            ))),
+        };
+
+        // Get all embeddings at this snapshot
+        let all_embeddings = self.storage.get_embeddings_at_snapshot(collection, &snapshot_id)?;
+
+        // Calculate similarities, excluding the source document
+        let min_score = options.min_score.unwrap_or(0.0);
+        let mut hits: Vec<SemanticSearchHit> = all_embeddings
+            .into_iter()
+            .filter(|(id, _)| id != doc_id) // Exclude the source document
+            .filter_map(|(id, embedding_bytes)| {
+                let embedding = embeddings::deserialize_embedding(&embedding_bytes);
+                let score = embeddings::cosine_similarity(&doc_embedding, &embedding);
+
+                if score >= min_score {
+                    Some(SemanticSearchHit {
+                        doc_id: id,
+                        score,
+                        document: None,
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        // Sort by score descending
+        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+
+        // Apply offset and limit
+        let offset = options.offset.unwrap_or(0);
+        let limit = options.limit.unwrap_or(10);
+        let hits: Vec<_> = hits.into_iter().skip(offset).take(limit).collect();
+
+        // Fetch documents
+        let hits_with_docs: Vec<SemanticSearchHit> = hits
+            .into_iter()
+            .map(|hit| {
+                let doc = self.storage
+                    .get_document_at_snapshot(collection, &hit.doc_id, &snapshot_id)
+                    .ok()
+                    .flatten();
+
+                SemanticSearchHit {
+                    doc_id: hit.doc_id,
+                    score: hit.score,
+                    document: doc,
+                }
+            })
+            .collect();
+
+        Ok(hits_with_docs)
+    }
+}
+
+/// Result from semantic search
+#[cfg(feature = "embeddings")]
+#[derive(Debug, Clone)]
+pub struct SemanticSearchHit {
+    /// Document ID
+    pub doc_id: String,
+    /// Similarity score (0.0 to 1.0)
+    pub score: f32,
+    /// Document data (if available)
+    pub document: Option<serde_json::Value>,
 }
 
 #[cfg(test)]

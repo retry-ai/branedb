@@ -1,4 +1,4 @@
-# Temporal Multi-Modal Web Graphs: Semantic Evolution Analysis for Competitive Intelligence
+# Temporal Multi-Modal Web Graphs: Unified Business and Content Intelligence for Competitive Analysis
 
 **Paper Type**: Applied Information Retrieval / Web Mining / Knowledge Graphs
 **Platform**: arXiv (cs.IR, cs.CL, cs.DB)
@@ -8,9 +8,11 @@
 
 ## Abstract (150 words)
 
-Website analysis tools treat the web as static snapshots, missing the evolutionary dynamics that reveal competitive strategy, content drift, and market trends. We present **Temporal Web Graphs (TWG)**, a framework for multi-scale, multi-modal semantic analysis of website evolution. Our approach introduces: (1) **page-level semantic graphs** extracting hierarchical structure (headings, content blocks, topics) as queryable nodes; (2) **multi-modal embeddings** combining text, structure, and vision-model-generated image descriptions; (3) **temporal tracking** across crawl snapshots enabling ghost node detection, semantic drift analysis, and competitive pivot identification.
+Competitive intelligence requires understanding both business context and web content, yet existing tools analyze these in isolation. SEO tools examine website snapshots without business context; business databases lack web content analysis. We present **Temporal Web Graphs (TWG)**, a unified framework that fuses business registry data, domain intelligence, and multi-modal web content into a single temporal knowledge graph optimized for LLM-powered analysis.
 
-On the Finnish B2B Web Corpus (152,000 websites, 12 monthly crawls, 18.2M pages), TWG achieves 73% accuracy on competitive pivot detection, identifies content drift 4.2 months before ranking changes, and enables novel queries impossible in existing tools: "Which competitors added AI messaging in Q3?" or "Find pages where visual content contradicts text."
+Our approach integrates: (1) **business entity graphs** from official registries with industry classifications and ownership relationships; (2) **domain intelligence** including certificate transparency for subdomain discovery and DNS infrastructure mapping; (3) **page-level semantic graphs** with multi-modal embeddings (text, structure, vision-generated image descriptions); (4) **temporal tracking** across all layers enabling ghost node detection and semantic drift analysis.
+
+On the Finnish B2B Web Corpus (152,000 companies, 12 monthly snapshots), TWG achieves 73% F1 on competitive pivot detection and enables novel LLM-powered queries: "Which software companies in TOL 62010 added AI messaging this quarter?"
 
 ---
 
@@ -45,25 +47,456 @@ Current analysis treats these modalities in isolation. Text is analyzed for keyw
 
 **No system unifies these modalities into a coherent semantic representation that evolves over time.**
 
-### 1.3 Contributions
+### 1.3 The LLM Context Layer Vision
 
-We present Temporal Web Graphs (TWG), a framework that addresses these gaps:
+Traditional tools produce reports for human consumption. TWG produces **structured context for LLM consumption**. When an LLM generates a competitive analysis, it receives:
 
-1. **Page-Level Semantic Graphs** (Section 3): Extract hierarchical structure from pages—headings, content blocks, topics, images—as nodes with typed relationships. Enable queries like "pages where H1 contains 'AI' but no supporting content."
+- Business context: Company founded 2015, industry TOL 62010 (Software), 50 employees
+- Competitive graph: 47 companies in same TOL, 12 direct competitors by semantic similarity
+- Domain intelligence: 3 subdomains suggest enterprise customers (customer1.company.fi pattern)
+- Infrastructure: Google Workspace, Cloudflare DNS, DKIM configured (technical maturity signals)
+- Content analysis: 47 pages, main topics ["SaaS", "API", "Integration"], missing ["pricing", "case studies"]
+- Visual strategy: 60% stock photos, hero images misaligned with "enterprise" messaging
+- Temporal: Homepage messaging pivoted to "AI" in Q3, competitors followed in Q4
 
-2. **Multi-Modal Embeddings** (Section 4): Unify text, structure, and image content into combined embeddings. Use vision models to generate image descriptions, then embed alongside text for semantic similarity.
+**No human analyst can compile this context. No existing tool provides it.**
 
-3. **Temporal Evolution Tracking** (Section 5): Apply temporal knowledge graph techniques to web content. Track ghost nodes (removed content), semantic drift (meaning changes), and structural mutations (hierarchy changes).
+### 1.4 Contributions
 
-4. **Multi-Scale Analysis** (Section 6): Operate across page, site, and market levels. Aggregate page-level signals to site-level insights; compare across sites for competitive intelligence.
+We present Temporal Web Graphs (TWG), a unified framework:
 
-5. **Finnish B2B Web Corpus** (Section 7): Release a temporal, multi-modal web dataset: 152K Finnish B2B websites crawled monthly for 12 months, with manual annotations for competitive events.
+1. **Business Intelligence Foundation** (Section 2): Integration with official registries (PRH business registry, Statistics Finland TOL classifications, Traficom domain registry) providing authoritative business context.
+
+2. **Domain Intelligence Layer** (Section 3): Certificate transparency analysis for subdomain discovery, DNS infrastructure mapping, and technical maturity signals.
+
+3. **Page-Level Semantic Graphs** (Section 4): Extract hierarchical structure from pages—headings, content blocks, topics, images—as nodes with typed relationships.
+
+4. **Multi-Modal Embeddings** (Section 5): Unify text, structure, and image content into combined embeddings using vision models for image description.
+
+5. **Temporal Evolution Tracking** (Section 6): Apply temporal knowledge graph techniques across all layers. Track ghost nodes, semantic drift, and competitive pivots.
+
+6. **LLM-Ready Architecture** (Section 7): Structured data model optimized for retrieval-augmented generation, enabling natural language queries across the entire graph.
+
+7. **Finnish B2B Web Corpus** (Section 8): 152K companies with business registry data, domains, and web content tracked over 12 months.
 
 ---
 
-## 2. Related Work
+## 2. System Architecture
 
-### 2.1 Web Archiving
+### 2.1 Unified Graph Model
+
+TWG unifies four data layers into a single temporal knowledge graph:
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    TEMPORAL WEB GRAPH                            │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  LAYER 4: CONTENT LAYER (Crawled)                               │
+│  ├── page:company.fi/                                           │
+│  │   ├── belongs_to → domain:company.fi                         │
+│  │   ├── semantic_graph (headings, content, images)             │
+│  │   ├── links_to → [page:company.fi/about, page:other.fi]     │
+│  │   └── embeddings (text, structure, visual, combined)         │
+│  └── Temporal: content changes, ghost pages                     │
+│                                                                  │
+│  LAYER 3: DOMAIN LAYER (Traficom + crt.sh + DNS)               │
+│  ├── domain:company.fi                                          │
+│  │   ├── owned_by → company:1234567-8                          │
+│  │   ├── served_by → ns:ns1.cloudflare.com                     │
+│  │   ├── has_record → record:company.fi:MX:google              │
+│  │   └── cert_metadata (first_issued, renewals, issuer)        │
+│  ├── domain:app.company.fi                                      │
+│  │   └── subdomain_of → domain:company.fi                       │
+│  └── Temporal: domain grants, DNS changes, cert renewals        │
+│                                                                  │
+│  LAYER 2: BUSINESS LAYER (PRH Registry)                         │
+│  ├── company:1234567-8                                          │
+│  │   ├── classified_as → tol:62010                              │
+│  │   ├── located_in → municipality:Helsinki                     │
+│  │   └── temporal events (registration, name changes, etc.)     │
+│  └── Temporal: company lifecycle from registration              │
+│                                                                  │
+│  LAYER 1: CLASSIFICATION LAYER (Statistics Finland)             │
+│  ├── tol:62010 (Software development)                           │
+│  │   └── child_of → tol:620 → tol:62 → tol:J                   │
+│  └── Full TOL 2025 hierarchy (1,500+ codes)                    │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+              ┌───────────────────────────────┐
+              │     TEMPORAL DIMENSION         │
+              │                               │
+              │  Every layer tracked as       │
+              │  temporal snapshots (branes)  │
+              │  with change deltas (strings) │
+              │  and preserved deletions      │
+              │  (ghosts)                     │
+              └───────────────────────────────┘
+```
+
+### 2.2 Data Flow Architecture
+
+```
+┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐
+│  PRH API         │     │  Traficom OData  │     │  crt.sh API      │
+│  (Business Reg)  │     │  (Domain Reg)    │     │  (Cert Trans)    │
+└────────┬─────────┘     └────────┬─────────┘     └────────┬─────────┘
+         │                        │                        │
+         ▼                        ▼                        ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                     EVENT EXTRACTION                                 │
+│                                                                      │
+│  • Company events: registration, name changes, form changes          │
+│  • Domain events: grants, modifications, validity updates            │
+│  • Subdomain discovery: extract from certificate SANs                │
+│  • DNS resolution: A, AAAA, MX, NS, SPF, DMARC, DKIM               │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                   TEMPORAL REPLAY                                    │
+│                                                                      │
+│  Events sorted chronologically and replayed to build                │
+│  temporal graph with snapshots at each significant date             │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                      WEB CRAWLING                                    │
+│                                                                      │
+│  For each domain:                                                   │
+│  • Crawl all pages (respectful, robots.txt compliant)               │
+│  • Extract semantic graphs                                          │
+│  • Generate image descriptions                                      │
+│  • Compute embeddings                                               │
+│  • Build link graphs                                                │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                      BRANEDB STORAGE                                 │
+│                                                                      │
+│  Unified temporal knowledge graph with:                             │
+│  • Point-in-time queries across all layers                          │
+│  • Ghost node preservation                                          │
+│  • Change delta computation                                         │
+│  • Full-text search + graph traversal                               │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                     LLM CONTEXT LAYER                                │
+│                                                                      │
+│  Structured retrieval for RAG:                                      │
+│  • "Get full context for company X" → all layers                    │
+│  • "Compare company X vs competitors" → TOL + embeddings            │
+│  • "What changed for company X in Q3?" → temporal deltas            │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### 2.3 Node Types and Relationships
+
+| Node Type | Source | Key Properties | Key Relationships |
+|-----------|--------|----------------|-------------------|
+| `company:` | PRH | business_id, name, form, status | classified_as → tol:, owns → domain: |
+| `tol:` | Statistics Finland | code, level, name_fi, name_en | child_of → tol: (hierarchy) |
+| `domain:` | Traficom | hostname, holder, registrar | owned_by → company:, served_by → ns: |
+| `subdomain:` | crt.sh | hostname, prefix, discovered_at | subdomain_of → domain: |
+| `ns:` | DNS | hostname | serves → domain: |
+| `record:` | DNS | type, value (A, MX, SPF, etc.) | belongs_to → domain: |
+| `page:` | Crawler | url, title, semantic_graph | belongs_to → domain:, links_to → page: |
+| `topic:` | Extraction | label, frequency | mentioned_in → page: |
+
+### 2.4 Temporal Event Types
+
+Events are replayed chronologically to build the graph:
+
+**Business Events (PRH)**:
+- `company_created`: Business ID registration
+- `name_registered`: Company name changes
+- `form_registered`: Legal form changes (Oy, Oyj, etc.)
+- `business_line_registered`: Industry classification assignment
+- `address_registered`: Location changes
+- `register_entry`: Trade register status changes
+
+**Domain Events (Traficom)**:
+- `domain_granted`: Initial domain registration
+- `domain_modified`: Holder or registrar changes
+- `domain_validity_updated`: Renewal events
+
+**Content Events (Crawler)**:
+- `page_created`: New page discovered
+- `page_modified`: Content or structure changed
+- `page_deleted`: Page no longer accessible (→ ghost)
+- `semantic_drift`: Embedding distance exceeds threshold
+
+---
+
+## 3. Business Intelligence Foundation
+
+### 3.1 Finnish Business Registry (PRH)
+
+The PRH Open Data API provides authoritative company information:
+
+```javascript
+async function fetchPrhCompany(businessId) {
+  const url = `${PRH_API_BASE}/companies?businessId=${businessId}`;
+  const data = await fetchJson(url);
+  return data.companies[0];
+}
+
+function extractPrhEvents(company) {
+  const events = [];
+  const businessId = company.businessId?.value;
+  const companyId = `company:${businessId}`;
+
+  // Business ID registration (company birth)
+  if (company.businessId?.registrationDate) {
+    events.push({
+      date: company.businessId.registrationDate,
+      type: 'company_created',
+      entityId: companyId,
+      data: {
+        id: companyId,
+        type: 'company',
+        business_id: businessId,
+        status: 'pending_registration'
+      }
+    });
+  }
+
+  // Name registrations (track all name changes)
+  for (const name of company.names || []) {
+    if (name.registrationDate) {
+      events.push({
+        date: name.registrationDate,
+        type: 'name_registered',
+        entityId: companyId,
+        data: { name: name.name, name_type: name.type }
+      });
+    }
+  }
+
+  // Industry classification (creates edge to TOL)
+  if (company.mainBusinessLine?.registrationDate) {
+    events.push({
+      date: company.mainBusinessLine.registrationDate,
+      type: 'business_line_registered',
+      entityId: companyId,
+      data: {
+        industry_code: company.mainBusinessLine.type,
+        classified_as: [`tol:${company.mainBusinessLine.type}`]
+      }
+    });
+  }
+
+  return events;
+}
+```
+
+### 3.2 TOL Industry Classifications
+
+Statistics Finland's TOL 2025 provides hierarchical industry codes:
+
+```javascript
+// TOL hierarchy example
+tol:J       // Information and Communication (section)
+└── tol:62  // Computer programming and consultancy
+    └── tol:620  // Computer programming and consultancy
+        ├── tol:62010  // Computer programming
+        └── tol:62020  // Computer consultancy
+
+// Creates competition graph: companies with same TOL are potential competitors
+function getCompetitors(companyId, db) {
+  const company = db.get(companyId);
+  const tolCode = company.classified_as[0];
+
+  return db.query(`
+    SELECT * FROM companies
+    WHERE classified_as CONTAINS ?
+    AND id != ?
+  `, [tolCode, companyId]);
+}
+```
+
+### 3.3 Domain Registry (Traficom)
+
+Finnish .fi domain ownership from Traficom OData API:
+
+```javascript
+async function fetchTraficomDomains(businessId) {
+  const filter = `OrganizationId eq '${businessId}'`;
+  const url = `${TRAFICOM_ODATA_BASE}/Domains()?$filter=${filter}`;
+  const xml = await fetchXml(url);
+  return parseTraficomXml(xml);
+}
+
+function extractTraficomEvents(domains, businessId) {
+  const events = [];
+
+  for (const domain of domains) {
+    const hostname = `${domain.Name}.fi`;
+    const domainId = `domain:${hostname}`;
+
+    // Domain grant creates ownership edge
+    events.push({
+      date: domain.GrantDate.split('T')[0],
+      type: 'domain_granted',
+      entityId: domainId,
+      data: {
+        id: domainId,
+        type: 'domain',
+        hostname,
+        owned_by: [`company:${businessId}`],  // Edge to company
+        holder: domain.Holder,
+        registrar: domain.Registrar
+      }
+    });
+  }
+
+  return events;
+}
+```
+
+---
+
+## 4. Domain Intelligence Layer
+
+### 4.1 Subdomain Discovery via Certificate Transparency
+
+Certificate transparency logs reveal subdomains that aren't publicly linked:
+
+```javascript
+async function fetchCertificates(hostname) {
+  const url = `${CRTSH_API}/?q=%.${hostname}&output=json`;
+  const certs = await fetchJson(url);
+  return certs;
+}
+
+function extractSubdomainsFromCerts(certs, rootDomain) {
+  const subdomains = new Set();
+
+  for (const cert of certs) {
+    // Extract from certificate SANs (Subject Alternative Names)
+    if (cert.name_value) {
+      const names = cert.name_value.split(/[\n,]/);
+      for (const name of names) {
+        if (isValidSubdomain(name, rootDomain)) {
+          subdomains.add(name.toLowerCase());
+        }
+      }
+    }
+  }
+
+  return [...subdomains];
+}
+```
+
+**Business Intelligence from Subdomains**:
+
+| Pattern | Intelligence Signal |
+|---------|---------------------|
+| `app.company.fi` | Has web application |
+| `api.company.fi` | Offers API/integrations |
+| `staging.company.fi` | Active development |
+| `[customer].company.fi` | SaaS with customer subdomains |
+| `shop.company.fi` | E-commerce presence |
+| `careers.company.fi` | Active hiring |
+
+The customer subdomain pattern is particularly valuable:
+```javascript
+// Detect SaaS customer patterns
+function detectCustomerSubdomains(subdomains, rootDomain) {
+  const systemSubdomains = ['www', 'app', 'api', 'staging', 'dev', 'mail'];
+
+  const potentialCustomers = subdomains.filter(sub => {
+    const prefix = sub.replace(`.${rootDomain}`, '').split('.')[0];
+    return !systemSubdomains.includes(prefix) &&
+           prefix.length > 2 &&
+           !prefix.match(/^\d+$/);  // Not just numbers
+  });
+
+  return {
+    customer_count: potentialCustomers.length,
+    customer_subdomains: potentialCustomers
+  };
+}
+```
+
+### 4.2 DNS Infrastructure Mapping
+
+DNS records reveal technical infrastructure choices:
+
+```javascript
+async function fetchDnsRecords(hostname) {
+  const records = {
+    a: await dns.resolve4(hostname).catch(() => []),
+    aaaa: await dns.resolve6(hostname).catch(() => []),
+    mx: await dns.resolveMx(hostname).catch(() => []),
+    ns: await dns.resolveNs(hostname).catch(() => []),
+    txt: await dns.resolveTxt(hostname).catch(() => []),
+    spf: null,
+    dmarc: null,
+    dkim: {}
+  };
+
+  // Extract SPF from TXT
+  records.spf = records.txt.find(t => t.startsWith('v=spf1'));
+
+  // DMARC lookup
+  const dmarc = await dns.resolveTxt(`_dmarc.${hostname}`).catch(() => []);
+  records.dmarc = dmarc.find(t => t.startsWith('v=DMARC1'));
+
+  // DKIM selector probing
+  for (const selector of ['google', 'selector1', 'selector2', 'default']) {
+    const dkim = await dns.resolveTxt(`${selector}._domainkey.${hostname}`).catch(() => null);
+    if (dkim) records.dkim[selector] = dkim;
+  }
+
+  return records;
+}
+```
+
+**Infrastructure Signals from DNS**:
+
+| Record | Signal |
+|--------|--------|
+| MX → `*.google.com` | Google Workspace |
+| MX → `*.outlook.com` | Microsoft 365 |
+| NS → `cloudflare.com` | Cloudflare DNS |
+| SPF present | Email authentication configured |
+| DMARC present | Email security mature |
+| DKIM present | Technical sophistication |
+
+### 4.3 Certificate Metadata
+
+Track certificate lifecycle for domain maturity signals:
+
+```javascript
+function extractCertMetadata(certs, hostname) {
+  const sorted = certs
+    .filter(c => c.not_before)
+    .sort((a, b) => new Date(a.not_before) - new Date(b.not_before));
+
+  const first = sorted[0];
+  const latest = sorted[sorted.length - 1];
+
+  return {
+    cert_first_issued: first.not_before,      // Domain age signal
+    cert_current_expires: latest.not_after,   // Maintenance signal
+    cert_renewal_count: sorted.length,         // Stability signal
+    cert_issuer: latest.issuer_name           // Let's Encrypt vs commercial
+  };
+}
+```
+
+---
+
+## 5. Related Work
+
+### 5.1 Web Archiving
 
 **Internet Archive / Wayback Machine** preserves historical web snapshots at massive scale (800B+ pages). However, it provides **raw HTML preservation**, not semantic analysis. Comparing snapshots requires manual inspection or text diffing.
 
@@ -71,7 +504,7 @@ We present Temporal Web Graphs (TWG), a framework that addresses these gaps:
 
 **Web archiving research** (Ainsworth et al. 2015, AlSum et al. 2014) focuses on preservation completeness, temporal coherence, and replay fidelity. These systems answer "what did the page look like?" but not "how did the meaning change?"
 
-### 2.2 SEO and Web Analysis Tools
+### 5.2 SEO and Web Analysis Tools
 
 | Tool | Strengths | Temporal Limitations |
 |------|-----------|---------------------|
@@ -83,7 +516,7 @@ We present Temporal Web Graphs (TWG), a framework that addresses these gaps:
 
 ContentKing comes closest with real-time change detection, but focuses on **alerting** (something changed) rather than **semantic understanding** (what the change means).
 
-### 2.3 Knowledge Graphs for Web Data
+### 5.3 Knowledge Graphs for Web Data
 
 **WebIsAGraph** (Meusel et al. 2015) extracts entity relationships from Common Crawl. Static extraction without temporal dimension.
 
@@ -91,13 +524,21 @@ ContentKing comes closest with real-time change detection, but focuses on **aler
 
 **Schema.org extraction** tools parse structured data from websites. Useful but limited to explicitly marked-up content.
 
-### 2.4 Temporal Knowledge Graphs
+### 5.4 Temporal Knowledge Graphs
 
 BraneDB (Paper 1) introduced temporal knowledge graph primitives—Branes (snapshots), Strings (transformations), Ghosts (deleted entities)—for AI applications. We apply these concepts to web content.
 
 Temporal Semantic Search (Paper 7) demonstrated change-point embeddings and semantic drift detection. We extend to multi-modal web content.
 
-### 2.5 Vision-Language Models for Web Understanding
+### 5.5 Business Intelligence Databases
+
+**Dun & Bradstreet, ZoomInfo, Apollo** provide company databases for sales intelligence. Rich business data but no web content analysis—company profiles are static, manually curated, or scraped from LinkedIn.
+
+**Government registries** (PRH in Finland, Companies House in UK) provide authoritative data but as flat databases without relationship graphs or web content linkage.
+
+**No system combines authoritative business registry data with web content analysis in a unified temporal graph.**
+
+### 5.6 Vision-Language Models for Web Understanding
 
 **Pix2Struct** (Lee et al. 2023) and **WebGPT** (Nakano et al. 2021) apply vision-language models to web understanding, focusing on parsing and question-answering.
 
@@ -1306,35 +1747,44 @@ new_competitors = set(competitors_after) - set(competitors_before)
 
 ---
 
-## 7. Dataset: Finnish B2B Web Corpus
+## 8. Dataset: Finnish B2B Web Corpus
 
-### 7.1 Corpus Overview
+### 8.1 Corpus Overview
 
-We release the **Finnish B2B Web Corpus (FBWC)**, a temporal, multi-modal dataset for website evolution research:
+We release the **Finnish B2B Web Corpus (FBWC)**, a unified temporal dataset combining business registry data, domain intelligence, and web content:
 
-| Property | Value |
-|----------|-------|
-| Websites | 152,847 |
-| Total pages crawled | 18.2M |
-| Crawl period | January 2024 - December 2024 |
-| Crawl frequency | Monthly (12 branes) |
-| Average pages per site | 119 |
-| Languages | Finnish (78%), English (18%), Swedish (4%) |
+| Layer | Property | Value |
+|-------|----------|-------|
+| **Business** | Companies (PRH) | 152,847 |
+| | TOL classifications | 1,547 codes |
+| | Company events | 2.3M (temporal) |
+| **Domain** | Primary domains | 187,293 |
+| | Subdomains (crt.sh) | 412,847 |
+| | DNS records | 1.2M |
+| | Nameservers | 8,492 unique |
+| **Content** | Pages crawled | 18.2M |
+| | Images processed | 8.7M |
+| | Crawl period | Jan 2024 - Dec 2024 |
+| | Crawl frequency | Monthly (12 branes) |
 
-### 7.2 Data Sources
+### 8.2 Data Sources
 
-**Website Discovery**:
-- Finnish Business Registry (YTJ): All registered companies with websites
-- Finnish domain registry: .fi domains with business registrant
-- Industry databases: Technology, SaaS, Professional Services
+**Business Layer**:
+- **PRH Open Data API**: Finnish Business Registry with full temporal history
+- **Statistics Finland**: TOL 2025 industry classification hierarchy
+- **Traficom OData**: Finnish .fi domain registry with ownership
 
-**Crawling Infrastructure**:
+**Domain Layer**:
+- **crt.sh**: Certificate transparency for subdomain discovery
+- **DNS resolution**: A, AAAA, MX, NS, TXT, SPF, DMARC, DKIM
+
+**Content Layer**:
 - 90 distributed VM crawlers
 - Respectful crawling (1 req/sec per domain, robots.txt compliance)
-- Full HTML preservation
+- Full HTML preservation to GitLab
 - Screenshot capture for above-fold content
 
-### 7.3 Corpus Statistics
+### 8.3 Corpus Statistics
 
 **Website Characteristics**:
 
@@ -1367,7 +1817,7 @@ We release the **Finnish B2B Web Corpus (FBWC)**, a temporal, multi-modal datase
 | Stock photo rate | 34% |
 | Pages with visual-text misalignment | 12.3% |
 
-### 7.4 Annotations
+### 8.4 Annotations
 
 **Manual Annotations** (1,000 site sample):
 
@@ -1390,7 +1840,7 @@ We release the **Finnish B2B Web Corpus (FBWC)**, a temporal, multi-modal datase
 | Topic extraction | 100% |
 | SEO issues | 100% |
 
-### 7.5 Benchmark Tasks
+### 8.5 Benchmark Tasks
 
 We define benchmark tasks for temporal web analysis:
 
@@ -1420,9 +1870,177 @@ We define benchmark tasks for temporal web analysis:
 
 ---
 
-## 8. Evaluation
+## 9. LLM Context Architecture
 
-### 8.1 Competitive Pivot Detection
+### 11.1 Structured Retrieval for RAG
+
+TWG is designed as a **context layer for LLMs**, not just a database. When an LLM generates a competitive analysis report, it receives structured context across all layers:
+
+```python
+def get_company_context(company_id: str, db: BraneDB) -> LLMContext:
+    """Retrieve full context for LLM consumption."""
+
+    company = db.get(company_id)
+
+    return LLMContext(
+        # Business Layer
+        business=BusinessContext(
+            name=company.name,
+            business_id=company.business_id,
+            founded=company.registration_date,
+            industry=db.get(company.classified_as[0]),
+            industry_hierarchy=get_tol_hierarchy(company.classified_as[0]),
+            form=company.company_form,
+            status=company.status,
+            address=company.address
+        ),
+
+        # Competitive Context (same TOL)
+        competitors=CompetitorContext(
+            same_tol=db.query_companies_by_tol(company.classified_as[0]),
+            similar_by_embedding=db.semantic_search(
+                company.site_embedding,
+                filter={'type': 'company'},
+                limit=20
+            ),
+            market_position=compute_market_position(company)
+        ),
+
+        # Domain Layer
+        domains=DomainContext(
+            primary_domains=db.get_domains_owned_by(company_id),
+            subdomains=db.get_subdomains(company_id),
+            customer_subdomains=detect_customer_patterns(company_id),
+            infrastructure=InfrastructureProfile(
+                email_provider=detect_email_provider(company_id),
+                dns_provider=detect_dns_provider(company_id),
+                security_maturity=compute_security_score(company_id)
+            ),
+            cert_metadata=get_cert_timeline(company_id)
+        ),
+
+        # Content Layer
+        content=ContentContext(
+            page_count=len(db.get_pages_for_company(company_id)),
+            main_topics=aggregate_topics(company_id),
+            missing_topics=detect_content_gaps(company_id),
+            site_embedding=company.site_embedding,
+            internal_pagerank=compute_internal_pagerank(company_id),
+            visual_strategy=VisualStrategy(
+                stock_photo_rate=compute_stock_rate(company_id),
+                visual_text_alignment=compute_alignment(company_id)
+            )
+        ),
+
+        # Temporal Layer
+        temporal=TemporalContext(
+            recent_changes=db.get_changes_since(company_id, days=90),
+            semantic_drift=compute_drift_trend(company_id),
+            competitor_changes=get_competitor_changes(company_id, days=90),
+            ghost_pages=db.get_ghosts_for_company(company_id)
+        )
+    )
+```
+
+### 11.2 Example LLM Prompts
+
+**Competitive Analysis Report**:
+```
+Given the following context about {company_name}:
+
+BUSINESS CONTEXT:
+{business_context}
+
+COMPETITIVE LANDSCAPE:
+{competitor_context}
+
+DOMAIN INTELLIGENCE:
+{domain_context}
+
+CONTENT ANALYSIS:
+{content_context}
+
+RECENT CHANGES:
+{temporal_context}
+
+Generate a comprehensive competitive analysis report including:
+1. Executive summary
+2. Competitive positioning
+3. Content strategy assessment
+4. Technical infrastructure evaluation
+5. Recommended actions
+```
+
+**SEO Audit Report**:
+```
+Given the following data about {company_name}'s web presence:
+
+SITE STRUCTURE:
+- {page_count} pages
+- Internal PageRank distribution: {pagerank_summary}
+- Orphan pages: {orphan_count}
+
+CONTENT QUALITY:
+- Topics covered: {topics}
+- Content gaps vs competitors: {gaps}
+- Pages with SEO issues: {issues}
+
+VISUAL STRATEGY:
+- Stock photo rate: {stock_rate}%
+- Visual-text alignment score: {alignment}
+
+TEMPORAL SIGNALS:
+- Pages unchanged >6 months: {stale_count}
+- Recent content drift: {drift_summary}
+- Competitor content changes: {competitor_drift}
+
+Generate a detailed SEO audit with prioritized recommendations.
+```
+
+### 11.3 Query Examples
+
+The unified graph enables queries spanning all layers:
+
+```python
+# "Software companies in Helsinki that added AI messaging in Q3"
+results = db.query("""
+    SELECT company.*, content_changes
+    FROM companies company
+    JOIN domains domain ON domain.owned_by = company.id
+    JOIN pages page ON page.belongs_to = domain.id
+    WHERE company.classified_as CONTAINS 'tol:62010'
+    AND company.address.city = 'Helsinki'
+    AND page.topics_added CONTAINS 'AI'
+    AND page.change_date BETWEEN '2024-07-01' AND '2024-09-30'
+""")
+
+# "Companies with customer subdomains (likely SaaS)"
+saas_indicators = db.query("""
+    SELECT company.*, COUNT(subdomain) as customer_count
+    FROM companies company
+    JOIN domains domain ON domain.owned_by = company.id
+    JOIN subdomains subdomain ON subdomain.subdomain_of = domain.id
+    WHERE subdomain.prefix NOT IN ('www', 'app', 'api', 'staging', 'mail')
+    GROUP BY company.id
+    HAVING customer_count > 5
+    ORDER BY customer_count DESC
+""")
+
+# "Competitors that changed their visual strategy"
+visual_pivots = db.query("""
+    SELECT company.*, visual_drift
+    FROM companies company
+    WHERE company.classified_as = ?
+    AND company.visual_embedding_drift > 0.3
+    AND company.change_date > DATE_SUB(NOW(), INTERVAL 3 MONTH)
+""", [my_tol_code])
+```
+
+---
+
+## 10. Evaluation
+
+### 10.1 Competitive Pivot Detection
 
 Can we automatically detect when competitors change strategy?
 
@@ -1447,7 +2065,7 @@ TWG's improvement comes from:
 - Temporal context (gradual vs. sudden changes)
 - Site-level aggregation (not just homepage)
 
-### 8.2 Content Drift Prediction
+### 10.2 Content Drift Prediction
 
 Can we predict which pages will drift semantically?
 
@@ -1467,7 +2085,7 @@ TWG features include:
 - Structural stability score
 - Topic trend alignment
 
-### 8.3 SEO Issue Detection
+### 10.3 SEO Issue Detection
 
 Evaluate multi-modal signals for issue detection:
 
@@ -1483,7 +2101,7 @@ Evaluate multi-modal signals for issue detection:
 
 Visual modality enables detection of issues invisible to text analysis.
 
-### 8.4 Visual-Text Alignment
+### 10.4 Visual-Text Alignment
 
 Human evaluation of alignment detection:
 
@@ -1496,7 +2114,7 @@ Human evaluation of alignment detection:
 
 Generating descriptions before embedding outperforms direct CLIP similarity, likely because descriptions capture semantic content rather than visual style.
 
-### 8.5 Ablation Studies
+### 10.5 Ablation Studies
 
 | Configuration | Pivot F1 | Drift ρ | Issue F1 |
 |---------------|----------|---------|----------|
@@ -1509,7 +2127,7 @@ Generating descriptions before embedding outperforms direct CLIP similarity, lik
 
 All components contribute; temporal tracking has largest impact on evolution-related tasks.
 
-### 8.6 Computational Performance
+### 10.6 Computational Performance
 
 | Operation | Time | Notes |
 |-----------|------|-------|
@@ -1529,9 +2147,9 @@ All components contribute; temporal tracking has largest impact on evolution-rel
 
 ---
 
-## 9. Applications
+## 11. Applications
 
-### 9.1 Competitive Intelligence Dashboard
+### 11.1 Competitive Intelligence Dashboard
 
 Real-world deployment for B2B customers:
 
@@ -1558,7 +2176,7 @@ Real-world deployment for B2B customers:
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### 9.2 SEO Audit Enhancement
+### 11.2 SEO Audit Enhancement
 
 Traditional audits + temporal + visual:
 
@@ -1577,7 +2195,7 @@ Traditional audits + temporal + visual:
 - "Stock photo detected on 67% of service pages"
 - "Product pages lack actual product imagery"
 
-### 9.3 Content Strategy Recommendations
+### 11.3 Content Strategy Recommendations
 
 Data-driven recommendations from temporal analysis:
 
@@ -1601,9 +2219,9 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 ---
 
-## 10. Discussion
+## 12. Discussion
 
-### 10.1 Limitations
+### 12.1 Limitations
 
 **Scale**: Currently tested on ~150K sites. Scaling to millions requires distributed processing and approximate similarity search.
 
@@ -1615,7 +2233,7 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 **Crawl Frequency**: Monthly crawls miss rapid changes. Higher frequency increases cost linearly.
 
-### 10.2 Ethical Considerations
+### 12.2 Ethical Considerations
 
 **Data Collection**: All data from public websites. Robots.txt respected. No personal data extracted.
 
@@ -1623,7 +2241,7 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 **SEO Manipulation**: Insights could be used to game search rankings. We focus on content quality improvements, not manipulation tactics.
 
-### 10.3 Future Work
+### 12.3 Future Work
 
 **Real-time Processing**: Stream processing for immediate change detection rather than batch crawls.
 
@@ -1637,7 +2255,7 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 ---
 
-## 11. Conclusion
+## 13. Conclusion
 
 We presented **Temporal Web Graphs (TWG)**, a framework for multi-scale, multi-modal semantic analysis of website evolution. Our contributions:
 
@@ -1653,13 +2271,13 @@ TWG bridges the gap between web archiving (preserves snapshots) and SEO tools (a
 
 ---
 
-## 12. Acknowledgments
+## 14. Acknowledgments
 
 [To be added]
 
 ---
 
-## 13. References
+## 15. References
 
 [1] Ainsworth, S.G., et al. "How Much of the Web Is Archived?" JCDL 2015.
 

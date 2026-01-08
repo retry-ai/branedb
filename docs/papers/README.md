@@ -281,6 +281,20 @@ Tips:
 | Medium | "The Hidden Reason Your AI Agents Keep Contradicting Each Other" |
 | YouTube | Explainer with failure mode demos |
 
+### Paper 8: Temporal Semantic Search
+**Core message**: "Semantic search that understands when, not just what"
+
+| Platform | Angle |
+|----------|-------|
+| arXiv | Change-point embeddings + hierarchical levels + semantic communities |
+| Blog | "Semantic Search That Understands Time" |
+| LinkedIn | "Why your vector DB can't answer 'what was similar to X in 2020?'" |
+| Twitter | Thread on temporal embedding gap with Nokia pivot example |
+| Reddit | "We added temporal embeddings to our KG—62x storage reduction, 85% accuracy improvement" |
+| HN | Show HN: Point-in-time semantic search for knowledge graphs |
+| Medium | "The Temporal Dimension Your Vector Database Forgot" |
+| Dev.to | "Implementing temporal semantic search with all-MiniLM-L6-v2" |
+
 ---
 
 ## Release Calendar
@@ -343,6 +357,19 @@ Friday:     Paper 7 → Reddit (r/MachineLearning, r/LocalLLaMA)
 
 Monday:     Paper 7 → Medium
 Tuesday:    Paper 7 → YouTube explainer (demo failure modes)
+Wednesday:  Buffer / engagement
+```
+
+### Week 11-12: Semantic Search (Technical Deep-Dive)
+```
+Monday:     Paper 8 (Temporal Semantic) → arXiv
+Tuesday:    Paper 8 → Blog (detailed with code examples)
+Wednesday:  Paper 8 → Twitter thread (Nokia pivot example, storage reduction)
+Thursday:   Paper 8 → LinkedIn + HN (Show HN: temporal embeddings)
+Friday:     Paper 8 → Reddit (r/MachineLearning, r/LocalLLaMA)
+
+Monday:     Paper 8 → Medium
+Tuesday:    Paper 8 → Dev.to tutorial (implementing with MiniLM)
 Wednesday:  Buffer / engagement
 ```
 
@@ -409,6 +436,11 @@ flowchart TB
         subgraph paper7["Paper 7: Multi-Agent Context Rot"]
             p7a[07-arxiv-multi-agent-context-rot.md]
             p7b[07-blog-multi-agent-context-rot.md]
+        end
+
+        subgraph paper8["Paper 8: Temporal Semantic Search"]
+            p8a[08-arxiv-temporal-semantic-search.md]
+            p8b[08-blog-temporal-semantic-search.md]
         end
 
         social[social-media-templates.md]

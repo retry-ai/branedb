@@ -892,10 +892,41 @@ Change-point storage trades 2% accuracy for 39x storage reduction—worthwhile t
 
 ### 9.3 Future Work
 
-- **Temporal attention**: Models that explicitly attend to time
-- **Cross-entity drift**: Detecting when entity relationships change semantically
-- **Incremental community updates**: Avoid full recomputation
-- **Multi-modal temporal embeddings**: Images, documents change too
+**Temporal LoRA: Fine-tuned Adapters for Temporal Reasoning**
+
+While this paper focuses on retrieval-side temporal awareness using off-the-shelf embedding models, a complementary direction is training LLMs specifically for temporal reasoning. We envision **Temporal LoRA**—low-rank adapters trained on temporal patterns:
+
+| Objective | Description |
+|-----------|-------------|
+| Delta prediction | Given state at T₁, predict changes to T₂ |
+| Change classification | Categorize change type (growth, decline, pivot, distress) |
+| Temporal consistency | Penalize contradictory temporal claims |
+
+Training data would come from the same temporal knowledge graphs:
+- State sequences from entity timelines
+- Deltas with semantic annotations
+- Temporal QA pairs
+
+**Potential benefits**:
+- Adapters that compose with domain-specific LoRAs (language, industry)
+- Cross-domain transfer (Finnish business → Swedish business patterns)
+- Better interpretation of temporally-retrieved context
+
+**Integration with Temporal Semantic Search**:
+```
+Query → Temporal Retrieval (this paper) → Temporal LoRA-tuned LLM → Response
+        [find relevant historical context]  [reason about temporal patterns]
+```
+
+The retrieval layer provides *what* to reason about; a temporal adapter would improve *how* the LLM reasons about it.
+
+**Other Future Directions**:
+
+- **Temporal attention in embeddings**: Models that explicitly encode time as a dimension
+- **Cross-entity drift**: Detecting when relationships (not just entities) change semantically
+- **Incremental community updates**: Avoid full recomputation on each snapshot
+- **Multi-modal temporal embeddings**: Images, documents, and structured data evolve together
+- **Temporal embedding model distillation**: Train specialized temporal encoders from teacher models
 
 ---
 

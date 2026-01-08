@@ -254,20 +254,7 @@ Tips:
 | Reddit | "Empirical: context structure matters more than we thought" |
 | Medium | "One Simple Change That Improved Our RAG by 20%" |
 
-### Paper 6: Temporal LoRA
-**Core message**: "Lightweight adapters for temporal reasoning"
-
-| Platform | Angle |
-|----------|-------|
-| arXiv | Method + experiments |
-| Blog | "Training temporal understanding with LoRA" |
-| LinkedIn | "Fine-tune temporal reasoning without breaking the bank" |
-| Twitter | Thread on adapter composition |
-| Reddit | "Releasing Temporal LoRA adapters for Llama/Mistral" |
-| HuggingFace | Model cards with usage examples |
-| Dev.to | "Using Temporal LoRA for your projects" tutorial |
-
-### Paper 7: Multi-Agent Context Rot
+### Paper 6: Multi-Agent Context Rot
 **Core message**: "Why multi-agent systems forget and how temporal grounding fixes it"
 
 | Platform | Angle |
@@ -281,7 +268,7 @@ Tips:
 | Medium | "The Hidden Reason Your AI Agents Keep Contradicting Each Other" |
 | YouTube | Explainer with failure mode demos |
 
-### Paper 8: Temporal Semantic Search
+### Paper 7: Temporal Semantic Search
 **Core message**: "Semantic search that understands when, not just what"
 
 | Platform | Angle |
@@ -323,53 +310,44 @@ Thursday:   Paper 5 → Reddit + Medium
 Friday:     Buffer / engagement
 ```
 
-### Week 5-6: Applications
+### Week 5-6: Applications + Theory
 ```
 Monday:     Paper 3 (Retrieval) → arXiv
 Tuesday:    Paper 3 → Blog + code release
 Wednesday:  Paper 3 → Twitter + LinkedIn
-Thursday:   Paper 6 (LoRA) → arXiv + HuggingFace
-Friday:     Paper 6 → Blog + Twitter
+Thursday:   Paper 3 → Reddit
+Friday:     Buffer / engagement
 
-Monday:     Paper 6 → LinkedIn + Reddit
-Tuesday:    Both → Dev.to tutorials
-Wednesday:  Buffer / engagement
-```
-
-### Week 7-8: Theory (Flagship)
-```
 Monday:     Paper 2 (Hyper-Connections) → arXiv
 Tuesday:    Paper 2 → Blog (detailed)
 Wednesday:  Paper 2 → Twitter thread (main push)
 Thursday:   Paper 2 → LinkedIn + HN
 Friday:     Paper 2 → Reddit + Medium
-
-Next week:  YouTube explainer (if doing video)
 ```
 
-### Week 9-10: Multi-Agent (Capstone)
+### Week 7-8: Multi-Agent (Capstone)
 ```
-Monday:     Paper 7 (Context Rot) → arXiv + MATCH benchmark release
-Tuesday:    Paper 7 → Blog (detailed)
-Wednesday:  Paper 7 → Twitter thread (failure mode examples)
-Thursday:   Paper 7 → LinkedIn + HN (Show HN: MATCH benchmark)
-Friday:     Paper 7 → Reddit (r/MachineLearning, r/LocalLLaMA)
+Monday:     Paper 6 (Context Rot) → arXiv + MATCH benchmark release
+Tuesday:    Paper 6 → Blog (detailed)
+Wednesday:  Paper 6 → Twitter thread (failure mode examples)
+Thursday:   Paper 6 → LinkedIn + HN (Show HN: MATCH benchmark)
+Friday:     Paper 6 → Reddit (r/MachineLearning, r/LocalLLaMA)
 
-Monday:     Paper 7 → Medium
-Tuesday:    Paper 7 → YouTube explainer (demo failure modes)
+Monday:     Paper 6 → Medium
+Tuesday:    Paper 6 → YouTube explainer (demo failure modes)
 Wednesday:  Buffer / engagement
 ```
 
-### Week 11-12: Semantic Search (Technical Deep-Dive)
+### Week 9-10: Semantic Search (Technical Deep-Dive)
 ```
-Monday:     Paper 8 (Temporal Semantic) → arXiv
-Tuesday:    Paper 8 → Blog (detailed with code examples)
-Wednesday:  Paper 8 → Twitter thread (Nokia pivot example, storage reduction)
-Thursday:   Paper 8 → LinkedIn + HN (Show HN: temporal embeddings)
-Friday:     Paper 8 → Reddit (r/MachineLearning, r/LocalLLaMA)
+Monday:     Paper 7 (Temporal Semantic) → arXiv
+Tuesday:    Paper 7 → Blog (detailed with code examples)
+Wednesday:  Paper 7 → Twitter thread (Nokia pivot example, storage reduction)
+Thursday:   Paper 7 → LinkedIn + HN (Show HN: temporal embeddings)
+Friday:     Paper 7 → Reddit (r/MachineLearning, r/LocalLLaMA)
 
-Monday:     Paper 8 → Medium
-Tuesday:    Paper 8 → Dev.to tutorial (implementing with MiniLM)
+Monday:     Paper 7 → Medium
+Tuesday:    Paper 7 → Dev.to tutorial (implementing with MiniLM)
 Wednesday:  Buffer / engagement
 ```
 
@@ -431,16 +409,16 @@ flowchart TB
             p2b[02-blog-*.md]
         end
 
-        more["... Papers 3-6 follow same pattern"]
+        more["... Papers 3-5 follow same pattern"]
 
-        subgraph paper7["Paper 7: Multi-Agent Context Rot"]
-            p7a[07-arxiv-multi-agent-context-rot.md]
-            p7b[07-blog-multi-agent-context-rot.md]
+        subgraph paper6["Paper 6: Multi-Agent Context Rot"]
+            p6a[06-arxiv-multi-agent-context-rot.md]
+            p6b[06-blog-multi-agent-context-rot.md]
         end
 
-        subgraph paper8["Paper 8: Temporal Semantic Search"]
-            p8a[08-arxiv-temporal-semantic-search.md]
-            p8b[08-blog-temporal-semantic-search.md]
+        subgraph paper7["Paper 7: Temporal Semantic Search"]
+            p7a[07-arxiv-temporal-semantic-search.md]
+            p7b[07-blog-temporal-semantic-search.md]
         end
 
         social[social-media-templates.md]

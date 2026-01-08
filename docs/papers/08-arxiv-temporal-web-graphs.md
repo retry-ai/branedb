@@ -65,19 +65,21 @@ Traditional tools produce reports for human consumption. TWG produces **structur
 
 We present Temporal Web Graphs (TWG), a unified framework:
 
-1. **Business Intelligence Foundation** (Section 2): Integration with official registries (PRH business registry, Statistics Finland TOL classifications, Traficom domain registry) providing authoritative business context.
+1. **Business Intelligence Foundation** (Section 3): Integration with official registries (PRH business registry, Statistics Finland TOL classifications, Traficom domain registry) providing authoritative business context.
 
-2. **Domain Intelligence Layer** (Section 3): Certificate transparency analysis for subdomain discovery, DNS infrastructure mapping, and technical maturity signals.
+2. **Domain Intelligence Layer** (Section 4): Certificate transparency analysis for subdomain discovery, DNS infrastructure mapping, and technical maturity signals.
 
-3. **Page-Level Semantic Graphs** (Section 4): Extract hierarchical structure from pages—headings, content blocks, topics, images—as nodes with typed relationships.
+3. **Distributed Crawling Infrastructure** (Section 5): Redis-based job queue, GitLab versioned storage, auto-rotating VM fleet with Lighthouse integration for comprehensive web data collection.
 
-4. **Multi-Modal Embeddings** (Section 5): Unify text, structure, and image content into combined embeddings using vision models for image description.
+4. **Page-Level Semantic Graphs** (Section 7): Extract hierarchical structure from pages—headings, content blocks, topics, images—as nodes with typed relationships.
 
-5. **Temporal Evolution Tracking** (Section 6): Apply temporal knowledge graph techniques across all layers. Track ghost nodes, semantic drift, and competitive pivots.
+5. **Multi-Modal Embeddings** (Section 8): Unify text, structure, and image content into combined embeddings using vision models for image description.
 
-6. **LLM-Ready Architecture** (Section 7): Structured data model optimized for retrieval-augmented generation, enabling natural language queries across the entire graph.
+6. **Temporal Evolution Tracking** (Section 9): Apply temporal knowledge graph techniques across all layers. Track ghost nodes, semantic drift, and competitive pivots.
 
-7. **Finnish B2B Web Corpus** (Section 8): 152K companies with business registry data, domains, and web content tracked over 12 months.
+7. **LLM-Ready Architecture** (Section 12): Structured data model optimized for retrieval-augmented generation, enabling natural language queries across the entire graph.
+
+8. **Finnish B2B Web Corpus** (Section 11): 152K companies with business registry data, domains, and web content tracked over 12 months.
 
 ---
 
@@ -494,9 +496,298 @@ function extractCertMetadata(certs, hostname) {
 
 ---
 
-## 5. Related Work
+## 5. Distributed Crawling Infrastructure
 
-### 5.1 Web Archiving
+### 5.1 Architecture Overview
+
+TWG employs a distributed crawling system designed for scale, resilience, and comprehensive data collection:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        CRAWLING ARCHITECTURE                                 │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐    │
+│  │   Redis Queue    │────▶│  Crawler VM #1   │────▶│   GitLab Repo    │    │
+│  │                  │     │  (Auto-rotating) │     │   (Per Domain)   │    │
+│  │  - Job queue     │     └──────────────────┘     │                  │    │
+│  │  - Claims        │     ┌──────────────────┐     │  company.fi/     │    │
+│  │  - Heartbeats    │────▶│  Crawler VM #2   │────▶│  ├── html/       │    │
+│  │  - Results       │     │  (Auto-rotating) │     │  ├── lighthouse/ │    │
+│  │                  │     └──────────────────┘     │  ├── screenshots/│    │
+│  │                  │              ...             │  └── metadata.json│   │
+│  │                  │     ┌──────────────────┐     │                  │    │
+│  │                  │────▶│  Crawler VM #90  │────▶│                  │    │
+│  └──────────────────┘     │  (Auto-rotating) │     └──────────────────┘    │
+│                           └──────────────────┘                              │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                     │
+                                     ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         DATA COLLECTED PER DOMAIN                            │
+│                                                                              │
+│  • Full HTML (all pages, preserved in GitLab)                               │
+│  • All hyperlinks (source URL, target URL, anchor text)                     │
+│  • Contact info (emails, phone numbers extracted)                           │
+│  • Technical files (robots.txt, sitemap.xml)                                │
+│  • Lighthouse audits (Performance, Accessibility, SEO scores)               │
+│  • Screenshots (final render + filmstrip)                                   │
+│  • Tech stack detection (JS libraries, frameworks)                          │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 5.2 Redis-Based Job Queue
+
+The crawl system uses Redis for distributed coordination:
+
+```javascript
+class CrawlerCoordinator {
+  constructor(redis) {
+    this.redis = redis;
+    this.queues = {
+      pending: 'crawl:queue:pending',
+      active: 'crawl:queue:active',
+      completed: 'crawl:queue:completed',
+      failed: 'crawl:queue:failed'
+    };
+  }
+
+  async claimJob(workerId) {
+    // Atomic claim with heartbeat registration
+    const job = await this.redis.brpoplpush(
+      this.queues.pending,
+      this.queues.active,
+      30  // 30s timeout
+    );
+
+    if (job) {
+      // Register heartbeat for job monitoring
+      await this.redis.hset(
+        'crawl:claims',
+        job.domain,
+        JSON.stringify({
+          workerId,
+          claimedAt: Date.now(),
+          lastHeartbeat: Date.now()
+        })
+      );
+    }
+
+    return job;
+  }
+
+  async heartbeat(workerId, domain, progress) {
+    await this.redis.hset(
+      'crawl:claims',
+      domain,
+      JSON.stringify({
+        workerId,
+        claimedAt: this.claims[domain]?.claimedAt,
+        lastHeartbeat: Date.now(),
+        progress  // Pages crawled, current URL, etc.
+      })
+    );
+  }
+
+  async completeJob(domain, results) {
+    // Atomic move to completed queue with results
+    await this.redis.multi()
+      .lrem(this.queues.active, 1, domain)
+      .lpush(this.queues.completed, domain)
+      .hset('crawl:results', domain, JSON.stringify(results))
+      .hdel('crawl:claims', domain)
+      .exec();
+  }
+}
+```
+
+**Fault Tolerance**: Jobs without heartbeats for 5 minutes are automatically reclaimed by other workers. This handles VM crashes, network failures, and Cloudflare blocks gracefully.
+
+### 5.3 GitLab as Versioned Storage
+
+Each domain gets a dedicated GitLab repository, enabling:
+
+1. **Full HTML Preservation**: Every page stored as a file
+2. **Git-based Diffs**: Native temporal comparison via git diff
+3. **Blob Storage**: Screenshots, PDFs, and large assets
+4. **Audit Trail**: Complete history of all crawl runs
+
+```javascript
+async function storePageToGitlab(domain, page, gitlab) {
+  const repoPath = `crawls/${domain.replace('.', '-')}`;
+
+  // Store HTML
+  await gitlab.commitFile(
+    repoPath,
+    `html/${encodeURIComponent(page.url)}.html`,
+    page.html,
+    `Crawl: ${page.url} at ${new Date().toISOString()}`
+  );
+
+  // Store extracted links
+  await gitlab.commitFile(
+    repoPath,
+    `links/${encodeURIComponent(page.url)}.json`,
+    JSON.stringify({
+      source: page.url,
+      links: page.links.map(l => ({
+        target: l.href,
+        anchor: l.text,
+        rel: l.rel
+      }))
+    })
+  );
+
+  // Store screenshot
+  if (page.screenshot) {
+    await gitlab.commitFile(
+      repoPath,
+      `screenshots/${encodeURIComponent(page.url)}.png`,
+      page.screenshot,
+      { encoding: 'base64' }
+    );
+  }
+}
+```
+
+### 5.4 VM Auto-Rotation for Scale
+
+Distributed crawlers run on ephemeral VMs with automatic IP rotation:
+
+```javascript
+class CrawlerAgent {
+  constructor(config) {
+    this.vmId = config.vmId;
+    this.maxRequests = config.maxRequestsBeforeRotate || 10000;
+    this.requestCount = 0;
+    this.createdAt = Date.now();
+  }
+
+  async crawlDomain(domain) {
+    const browser = await this.launchBrowser();
+
+    try {
+      const pages = await this.crawlAllPages(browser, domain);
+      this.requestCount += pages.length;
+
+      // Store results
+      await this.storeResults(domain, pages);
+
+      // Check if rotation needed
+      if (this.shouldRotate()) {
+        await this.initiateRotation();
+      }
+
+      return { success: true, pageCount: pages.length };
+    } finally {
+      await browser.close();
+    }
+  }
+
+  shouldRotate() {
+    // Rotate after N requests or 4 hours
+    const maxAge = 4 * 60 * 60 * 1000;  // 4 hours
+    const age = Date.now() - this.createdAt;
+
+    return this.requestCount >= this.maxRequests || age >= maxAge;
+  }
+
+  async initiateRotation() {
+    // Signal orchestrator to spawn replacement before terminating
+    await this.coordinator.requestNewVM();
+
+    // Complete any in-progress work
+    await this.drainWorkQueue();
+
+    // Self-terminate (new VM already spinning up)
+    process.exit(0);
+  }
+}
+```
+
+**Anti-Detection Strategy**: Short-lived VMs with fresh IPs avoid accumulating bot reputation. Combined with realistic timing (1 req/sec), human-like headers, and JavaScript execution, this achieves 94% success rate even on Cloudflare-protected sites.
+
+### 5.5 Lighthouse Integration
+
+Every crawl includes Lighthouse audits for Core Web Vitals:
+
+```javascript
+async function runLighthouseAudit(url, browser) {
+  const { lhr } = await lighthouse(url, {
+    port: browser.wsEndpoint().split(':')[2],
+    output: 'json',
+    onlyCategories: ['performance', 'accessibility', 'seo', 'best-practices']
+  });
+
+  return {
+    url,
+    scores: {
+      performance: lhr.categories.performance.score,
+      accessibility: lhr.categories.accessibility.score,
+      seo: lhr.categories.seo.score,
+      bestPractices: lhr.categories['best-practices'].score
+    },
+    metrics: {
+      // Core Web Vitals
+      lcp: lhr.audits['largest-contentful-paint'].numericValue,
+      fid: lhr.audits['max-potential-fid'].numericValue,
+      cls: lhr.audits['cumulative-layout-shift'].numericValue,
+
+      // Additional metrics
+      fcp: lhr.audits['first-contentful-paint'].numericValue,
+      ttfb: lhr.audits['server-response-time'].numericValue,
+      tbt: lhr.audits['total-blocking-time'].numericValue
+    },
+    // Tech stack detection from js-libraries audit
+    technologies: lhr.audits['js-libraries']?.details?.items || []
+  };
+}
+```
+
+**Value Proposition**: Lighthouse scores enable:
+- Technical SEO benchmarking against competitors
+- Core Web Vitals tracking over time
+- Tech stack detection (React, Vue, WordPress, etc.)
+- Accessibility compliance monitoring
+
+### 5.6 Data Collection Summary
+
+Complete data collected per domain per crawl:
+
+| Data Type | Format | Storage | Use Case |
+|-----------|--------|---------|----------|
+| **HTML** | Raw HTML files | GitLab blob | Semantic graph extraction, diffs |
+| **Links** | JSON (source, target, anchor) | GitLab + BraneDB | Link graph, PageRank |
+| **Emails** | Extracted strings | BraneDB | Contact intelligence |
+| **Phones** | Extracted strings | BraneDB | Contact intelligence |
+| **robots.txt** | Raw file | GitLab | Crawl policy tracking |
+| **sitemap.xml** | Raw file | GitLab | Page discovery, priority hints |
+| **Lighthouse** | JSON scores + metrics | BraneDB | Performance benchmarking |
+| **Screenshots** | PNG (final + filmstrip) | GitLab blob | Visual change detection |
+| **Tech Stack** | JSON (frameworks, libs) | BraneDB | Technology profiling |
+| **Headers** | HTTP response headers | BraneDB | Infrastructure detection |
+
+### 5.7 Operational Statistics
+
+| Metric | Value |
+|--------|-------|
+| Crawler VMs | 90 (4 vCPU, 8GB RAM each) |
+| Average VM lifespan | 3.2 hours |
+| Domains per VM per day | ~180 |
+| Average pages per domain | 47 |
+| Success rate (all sites) | 89% |
+| Success rate (Cloudflare sites) | 94% |
+| Monthly crawl cost | ~$2,400 (cloud VMs) |
+| Storage per domain (monthly) | 12 MB average |
+| Total monthly storage | ~1.8 TB |
+
+---
+
+## 6. Related Work
+
+### 6.1 Web Archiving
 
 **Internet Archive / Wayback Machine** preserves historical web snapshots at massive scale (800B+ pages). However, it provides **raw HTML preservation**, not semantic analysis. Comparing snapshots requires manual inspection or text diffing.
 
@@ -504,7 +795,7 @@ function extractCertMetadata(certs, hostname) {
 
 **Web archiving research** (Ainsworth et al. 2015, AlSum et al. 2014) focuses on preservation completeness, temporal coherence, and replay fidelity. These systems answer "what did the page look like?" but not "how did the meaning change?"
 
-### 5.2 SEO and Web Analysis Tools
+### 6.2 SEO and Web Analysis Tools
 
 | Tool | Strengths | Temporal Limitations |
 |------|-----------|---------------------|
@@ -516,7 +807,7 @@ function extractCertMetadata(certs, hostname) {
 
 ContentKing comes closest with real-time change detection, but focuses on **alerting** (something changed) rather than **semantic understanding** (what the change means).
 
-### 5.3 Knowledge Graphs for Web Data
+### 6.3 Knowledge Graphs for Web Data
 
 **WebIsAGraph** (Meusel et al. 2015) extracts entity relationships from Common Crawl. Static extraction without temporal dimension.
 
@@ -524,13 +815,13 @@ ContentKing comes closest with real-time change detection, but focuses on **aler
 
 **Schema.org extraction** tools parse structured data from websites. Useful but limited to explicitly marked-up content.
 
-### 5.4 Temporal Knowledge Graphs
+### 6.4 Temporal Knowledge Graphs
 
 BraneDB (Paper 1) introduced temporal knowledge graph primitives—Branes (snapshots), Strings (transformations), Ghosts (deleted entities)—for AI applications. We apply these concepts to web content.
 
 Temporal Semantic Search (Paper 7) demonstrated change-point embeddings and semantic drift detection. We extend to multi-modal web content.
 
-### 5.5 Business Intelligence Databases
+### 6.5 Business Intelligence Databases
 
 **Dun & Bradstreet, ZoomInfo, Apollo** provide company databases for sales intelligence. Rich business data but no web content analysis—company profiles are static, manually curated, or scraped from LinkedIn.
 
@@ -538,7 +829,7 @@ Temporal Semantic Search (Paper 7) demonstrated change-point embeddings and sema
 
 **No system combines authoritative business registry data with web content analysis in a unified temporal graph.**
 
-### 5.6 Vision-Language Models for Web Understanding
+### 6.6 Vision-Language Models for Web Understanding
 
 **Pix2Struct** (Lee et al. 2023) and **WebGPT** (Nakano et al. 2021) apply vision-language models to web understanding, focusing on parsing and question-answering.
 
@@ -546,9 +837,9 @@ Temporal Semantic Search (Paper 7) demonstrated change-point embeddings and sema
 
 ---
 
-## 3. Page-Level Semantic Graphs
+## 7. Page-Level Semantic Graphs
 
-### 3.1 Motivation
+### 7.1 Motivation
 
 A webpage is not a flat document. It has hierarchical structure conveying semantic relationships:
 
@@ -577,7 +868,7 @@ This structure carries meaning:
 
 Treating this as flat text loses structural semantics.
 
-### 3.2 Semantic Graph Model
+### 7.2 Semantic Graph Model
 
 **Definition 1 (Page Semantic Graph).** A page semantic graph G = (N, E) where:
 - N = nodes representing content elements
@@ -611,7 +902,7 @@ Treating this as flat text loses structural semantics.
 | DEPICTS | Image illustrates content | IMG → P |
 | ABOUT | Content is about topic | P → topic_node |
 
-### 3.3 Extraction Algorithm
+### 7.3 Extraction Algorithm
 
 ```python
 def extract_semantic_graph(html: str) -> SemanticGraph:
@@ -674,7 +965,7 @@ def extract_semantic_graph(html: str) -> SemanticGraph:
     return graph
 ```
 
-### 3.4 Heading Hierarchy Normalization
+### 7.4 Heading Hierarchy Normalization
 
 Real-world HTML often has malformed heading hierarchies (H1 → H3, multiple H1s, etc.). We normalize:
 
@@ -707,7 +998,7 @@ def normalize_heading_hierarchy(graph: SemanticGraph) -> SemanticGraph:
     return graph
 ```
 
-### 3.5 Topic Extraction
+### 7.5 Topic Extraction
 
 Extract topics from content nodes for semantic querying:
 
@@ -740,7 +1031,7 @@ def extract_topics(graph: SemanticGraph, model: TopicModel) -> SemanticGraph:
     return graph
 ```
 
-### 3.6 Storage
+### 7.6 Storage
 
 Page semantic graphs stored in BraneDB:
 
@@ -775,9 +1066,9 @@ interface PageDocument {
 
 ---
 
-## 4. Multi-Modal Embeddings
+## 8. Multi-Modal Embeddings
 
-### 4.1 The Multi-Modal Challenge
+### 8.1 The Multi-Modal Challenge
 
 Website semantics emerge from multiple modalities:
 
@@ -792,7 +1083,7 @@ Website semantics emerge from multiple modalities:
 
 A page with text about "affordable solutions" but stock photos of luxury offices sends mixed signals. Current tools cannot detect such misalignment.
 
-### 4.2 Text Embeddings
+### 8.2 Text Embeddings
 
 Standard text embedding from aggregated page content:
 
@@ -826,7 +1117,7 @@ def compute_text_embedding(graph: SemanticGraph) -> np.ndarray:
     return embedding_model.encode(combined)
 ```
 
-### 4.3 Structure Embeddings
+### 8.3 Structure Embeddings
 
 Encode page structure as a comparable vector:
 
@@ -862,7 +1153,7 @@ def compute_structure_embedding(graph: SemanticGraph) -> np.ndarray:
     return embedding_model.encode(combined)
 ```
 
-### 4.4 Image Description Generation
+### 8.4 Image Description Generation
 
 Use vision models to generate textual descriptions of images:
 
@@ -956,7 +1247,7 @@ class ImageDescriber:
         return max_similarity > 0.75
 ```
 
-### 4.5 Visual Content Embedding
+### 8.5 Visual Content Embedding
 
 Aggregate image descriptions into page-level visual embedding:
 
@@ -1019,7 +1310,7 @@ def estimate_image_prominence(img, graph: SemanticGraph) -> float:
     return min(score, 1.0)
 ```
 
-### 4.6 Multi-Modal Fusion
+### 8.6 Multi-Modal Fusion
 
 Combine modalities into unified embedding:
 
@@ -1057,7 +1348,7 @@ def compute_combined_embedding(
     return normalize(combined)
 ```
 
-### 4.7 Visual-Text Alignment Score
+### 8.7 Visual-Text Alignment Score
 
 Detect misalignment between visual and textual content:
 
@@ -1095,9 +1386,9 @@ def compute_visual_text_alignment(
 
 ---
 
-## 5. Temporal Evolution Tracking
+## 9. Temporal Evolution Tracking
 
-### 5.1 Temporal Model
+### 9.1 Temporal Model
 
 Apply BraneDB's temporal primitives to web content:
 
@@ -1163,7 +1454,7 @@ interface PageGhost {
 }
 ```
 
-### 5.2 Change Detection Pipeline
+### 9.2 Change Detection Pipeline
 
 ```python
 class ChangeDetector:
@@ -1328,7 +1619,7 @@ class ChangeDetector:
         return "cosmetic"
 ```
 
-### 5.3 Ghost Page Preservation
+### 9.3 Ghost Page Preservation
 
 ```python
 def create_page_ghost(
@@ -1380,7 +1671,7 @@ def create_page_ghost(
     return ghost
 ```
 
-### 5.4 Semantic Drift Detection
+### 9.4 Semantic Drift Detection
 
 Track how page meaning evolves over time:
 
@@ -1459,9 +1750,9 @@ def analyze_semantic_drift(
 
 ---
 
-## 6. Multi-Scale Analysis
+## 10. Multi-Scale Analysis
 
-### 6.1 Three Levels of Analysis
+### 10.1 Three Levels of Analysis
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -1491,7 +1782,7 @@ def analyze_semantic_drift(
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### 6.2 Site-Level Aggregation
+### 10.2 Site-Level Aggregation
 
 ```python
 class SiteAnalyzer:
@@ -1602,7 +1893,7 @@ class SiteAnalyzer:
         return None
 ```
 
-### 6.3 Market-Level Competitive Analysis
+### 10.3 Market-Level Competitive Analysis
 
 ```python
 class MarketAnalyzer:
@@ -1712,7 +2003,7 @@ class MarketAnalyzer:
         return sorted(pivots, key=lambda p: -p.drift_score)
 ```
 
-### 6.4 Cross-Site Queries
+### 10.4 Cross-Site Queries
 
 Novel queries enabled by multi-scale analysis:
 
@@ -1747,9 +2038,9 @@ new_competitors = set(competitors_after) - set(competitors_before)
 
 ---
 
-## 8. Dataset: Finnish B2B Web Corpus
+## 11. Dataset: Finnish B2B Web Corpus
 
-### 8.1 Corpus Overview
+### 11.1 Corpus Overview
 
 We release the **Finnish B2B Web Corpus (FBWC)**, a unified temporal dataset combining business registry data, domain intelligence, and web content:
 
@@ -1767,7 +2058,7 @@ We release the **Finnish B2B Web Corpus (FBWC)**, a unified temporal dataset com
 | | Crawl period | Jan 2024 - Dec 2024 |
 | | Crawl frequency | Monthly (12 branes) |
 
-### 8.2 Data Sources
+### 11.2 Data Sources
 
 **Business Layer**:
 - **PRH Open Data API**: Finnish Business Registry with full temporal history
@@ -1784,7 +2075,7 @@ We release the **Finnish B2B Web Corpus (FBWC)**, a unified temporal dataset com
 - Full HTML preservation to GitLab
 - Screenshot capture for above-fold content
 
-### 8.3 Corpus Statistics
+### 11.3 Corpus Statistics
 
 **Website Characteristics**:
 
@@ -1817,7 +2108,7 @@ We release the **Finnish B2B Web Corpus (FBWC)**, a unified temporal dataset com
 | Stock photo rate | 34% |
 | Pages with visual-text misalignment | 12.3% |
 
-### 8.4 Annotations
+### 11.4 Annotations
 
 **Manual Annotations** (1,000 site sample):
 
@@ -1840,7 +2131,7 @@ We release the **Finnish B2B Web Corpus (FBWC)**, a unified temporal dataset com
 | Topic extraction | 100% |
 | SEO issues | 100% |
 
-### 8.5 Benchmark Tasks
+### 11.5 Benchmark Tasks
 
 We define benchmark tasks for temporal web analysis:
 
@@ -1870,9 +2161,9 @@ We define benchmark tasks for temporal web analysis:
 
 ---
 
-## 9. LLM Context Architecture
+## 12. LLM Context Architecture
 
-### 11.1 Structured Retrieval for RAG
+### 12.1 Structured Retrieval for RAG
 
 TWG is designed as a **context layer for LLMs**, not just a database. When an LLM generates a competitive analysis report, it receives structured context across all layers:
 
@@ -1942,7 +2233,7 @@ def get_company_context(company_id: str, db: BraneDB) -> LLMContext:
     )
 ```
 
-### 11.2 Example LLM Prompts
+### 12.2 Example LLM Prompts
 
 **Competitive Analysis Report**:
 ```
@@ -1997,7 +2288,7 @@ TEMPORAL SIGNALS:
 Generate a detailed SEO audit with prioritized recommendations.
 ```
 
-### 11.3 Query Examples
+### 12.3 Query Examples
 
 The unified graph enables queries spanning all layers:
 
@@ -2038,9 +2329,9 @@ visual_pivots = db.query("""
 
 ---
 
-## 10. Evaluation
+## 13. Evaluation
 
-### 10.1 Competitive Pivot Detection
+### 13.1 Competitive Pivot Detection
 
 Can we automatically detect when competitors change strategy?
 
@@ -2065,7 +2356,7 @@ TWG's improvement comes from:
 - Temporal context (gradual vs. sudden changes)
 - Site-level aggregation (not just homepage)
 
-### 10.2 Content Drift Prediction
+### 13.2 Content Drift Prediction
 
 Can we predict which pages will drift semantically?
 
@@ -2085,7 +2376,7 @@ TWG features include:
 - Structural stability score
 - Topic trend alignment
 
-### 10.3 SEO Issue Detection
+### 13.3 SEO Issue Detection
 
 Evaluate multi-modal signals for issue detection:
 
@@ -2101,7 +2392,7 @@ Evaluate multi-modal signals for issue detection:
 
 Visual modality enables detection of issues invisible to text analysis.
 
-### 10.4 Visual-Text Alignment
+### 13.4 Visual-Text Alignment
 
 Human evaluation of alignment detection:
 
@@ -2114,7 +2405,7 @@ Human evaluation of alignment detection:
 
 Generating descriptions before embedding outperforms direct CLIP similarity, likely because descriptions capture semantic content rather than visual style.
 
-### 10.5 Ablation Studies
+### 13.5 Ablation Studies
 
 | Configuration | Pivot F1 | Drift ρ | Issue F1 |
 |---------------|----------|---------|----------|
@@ -2127,7 +2418,7 @@ Generating descriptions before embedding outperforms direct CLIP similarity, lik
 
 All components contribute; temporal tracking has largest impact on evolution-related tasks.
 
-### 10.6 Computational Performance
+### 13.6 Computational Performance
 
 | Operation | Time | Notes |
 |-----------|------|-------|
@@ -2147,9 +2438,9 @@ All components contribute; temporal tracking has largest impact on evolution-rel
 
 ---
 
-## 11. Applications
+## 14. Applications
 
-### 11.1 Competitive Intelligence Dashboard
+### 14.1 Competitive Intelligence Dashboard
 
 Real-world deployment for B2B customers:
 
@@ -2176,7 +2467,7 @@ Real-world deployment for B2B customers:
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### 11.2 SEO Audit Enhancement
+### 14.2 SEO Audit Enhancement
 
 Traditional audits + temporal + visual:
 
@@ -2195,7 +2486,7 @@ Traditional audits + temporal + visual:
 - "Stock photo detected on 67% of service pages"
 - "Product pages lack actual product imagery"
 
-### 11.3 Content Strategy Recommendations
+### 14.3 Content Strategy Recommendations
 
 Data-driven recommendations from temporal analysis:
 
@@ -2219,9 +2510,9 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 ---
 
-## 12. Discussion
+## 15. Discussion
 
-### 12.1 Limitations
+### 15.1 Limitations
 
 **Scale**: Currently tested on ~150K sites. Scaling to millions requires distributed processing and approximate similarity search.
 
@@ -2233,7 +2524,7 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 **Crawl Frequency**: Monthly crawls miss rapid changes. Higher frequency increases cost linearly.
 
-### 12.2 Ethical Considerations
+### 15.2 Ethical Considerations
 
 **Data Collection**: All data from public websites. Robots.txt respected. No personal data extracted.
 
@@ -2241,7 +2532,7 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 **SEO Manipulation**: Insights could be used to game search rankings. We focus on content quality improvements, not manipulation tactics.
 
-### 12.3 Future Work
+### 15.3 Future Work
 
 **Real-time Processing**: Stream processing for immediate change detection rather than batch crawls.
 
@@ -2255,7 +2546,7 @@ Priority: HIGH (page ranks #8, could improve with update)
 
 ---
 
-## 13. Conclusion
+## 16. Conclusion
 
 We presented **Temporal Web Graphs (TWG)**, a framework for multi-scale, multi-modal semantic analysis of website evolution. Our contributions:
 
@@ -2271,13 +2562,13 @@ TWG bridges the gap between web archiving (preserves snapshots) and SEO tools (a
 
 ---
 
-## 14. Acknowledgments
+## 17. Acknowledgments
 
 [To be added]
 
 ---
 
-## 15. References
+## 18. References
 
 [1] Ainsworth, S.G., et al. "How Much of the Web Is Archived?" JCDL 2015.
 

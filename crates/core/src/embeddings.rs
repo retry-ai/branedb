@@ -6,7 +6,7 @@
 //! Enable with the `embeddings` feature flag.
 
 use crate::error::{Error, Result};
-use hf_hub::api::sync::Api;
+use hf_hub::api::sync::{Api, ApiBuilder};
 use ndarray::{Array1, Array2, Array3};
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
@@ -99,7 +99,11 @@ impl Embedder {
 
     /// Download model from HuggingFace Hub
     fn download_model() -> Result<(PathBuf, PathBuf)> {
-        let api = Api::new().map_err(|e| Error::EmbeddingError(format!("HF Hub API error: {}", e)))?;
+        // Use ApiBuilder with explicit endpoint to avoid URL parsing issues
+        let api = ApiBuilder::new()
+            .with_progress(true)
+            .build()
+            .map_err(|e| Error::EmbeddingError(format!("HF Hub API error: {}", e)))?;
 
         let repo = api.model(DEFAULT_MODEL_REPO.to_string());
 

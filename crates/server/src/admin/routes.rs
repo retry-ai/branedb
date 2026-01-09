@@ -703,12 +703,15 @@ fn semantic_search_handler(
 /// Request body for embedding documents
 #[derive(Debug, Deserialize)]
 struct EmbedRequest {
-    /// Snapshot ID to embed documents for
-    snapshot_id: String,
+    /// Snapshot ID to embed documents for (ignored if all_snapshots is true)
+    snapshot_id: Option<String>,
     /// Optional list of specific document IDs to embed (if empty, embeds all)
     doc_ids: Option<Vec<String>>,
     /// Field to use for embedding content (default: uses all string fields)
     content_field: Option<String>,
+    /// If true, embed documents across all snapshots
+    #[serde(default)]
+    all_snapshots: bool,
 }
 
 /// Embed documents for semantic search
@@ -726,63 +729,105 @@ async fn visualizer_embed(
             return Json(json!({ "error": "Collection not found" })).into_response();
         }
 
-        // Get documents to embed
-        let docs_to_embed: Vec<(String, String)> = match &request.doc_ids {
-            Some(ids) => {
-                // Embed specific documents
-                ids.iter()
-                    .filter_map(|id| {
-                        db.get_document(&collection, id)
-                            .ok()
-                            .map(|doc| {
-                                let content = extract_content_for_embedding(&doc.data, &request.content_field);
-                                (id.clone(), content)
-                            })
-                    })
-                    .collect()
-            }
-            None => {
-                // Embed all documents in the snapshot
-                db.list_documents(&collection, 10000, 0)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|doc| {
-                        let content = extract_content_for_embedding(&doc.data, &request.content_field);
-                        (doc.id, content)
-                    })
-                    .collect()
-            }
+        // Get list of snapshots to embed
+        let snapshots_to_embed: Vec<String> = if request.all_snapshots {
+            // Embed across all snapshots
+            db.list_snapshots(&collection, None, 1000, 0)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| s.id)
+                .collect()
+        } else if let Some(ref snapshot_id) = request.snapshot_id {
+            vec![snapshot_id.clone()]
+        } else {
+            return Json(json!({ "error": "Either snapshot_id or all_snapshots must be specified" })).into_response();
         };
 
-        if docs_to_embed.is_empty() {
+        if snapshots_to_embed.is_empty() {
             return Json(json!({
                 "ok": true,
                 "embedded": 0,
-                "message": "No documents to embed"
+                "skipped": 0,
+                "snapshots": 0,
+                "message": "No snapshots found"
             }))
             .into_response();
         }
 
-        // Convert to the format expected by embed_documents_batch
-        let docs_refs: Vec<(&str, &str)> = docs_to_embed
-            .iter()
-            .map(|(id, content)| (id.as_str(), content.as_str()))
-            .collect();
+        let mut total_embedded = 0;
+        let mut total_docs = 0;
+        let mut snapshots_processed = 0;
 
-        match db.embed_documents_batch(&collection, &docs_refs, &request.snapshot_id) {
-            Ok(count) => Json(json!({
-                "ok": true,
-                "embedded": count,
-                "total": docs_to_embed.len(),
-                "message": format!("Embedded {} documents", count)
-            }))
-            .into_response(),
-            Err(e) => Json(json!({
-                "ok": false,
-                "error": format!("Embedding failed: {}", e)
-            }))
-            .into_response(),
+        for snapshot_id in &snapshots_to_embed {
+            // Get documents at this snapshot
+            let docs_to_embed: Vec<(String, String)> = match &request.doc_ids {
+                Some(ids) => {
+                    // Embed specific documents at this snapshot
+                    ids.iter()
+                        .filter_map(|id| {
+                            db.get_document_at(&collection, id, snapshot_id)
+                                .ok()
+                                .flatten()
+                                .map(|data| {
+                                    let content = extract_content_for_embedding(&data, &request.content_field);
+                                    (id.clone(), content)
+                                })
+                        })
+                        .collect()
+                }
+                None => {
+                    // Embed all documents at this snapshot
+                    // list_documents_at returns Vec<serde_json::Value> with "id" field inside
+                    db.list_documents_at(&collection, snapshot_id, 10000, 0)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|doc| {
+                            let id = doc.get("id")?.as_str()?.to_string();
+                            let content = extract_content_for_embedding(&doc, &request.content_field);
+                            Some((id, content))
+                        })
+                        .collect()
+                }
+            };
+
+            if docs_to_embed.is_empty() {
+                continue;
+            }
+
+            total_docs += docs_to_embed.len();
+
+            // Convert to the format expected by embed_documents_batch
+            let docs_refs: Vec<(&str, &str)> = docs_to_embed
+                .iter()
+                .map(|(id, content)| (id.as_str(), content.as_str()))
+                .collect();
+
+            match db.embed_documents_batch(&collection, &docs_refs, snapshot_id) {
+                Ok(count) => {
+                    total_embedded += count;
+                    snapshots_processed += 1;
+                }
+                Err(e) => {
+                    return Json(json!({
+                        "ok": false,
+                        "error": format!("Embedding failed at snapshot {}: {}", snapshot_id, e),
+                        "embedded_before_error": total_embedded
+                    }))
+                    .into_response();
+                }
+            }
         }
+
+        let skipped = total_docs - total_embedded;
+        Json(json!({
+            "ok": true,
+            "embedded": total_embedded,
+            "skipped": skipped,
+            "total": total_docs,
+            "snapshots": snapshots_processed,
+            "message": format!("Embedded {} documents across {} snapshots", total_embedded, snapshots_processed)
+        }))
+        .into_response()
     }
 
     #[cfg(not(feature = "embeddings"))]

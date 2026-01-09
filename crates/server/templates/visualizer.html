@@ -2241,6 +2241,12 @@
         </div>
         <button class="show-all-btn" onclick="showAllBranes()" style="margin-top: 8px;">Show All Snapshots</button>
         <div id="embed-section" style="display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid #30363d;">
+          <div style="margin-bottom: 8px;">
+            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="checkbox" id="embed-all-snapshots" checked>
+              <span>Embed all snapshots</span>
+            </label>
+          </div>
           <button onclick="embedAllDocuments()" style="width: 100%;">🔢 Embed Documents for Semantic Search</button>
           <p class="search-hint" style="margin-top: 4px;">Required before semantic search works</p>
         </div>
@@ -4331,13 +4337,18 @@
       button.textContent = '⏳ Embedding...';
 
       try {
-        // Get current snapshot ID if viewing a specific snapshot
+        // Check if we should embed all snapshots or just the current one
+        const allSnapshots = document.getElementById('embed-all-snapshots')?.checked ?? true;
         const snapshotId = activeBraneId || null;
+
+        const requestBody = allSnapshots
+          ? { all_snapshots: true }
+          : { snapshot_id: snapshotId };
 
         const response = await fetch(`/admin/api/visualizer/${COLLECTION}/embed`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ snapshot_id: snapshotId })
+          body: JSON.stringify(requestBody)
         });
 
         const result = await response.json();
@@ -4346,8 +4357,13 @@
           alert('Embedding failed: ' + result.error);
           button.textContent = '❌ Failed - Retry';
         } else {
-          const msg = `Embedded ${result.embedded} documents` +
-                      (result.skipped > 0 ? ` (${result.skipped} already embedded)` : '');
+          let msg = `Embedded ${result.embedded} documents`;
+          if (result.snapshots > 1) {
+            msg += ` across ${result.snapshots} snapshots`;
+          }
+          if (result.skipped > 0) {
+            msg += ` (${result.skipped} unchanged)`;
+          }
           button.textContent = '✅ ' + msg;
           setTimeout(() => {
             button.textContent = originalText;

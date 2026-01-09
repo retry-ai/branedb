@@ -80,7 +80,7 @@ fn extract_text_content(value: &serde_json::Value) -> String {
 pub struct Brane {
     storage: storage::Storage,
     #[cfg(feature = "embeddings")]
-    embedder: Option<std::cell::RefCell<embeddings::Embedder>>,
+    embedder: std::sync::OnceLock<std::cell::RefCell<embeddings::Embedder>>,
     #[cfg(feature = "embeddings")]
     embedding_config: embeddings::EmbeddingConfig,
 }
@@ -211,7 +211,7 @@ impl BraneBuilder {
         Ok(Brane {
             storage,
             #[cfg(feature = "embeddings")]
-            embedder: None, // Lazy initialized on first use
+            embedder: std::sync::OnceLock::new(), // Lazy initialized on first use
             #[cfg(feature = "embeddings")]
             embedding_config: self.config.embeddings,
         })
@@ -229,7 +229,7 @@ impl Brane {
         Ok(Self {
             storage,
             #[cfg(feature = "embeddings")]
-            embedder: None,
+            embedder: std::sync::OnceLock::new(),
             #[cfg(feature = "embeddings")]
             embedding_config: embeddings::EmbeddingConfig::default(),
         })
@@ -258,7 +258,7 @@ impl Brane {
         Ok(Self {
             storage,
             #[cfg(feature = "embeddings")]
-            embedder: None,
+            embedder: std::sync::OnceLock::new(),
             #[cfg(feature = "embeddings")]
             embedding_config: config.embeddings.clone(),
         })
@@ -571,12 +571,27 @@ impl Brane {
     ///
     /// This captures the current state of the collection as a new snapshot,
     /// automatically computing the Delta (diff) from the parent snapshot.
+    /// When the embeddings feature is enabled and not in Off mode, this will
+    /// automatically generate embeddings for changed documents.
     pub fn commit_snapshot(
         &self,
         collection: &str,
         options: &CommitSnapshotOptions,
     ) -> Result<String> {
-        self.storage.commit_snapshot(collection, options)
+        let snapshot_id = self.storage.commit_snapshot(collection, options)?;
+
+        // Auto-embed when embeddings feature is enabled and mode is not Off
+        #[cfg(feature = "embeddings")]
+        {
+            if self.embedding_config.mode != embeddings::EmbeddingMode::Off {
+                // Embed changed documents - errors are logged but don't fail the commit
+                if let Err(e) = self.embed_snapshot(collection, &snapshot_id) {
+                    eprintln!("Warning: Auto-embedding failed for snapshot {}: {}", snapshot_id, e);
+                }
+            }
+        }
+
+        Ok(snapshot_id)
     }
 
     /// Get the HEAD (most recent) snapshot for a collection
@@ -826,27 +841,30 @@ impl Brane {
     ///
     /// The embedder is created on first use to avoid downloading the model
     /// when the database is opened but embeddings aren't needed.
+    /// Uses OnceLock to allow initialization with &self.
     #[cfg(feature = "embeddings")]
     fn get_or_init_embedder(&self) -> Result<std::cell::RefMut<'_, embeddings::Embedder>> {
-        // Initialize embedder if not already done
-        if self.embedder.is_none() {
-            // SAFETY: We're checking is_none() first and only setting once
-            // This is a limitation of using RefCell - we can't easily init in place
-            // For now, return an error if mode is Off
-            if self.embedding_config.mode == embeddings::EmbeddingMode::Off {
-                return Err(Error::EmbeddingError(
-                    "Embeddings are disabled (mode = Off)".to_string(),
-                ));
-            }
+        // Check if embeddings are disabled
+        if self.embedding_config.mode == embeddings::EmbeddingMode::Off {
+            return Err(Error::EmbeddingError(
+                "Embeddings are disabled (mode = Off)".to_string(),
+            ));
         }
 
-        // Try to borrow the embedder
-        match &self.embedder {
-            Some(embedder) => Ok(embedder.borrow_mut()),
-            None => Err(Error::EmbeddingError(
-                "Embedder not initialized. Call init_embedder() first.".to_string(),
-            )),
-        }
+        // Get or initialize the embedder using OnceLock
+        let embedder_cell = self.embedder.get_or_init(|| {
+            let model_path = self.embedding_config.model_path.as_deref();
+            match embeddings::Embedder::new(model_path) {
+                Ok(e) => std::cell::RefCell::new(e),
+                Err(_) => {
+                    // Return a placeholder that will fail on use
+                    // This is a workaround since OnceLock::get_or_init can't return Result
+                    panic!("Failed to initialize embedder - model download may have failed")
+                }
+            }
+        });
+
+        Ok(embedder_cell.borrow_mut())
     }
 
     /// Initialize the embedder manually
@@ -854,14 +872,15 @@ impl Brane {
     /// This downloads the model if needed. Call this before using embedding features
     /// to control when the download happens.
     #[cfg(feature = "embeddings")]
-    pub fn init_embedder(&mut self) -> Result<()> {
-        if self.embedder.is_some() {
+    pub fn init_embedder(&self) -> Result<()> {
+        if self.embedder.get().is_some() {
             return Ok(()); // Already initialized
         }
 
         let model_path = self.embedding_config.model_path.as_deref();
         let embedder = embeddings::Embedder::new(model_path)?;
-        self.embedder = Some(std::cell::RefCell::new(embedder));
+        // Use set instead of get_or_init to handle errors properly
+        let _ = self.embedder.set(std::cell::RefCell::new(embedder));
         Ok(())
     }
 
@@ -871,7 +890,7 @@ impl Brane {
     /// previous embedding, no re-embedding is done.
     #[cfg(feature = "embeddings")]
     pub fn embed_document(
-        &mut self,
+        &self,
         collection: &str,
         doc_id: &str,
         content: &str,
@@ -883,12 +902,9 @@ impl Brane {
             return Ok(()); // Content unchanged, skip embedding
         }
 
-        // Ensure embedder is initialized
-        self.init_embedder()?;
-
-        // Generate embedding
+        // Generate embedding using lazy-initialized embedder
         let embedding_vec = {
-            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            let mut embedder = self.get_or_init_embedder()?;
             embedder.encode(content)?
         };
 
@@ -903,7 +919,7 @@ impl Brane {
     /// Embed multiple documents in batch (more efficient than individual calls)
     #[cfg(feature = "embeddings")]
     pub fn embed_documents_batch(
-        &mut self,
+        &self,
         collection: &str,
         docs: &[(&str, &str)], // (doc_id, content) pairs
         snapshot_id: &str,
@@ -925,13 +941,10 @@ impl Brane {
             return Ok(0);
         }
 
-        // Ensure embedder is initialized
-        self.init_embedder()?;
-
-        // Batch encode
+        // Batch encode using lazy-initialized embedder
         let contents: Vec<&str> = docs_to_embed.iter().map(|(_, content)| *content).collect();
         let embeddings = {
-            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            let mut embedder = self.get_or_init_embedder()?;
             embedder.encode_batch(&contents)?
         };
 
@@ -970,7 +983,7 @@ impl Brane {
     /// Returns documents ranked by semantic similarity to the query.
     #[cfg(feature = "embeddings")]
     pub fn semantic_search(
-        &mut self,
+        &self,
         collection: &str,
         query: &str,
         options: &embeddings::SemanticSearchOptions,
@@ -994,18 +1007,15 @@ impl Brane {
     /// similar documents as they existed at a specific point in time.
     #[cfg(feature = "embeddings")]
     pub fn semantic_search_at(
-        &mut self,
+        &self,
         collection: &str,
         query: &str,
         snapshot_id: &str,
         options: &embeddings::SemanticSearchOptions,
     ) -> Result<Vec<SemanticSearchHit>> {
-        // Ensure embedder is initialized
-        self.init_embedder()?;
-
-        // Embed the query
+        // Embed the query using lazy-initialized embedder
         let query_embedding = {
-            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            let mut embedder = self.get_or_init_embedder()?;
             embedder.encode(query)?
         };
 
@@ -1068,7 +1078,7 @@ impl Brane {
     /// Find similar documents to a given document
     #[cfg(feature = "embeddings")]
     pub fn find_similar(
-        &mut self,
+        &self,
         collection: &str,
         doc_id: &str,
         options: &embeddings::SemanticSearchOptions,
@@ -1151,7 +1161,7 @@ impl Brane {
     /// This looks at what documents were created or modified in the snapshot's delta
     /// and generates embeddings for them. Useful for batch embedding after imports.
     #[cfg(feature = "embeddings")]
-    pub fn embed_snapshot(&mut self, collection: &str, snapshot_id: &str) -> Result<usize> {
+    pub fn embed_snapshot(&self, collection: &str, snapshot_id: &str) -> Result<usize> {
         // Get the snapshot to find its parent
         let snapshot = self.storage.get_snapshot(collection, snapshot_id)?;
 
@@ -1203,7 +1213,7 @@ impl Brane {
     /// It commits the snapshot and then embeds all created/modified documents.
     #[cfg(feature = "embeddings")]
     pub fn commit_snapshot_and_embed(
-        &mut self,
+        &self,
         collection: &str,
         options: &crate::temporal::CommitSnapshotOptions,
     ) -> Result<String> {
@@ -1222,19 +1232,16 @@ impl Brane {
     /// including when they first appeared and in which snapshots they match.
     #[cfg(feature = "embeddings")]
     pub fn semantic_search_all(
-        &mut self,
+        &self,
         collection: &str,
         query: &str,
         options: &embeddings::SemanticSearchOptions,
     ) -> Result<Vec<TemporalSemanticSearchHit>> {
         use std::collections::HashMap;
 
-        // Initialize embedder
-        self.init_embedder()?;
-
-        // Embed the query
+        // Embed the query using lazy-initialized embedder
         let query_embedding = {
-            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            let mut embedder = self.get_or_init_embedder()?;
             embedder.encode(query)?
         };
 

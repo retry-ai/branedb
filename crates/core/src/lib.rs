@@ -208,31 +208,53 @@ impl BraneBuilder {
             storage::Storage::open_with_config(&path, &self.config)?
         };
 
-        Ok(Brane {
+        let db = Brane {
             storage,
             #[cfg(feature = "embeddings")]
-            embedder: std::sync::OnceLock::new(), // Lazy initialized on first use
+            embedder: std::sync::OnceLock::new(),
             #[cfg(feature = "embeddings")]
             embedding_config: self.config.embeddings,
-        })
+        };
+
+        // Initialize embedder at startup if embeddings are enabled
+        #[cfg(feature = "embeddings")]
+        if db.embedding_config.mode != embeddings::EmbeddingMode::Off {
+            db.init_embedder()?;
+        }
+
+        Ok(db)
     }
 }
 
 impl Brane {
     /// Open a database at the given path with default configuration
+    ///
+    /// When the embeddings feature is enabled, this will download the
+    /// embedding model (~90MB) on first run.
     pub fn open(path: &str) -> Result<Self> {
         let storage = if path == ":memory:" {
             storage::Storage::memory()?
         } else {
             storage::Storage::open(path)?
         };
-        Ok(Self {
+        let db = Self {
             storage,
             #[cfg(feature = "embeddings")]
             embedder: std::sync::OnceLock::new(),
             #[cfg(feature = "embeddings")]
             embedding_config: embeddings::EmbeddingConfig::default(),
-        })
+        };
+
+        // Initialize embedder at startup if embeddings are enabled
+        #[cfg(feature = "embeddings")]
+        {
+            // Default mode is Sync, so this will init unless explicitly disabled
+            if db.embedding_config.mode != embeddings::EmbeddingMode::Off {
+                db.init_embedder()?;
+            }
+        }
+
+        Ok(db)
     }
 
     /// Open a database with custom configuration using the builder pattern
@@ -249,19 +271,30 @@ impl Brane {
     }
 
     /// Open a database with a specific storage configuration
+    ///
+    /// When the embeddings feature is enabled and mode is not Off,
+    /// this will download the embedding model (~90MB) on first run.
     pub fn open_with_config(path: &str, config: &StorageConfig) -> Result<Self> {
         let storage = if path == ":memory:" {
             storage::Storage::memory_with_config(config)?
         } else {
             storage::Storage::open_with_config(path, config)?
         };
-        Ok(Self {
+        let db = Self {
             storage,
             #[cfg(feature = "embeddings")]
             embedder: std::sync::OnceLock::new(),
             #[cfg(feature = "embeddings")]
             embedding_config: config.embeddings.clone(),
-        })
+        };
+
+        // Initialize embedder at startup if embeddings are enabled
+        #[cfg(feature = "embeddings")]
+        if db.embedding_config.mode != embeddings::EmbeddingMode::Off {
+            db.init_embedder()?;
+        }
+
+        Ok(db)
     }
 
     // ==========================================

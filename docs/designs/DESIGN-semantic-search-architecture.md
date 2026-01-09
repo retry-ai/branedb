@@ -2,164 +2,62 @@
 
 **Status:** Draft
 **Created:** 2026-01-09
-**Author:** Design Discussion
+**Updated:** 2026-01-09
 
-## Context
+## Decision
 
-BraneDB's roadmap includes semantic search across multiple levels:
-- **Level 1: Entities** - Individual document content
-- **Level 2: Deltas** - What changed between snapshots
-- **Level 3: Snapshots** - Period descriptions
-- **Level 4: Communities** - Cluster descriptions
+**BraneDB = Vector Storage + Similarity Search. Embedding generation is the developer's responsibility.**
 
-The key architectural question: **Where should embedding generation live?**
+No local ONNX (fragile cross-platform, especially Windows). Optional thin wrappers for common APIs.
 
-## Options Analysis
-
-### Option A: Local Embeddings (Paper 7 Proposal)
-
-Embed `all-MiniLM-L6-v2` via ONNX Runtime directly in BraneDB.
-
-```
-┌─────────────────────────────────────────┐
-│              BraneDB Core               │
-│  ┌─────────────────────────────────┐    │
-│  │   ONNX Runtime + Tokenizers     │    │
-│  │   all-MiniLM-L6-v2 (22MB)       │    │
-│  └─────────────────────────────────┘    │
-│  ┌─────────────────────────────────┐    │
-│  │   Vector Storage (SQLite)       │    │
-│  └─────────────────────────────────┘    │
-└─────────────────────────────────────────┘
-```
-
-| Pros | Cons |
-|------|------|
-| Zero external dependencies | +30-50MB binary size |
-| Works offline | Model updates require releases |
-| Predictable latency (~10ms) | Limited model choice |
-| No API costs | CPU-bound inference |
-| Full data privacy | More complex builds |
-
-**Best for:** Self-hosted, air-gapped, privacy-sensitive deployments
-
-### Option B: External API Only (OpenAI, Voyage, Cohere)
-
-BraneDB stores vectors but delegates embedding generation to external APIs.
-
-```
-┌─────────────────────────────────────────┐
-│              BraneDB Core               │
-│  ┌─────────────────────────────────┐    │
-│  │   Vector Storage (SQLite)       │    │
-│  └─────────────────────────────────┘    │
-│  ┌─────────────────────────────────┐    │
-│  │   Embedding Provider Interface  │    │
-│  └───────────────┬─────────────────┘    │
-└──────────────────│──────────────────────┘
-                   │ HTTP
-     ┌─────────────┴─────────────┐
-     ▼             ▼             ▼
-  OpenAI       Voyage        Cohere
-```
-
-| Pros | Cons |
-|------|------|
-| Lean binary | External dependency |
-| Best-in-class models | API costs at scale |
-| Easy model upgrades | Network latency |
-| Multi-provider choice | Privacy concerns |
-| Minimal maintenance | Offline = no embeddings |
-
-**Best for:** Cloud deployments, teams already using embedding APIs
-
-### Option C: Pluggable Architecture (Recommended)
-
-BraneDB defines an `EmbeddingProvider` trait with multiple implementations:
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                      BraneDB Core                           │
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │              trait EmbeddingProvider                  │  │
-│  │  fn embed(&self, texts: &[&str]) -> Vec<Vec<f32>>     │  │
-│  │  fn dimensions(&self) -> usize                        │  │
-│  └───────────────────────────────────────────────────────┘  │
-│           │              │              │                   │
-│           ▼              ▼              ▼                   │
-│  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐           │
-│  │   Local     │ │   OpenAI    │ │   Custom    │           │
-│  │   (ONNX)    │ │   Provider  │ │   Provider  │           │
-│  │  [feature]  │ │  [feature]  │ │   (trait)   │           │
-│  └─────────────┘ └─────────────┘ └─────────────┘           │
 │                                                             │
 │  ┌───────────────────────────────────────────────────────┐  │
-│  │              Vector Storage (SQLite)                  │  │
+│  │         Vector Storage (SQLite, always available)     │  │
+│  │  • store_embedding(collection, id, vector)            │  │
+│  │  • search_semantic(collection, query_vector, opts)    │  │
+│  │  • search_semantic_at(collection, vector, snapshot)   │  │
+│  └───────────────────────────────────────────────────────┘  │
+│                                                             │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │      Optional: API Helpers (feature-gated, thin)      │  │
+│  │  • OpenAI embed() wrapper                             │  │
+│  │  • Voyage embed() wrapper                             │  │
+│  │  • Just HTTP calls, no heavy deps                     │  │
 │  └───────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
+                            │
+                            │ Embeddings computed externally
+                            │
+        ┌───────────────────┼───────────────────┐
+        ▼                   ▼                   ▼
+   Your App            BraneRAG           Any Pipeline
+   (OpenAI)         (LangChain)          (custom model)
 ```
 
-**Cargo features:**
-```toml
-[features]
-default = []
-embeddings-local = ["ort", "tokenizers"]  # +30MB, includes ONNX
-embeddings-openai = ["reqwest"]           # Minimal, API-based
-embeddings-voyage = ["reqwest"]           # Minimal, API-based
-```
+## Why No Local Embeddings
 
-| Pros | Cons |
-|------|------|
-| User choice | More code to maintain |
-| Lean default binary | Testing complexity |
-| Best of both worlds | Feature flag complexity |
-| Future-proof | Documentation burden |
+| Issue | Reality |
+|-------|---------|
+| ONNX on Windows | Version mismatches, DLL hell, build failures |
+| ONNX on macOS | ARM vs x86 model format issues |
+| Binary size | +30-50MB for marginal benefit |
+| Model updates | Requires new releases |
+| Maintenance | Cross-platform CI complexity |
 
-### Option D: Separate BraneRAG Layer
+**Conclusion:** Not worth it. Developers who need offline embeddings can run a local model server (Ollama, llama.cpp) and call it like any other API.
 
-Keep BraneDB as pure storage, build BraneRAG as semantic layer on top.
+## What BraneDB Provides
 
-```
-┌─────────────────────────────────────────┐
-│              BraneRAG                   │
-│  ┌─────────────────────────────────┐    │
-│  │   Embedding + RAG Logic         │    │
-│  │   Community Detection           │    │
-│  │   Semantic Queries              │    │
-│  └───────────────┬─────────────────┘    │
-└──────────────────│──────────────────────┘
-                   │
-                   ▼
-┌─────────────────────────────────────────┐
-│              BraneDB                    │
-│  ┌─────────────────────────────────┐    │
-│  │   Documents + Temporal          │    │
-│  │   FTS + Graph Queries           │    │
-│  └─────────────────────────────────┘    │
-└─────────────────────────────────────────┘
-```
-
-| Pros | Cons |
-|------|------|
-| Clean separation | Two systems to deploy |
-| BraneDB stays simple | Duplication (both need vectors) |
-| Independent evolution | Sync complexity |
-| Clear boundaries | Higher integration barrier |
-
-**Best for:** When semantic search is truly optional, or building multiple RAG applications
-
-## Recommendation: Option C with Nuance
-
-**Core Recommendation:** Implement **Option C (Pluggable)** with these specifics:
-
-### 1. Vector Storage in Core (Always)
-
-BraneDB should always support vector storage and similarity queries:
+### 1. Vector Storage (Core, Always Available)
 
 ```rust
-// Core API (no feature flags)
 impl BraneDB {
-    /// Store a pre-computed embedding
+    /// Store embedding for an entity
     pub fn store_embedding(
         &self,
         collection: &str,
@@ -167,7 +65,14 @@ impl BraneDB {
         embedding: &[f32],
     ) -> Result<()>;
 
-    /// Semantic similarity search with pre-stored vectors
+    /// Get embedding for an entity
+    pub fn get_embedding(
+        &self,
+        collection: &str,
+        entity_id: &str,
+    ) -> Result<Option<Vec<f32>>>;
+
+    /// Semantic similarity search
     pub fn search_semantic(
         &self,
         collection: &str,
@@ -184,248 +89,237 @@ impl BraneDB {
         options: SemanticSearchOptions,
     ) -> Result<Vec<SemanticHit>>;
 }
-```
 
-This enables:
-- External embedding pipelines (BraneRAG, custom)
-- Any embedding provider
-- Lean core binary
-
-### 2. Optional Auto-Embedding (Feature Flags)
-
-Automatic embedding on insert/update via Cargo features:
-
-```rust
-// Only with embeddings-* feature
-impl BraneDB {
-    /// Configure automatic embedding generation
-    pub fn set_embedding_provider(
-        &self,
-        provider: Box<dyn EmbeddingProvider>,
-    ) -> Result<()>;
-
-    /// Enable auto-embedding for a collection
-    pub fn enable_auto_embedding(
-        &self,
-        collection: &str,
-        config: AutoEmbeddingConfig,
-    ) -> Result<()>;
+pub struct SemanticSearchOptions {
+    pub limit: usize,
+    pub filter_by: Option<String>,      // Reuse existing filter syntax
+    pub min_score: Option<f32>,         // Threshold (0.0 - 1.0)
 }
 
-pub struct AutoEmbeddingConfig {
-    pub mode: EmbeddingMode,        // Sync, Background, Off
-    pub fields: Vec<String>,        // Which fields to embed
-    pub levels: EmbeddingLevels,    // entities, deltas, snapshots, communities
+pub struct SemanticHit {
+    pub id: String,
+    pub score: f32,                     // Cosine similarity
+    pub document: Option<Document>,     // If include_document=true
 }
 ```
 
-### 3. Provider Implementations
+### 2. Optional API Helpers (Feature-Gated)
 
-**Built-in providers (feature-gated):**
+Thin wrappers for common providers - just HTTP, no heavy deps:
+
+```toml
+# Cargo.toml
+[features]
+default = []
+embeddings-openai = []   # Uses existing reqwest dependency
+embeddings-voyage = []   # Uses existing reqwest dependency
+```
 
 ```rust
-// Feature: embeddings-local
-pub struct LocalEmbedder {
-    session: ort::Session,
-    tokenizer: tokenizers::Tokenizer,
-}
-
 // Feature: embeddings-openai
-pub struct OpenAIEmbedder {
-    client: reqwest::Client,
-    api_key: String,
-    model: String,  // text-embedding-3-small, etc.
+pub mod openai {
+    pub async fn embed(
+        api_key: &str,
+        texts: &[&str],
+        model: &str,  // "text-embedding-3-small", "text-embedding-3-large"
+    ) -> Result<Vec<Vec<f32>>>;
 }
 
 // Feature: embeddings-voyage
-pub struct VoyageEmbedder {
-    client: reqwest::Client,
-    api_key: String,
-    model: String,
+pub mod voyage {
+    pub async fn embed(
+        api_key: &str,
+        texts: &[&str],
+        model: &str,  // "voyage-3", "voyage-3-lite"
+    ) -> Result<Vec<Vec<f32>>>;
 }
 ```
 
-**Custom providers:**
+**Usage pattern:**
 ```rust
-// User implements this trait
-pub trait EmbeddingProvider: Send + Sync {
-    fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>>;
-    fn embed_query(&self, query: &str) -> Result<Vec<f32>>;
-    fn dimensions(&self) -> usize;
-    fn model_name(&self) -> &str;
-}
+use branedb::openai;
+
+// Compute embedding externally
+let embedding = openai::embed(&api_key, &["company description"], "text-embedding-3-small")
+    .await?[0].clone();
+
+// Store in BraneDB
+db.store_embedding("companies", "acme-corp", &embedding)?;
+
+// Search (you provide the query embedding)
+let query_emb = openai::embed(&api_key, &["fintech startup"], "text-embedding-3-small")
+    .await?[0].clone();
+let results = db.search_semantic("companies", &query_emb, options)?;
 ```
 
-### 4. TypeSense-Style API Pattern
+### 3. No Auto-Embedding in Core
 
-Follow TypeSense's approach: embedding config at collection level:
+BraneDB does **not** auto-embed on insert. Reasons:
+- Embedding generation is async (API calls)
+- Different fields may need different treatment
+- Batch embedding is more efficient
+- Developer knows their data best
+
+If you want auto-embedding, build it in your application layer or use BraneRAG.
+
+## Multi-Level Embedding Strategy
+
+| Level | What | Stored By | Notes |
+|-------|------|-----------|-------|
+| **Entities** | Document content | Developer | Core use case |
+| **Deltas** | Change summaries | Developer/BraneRAG | "What changed" embeddings |
+| **Snapshots** | Period descriptions | Developer/BraneRAG | Optional, requires descriptions |
+| **Communities** | Cluster descriptions | BraneRAG | Requires community detection first |
+
+BraneDB provides **storage for all levels** but doesn't generate embeddings for any.
+
+### Entity Embeddings
+
+```rust
+// Store with temporal tracking
+db.store_embedding("companies", "acme-corp", &embedding)?;
+
+// After snapshot commit, embedding is versioned
+db.commit_snapshot("companies", None)?;
+
+// Query at point in time
+db.search_semantic_at("companies", &query_emb, "snap_2020", options)?;
+```
+
+### Delta Embeddings
+
+Serialize your changes however you want, embed them, store separately:
+
+```rust
+// Get the delta
+let delta = db.get_delta("companies", "snap_v1", "snap_v2")?;
+
+// Your code: serialize to text
+let change_text = format!(
+    "Created {} companies. Modified {} records. Deleted {} entities.",
+    delta.summary.created, delta.summary.modified, delta.summary.deleted
+);
+
+// Your code: embed it
+let delta_emb = openai::embed(&key, &[&change_text], model).await?;
+
+// Store as a special entity (convention: delta:{from}:{to})
+db.store_embedding("companies", &format!("delta:{}:{}", from, to), &delta_emb)?;
+```
+
+## REST API
+
+```
+# Vector storage
+PUT    /collections/:name/embeddings/:id      # Store embedding
+GET    /collections/:name/embeddings/:id      # Get embedding
+DELETE /collections/:name/embeddings/:id      # Delete embedding
+
+# Semantic search
+POST   /collections/:name/search/semantic     # Search by vector
+POST   /collections/:name/search/semantic/:snapshot  # Point-in-time
+```
+
+### Request/Response Examples
 
 ```json
-// Collection schema (TypeSense-inspired)
+// PUT /collections/companies/embeddings/acme-corp
 {
-  "name": "companies",
-  "fields": [
-    {"name": "name", "type": "string"},
-    {"name": "description", "type": "string"},
-    {"name": "description_embedding", "type": "float[]", "embed": {
-      "from": ["description"],
-      "model_config": {
-        "provider": "openai",
-        "model_name": "text-embedding-3-small"
-      }
-    }}
-  ]
+  "embedding": [0.1, 0.2, -0.3, ...]
 }
-```
 
-Or BraneDB-native config:
-```rust
-db.enable_auto_embedding("companies", AutoEmbeddingConfig {
-    mode: EmbeddingMode::Background,
-    fields: vec!["name".into(), "description".into()],
-    levels: EmbeddingLevels {
-        entities: true,
-        deltas: true,
-        snapshots: false,
-        communities: false,
-    },
-})?;
-```
-
-## Multi-Level Strategy
-
-### Level 1: Entity Embeddings (Core)
-- **When:** Insert/update documents
-- **What:** Concatenate configured fields → embed
-- **Storage:** `_entity_embeddings` table with temporal validity
-
-### Level 2: Delta Embeddings (Core)
-- **When:** `commit_snapshot()`
-- **What:** Serialize changes → embed change summary
-- **Storage:** `_delta_embeddings` table
-
-### Level 3: Snapshot Embeddings (Optional)
-- **When:** User provides description OR LLM generates
-- **What:** Snapshot description → embed
-- **Note:** Could be BraneRAG feature (LLM generation)
-
-### Level 4: Community Embeddings (Advanced)
-- **When:** Community detection runs
-- **What:** Community description/centroid → embed
-- **Note:** Community detection itself could live in BraneRAG
-
-## API Surface Design
-
-### REST API
-
-```
-# Vector storage (always available)
-POST   /collections/:name/embeddings/:id    # Store embedding
-GET    /collections/:name/embeddings/:id    # Get embedding
-DELETE /collections/:name/embeddings/:id    # Delete embedding
-
-# Semantic search (always available)
-POST   /collections/:name/search/semantic   # Search by vector
-POST   /collections/:name/search/semantic-at/:snapshot  # Temporal
-
-# Auto-embedding config (with feature)
-POST   /collections/:name/embedding-config  # Configure auto-embed
-GET    /collections/:name/embedding-config  # Get config
-```
-
-### Query Examples
-
-```json
-// Semantic search request
+// POST /collections/companies/search/semantic
 {
-  "vector": [0.1, 0.2, ...],  // Pre-computed OR...
-  "query": "fintech startups", // Auto-embedded if provider configured
+  "embedding": [0.1, 0.2, ...],
   "limit": 10,
   "filter_by": "type:company && status:active",
-  "include_metadata": true
+  "min_score": 0.7
 }
 
-// Point-in-time semantic search
+// Response
 {
-  "query": "similar to Nokia's transformation",
-  "snapshot_id": "snap_2020Q4",
-  "limit": 20
-}
-
-// Similar change search (Level 2)
-{
-  "entity_id": "company:nokia",
-  "from_snapshot": "snap_2010",
-  "to_snapshot": "snap_2015",
-  "find": "similar_changes",
-  "limit": 10
+  "hits": [
+    {"id": "acme-corp", "score": 0.92, "document": {...}},
+    {"id": "beta-inc", "score": 0.87, "document": {...}}
+  ]
 }
 ```
 
 ## Implementation Phases
 
 ### Phase 1: Vector Storage Foundation
-- [ ] Add `_entity_embeddings` table to schema
+- [ ] Add `_embeddings` table to schema
 - [ ] Implement `store_embedding()`, `get_embedding()`, `delete_embedding()`
 - [ ] Implement `search_semantic()` with cosine similarity
-- [ ] Add temporal support (`search_semantic_at`)
+- [ ] Add temporal versioning (embeddings follow snapshot model)
+- [ ] Implement `search_semantic_at()` for point-in-time queries
 - [ ] REST API endpoints
 
-**Outcome:** Users can store and search embeddings computed externally
+**Outcome:** Developers can store and search embeddings from any source
 
-### Phase 2: Provider Abstraction
-- [ ] Define `EmbeddingProvider` trait
-- [ ] Implement OpenAI provider (`embeddings-openai` feature)
-- [ ] Implement `set_embedding_provider()` API
-- [ ] Implement `enable_auto_embedding()` API
+### Phase 2: API Helpers (Optional)
+- [ ] Add `embeddings-openai` feature flag
+- [ ] Implement thin OpenAI embeddings wrapper
+- [ ] Add `embeddings-voyage` feature flag
+- [ ] Implement thin Voyage embeddings wrapper
 
-**Outcome:** Auto-embedding with OpenAI/external APIs
+**Outcome:** Convenience for common providers, zero impact on core binary
 
-### Phase 3: Local Provider (Optional)
-- [ ] Add `embeddings-local` feature
-- [ ] Implement ONNX-based `LocalEmbedder`
-- [ ] Bundle `all-MiniLM-L6-v2` model
-- [ ] Benchmark and optimize
+### Phase 3: Advanced Queries
+- [ ] Hybrid search (combine FTS score + semantic score)
+- [ ] Batch similarity (find similar to multiple entities)
+- [ ] Drift detection helper (compare embeddings across snapshots)
 
-**Outcome:** Fully offline semantic search capability
-
-### Phase 4: Multi-Level Embeddings
-- [ ] Add delta embedding on `commit_snapshot()`
-- [ ] Add snapshot embedding support
-- [ ] Implement drift detection queries
-- [ ] Implement similar-change search
-
-**Outcome:** Full temporal semantic search
-
-### Phase 5: Community Detection (BraneRAG?)
-- [ ] Implement Louvain algorithm
-- [ ] Add semantic weighting
-- [ ] Community embedding and search
-- [ ] Evolution tracking
-
-**Decision:** May belong in BraneRAG rather than core
+**Outcome:** Richer query capabilities
 
 ## Open Questions
 
-1. **Dimension compatibility**: How to handle different embedding dimensions across providers?
-   - Option A: Normalize to fixed dimension (384)
-   - Option B: Store dimension per collection
-   - Option C: Reject mixed dimensions
+1. **Dimension handling**: What if a collection has mixed embedding dimensions?
+   - **Recommended:** Store dimension per collection, reject mismatches
+   - Alternative: Store dimension per entity (more flexible, more complex)
 
-2. **Hybrid search**: Combine FTS + semantic scores?
-   - TypeSense does this with `text_match_score * 0.3 + semantic_score * 0.7`
+2. **Vector indexing at scale**: When does brute-force cosine similarity become too slow?
+   - SQLite brute-force is fine for <100K vectors
+   - Options for scale: sqlite-vss, external vector DB, HNSW in Rust
+   - **Recommendation:** Start simple, add indexing when needed
 
-3. **Vector index**: When to add HNSW/IVF for scale?
-   - SQLite is fine for <100K vectors
-   - Consider sqlite-vss extension or separate index
+3. **Hybrid search**: How to combine FTS + semantic scores?
+   - TypeSense approach: `text_match_score * 0.3 + semantic_score * 0.7`
+   - Could be Phase 3 feature
 
-4. **Embedding versioning**: Handle model upgrades?
-   - Store model version with embeddings
-   - Re-embed on model change
+4. **Model versioning**: Track which model generated embeddings?
+   - Could store `model_name` metadata with embeddings
+   - Helps with re-embedding when models change
+
+## Storage Schema
+
+```sql
+-- New table for embeddings
+CREATE TABLE _embeddings (
+    collection TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    embedding BLOB NOT NULL,          -- f32 array as bytes
+    dimensions INTEGER NOT NULL,
+    model_name TEXT,                  -- Optional: "text-embedding-3-small"
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (collection, entity_id)
+);
+
+-- For temporal: embeddings versioned via existing snapshot system
+-- When snapshot commits, current embeddings become historical
+CREATE TABLE _embedding_states (
+    collection TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    state TEXT NOT NULL,              -- 'active' or 'deleted'
+    embedding BLOB,                   -- NULL = inherit from parent
+    PRIMARY KEY (collection, snapshot_id, entity_id)
+);
+```
 
 ## References
 
 - [TypeSense Vector Search](https://typesense.org/docs/0.25.0/api/vector-search.html)
-- [Paper 7: Temporal Semantic Search](../papers/07-arxiv-temporal-semantic-search.md)
-- [Voyage AI API](https://docs.voyageai.com/docs/embeddings)
-- [OpenAI Embeddings](https://platform.openai.com/docs/guides/embeddings)
+- [OpenAI Embeddings API](https://platform.openai.com/docs/guides/embeddings)
+- [Voyage AI Embeddings](https://docs.voyageai.com/docs/embeddings)
+- [sqlite-vss](https://github.com/asg017/sqlite-vss) - Vector search extension for SQLite

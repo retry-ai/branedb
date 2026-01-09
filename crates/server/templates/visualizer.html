@@ -2182,6 +2182,22 @@
         <input type="text" id="search" placeholder="Start typing..." />
         <div class="search-options">
           <div class="option-group">
+            <label>Search mode</label>
+            <select id="search-mode" onchange="onSearchModeChange()">
+              <option value="fts" selected>Full-text (FTS)</option>
+              <option value="semantic">Semantic (AI)</option>
+            </select>
+          </div>
+          <div class="option-group" id="semantic-options" style="display: none;">
+            <label>Min similarity</label>
+            <select id="semantic-min-score">
+              <option value="0.2">0.2 (more results)</option>
+              <option value="0.3" selected>0.3 (balanced)</option>
+              <option value="0.5">0.5 (stricter)</option>
+              <option value="0.7">0.7 (very strict)</option>
+            </select>
+          </div>
+          <div class="option-group">
             <label>Filter by type</label>
             <select id="search-type-filter">
               <option value="">All types</option>
@@ -2224,7 +2240,11 @@
           <button onclick="clearSearch()">Clear</button>
         </div>
         <button class="show-all-btn" onclick="showAllBranes()" style="margin-top: 8px;">Show All Snapshots</button>
-        <p class="search-hint">Graph updates live as you type</p>
+        <div id="embed-section" style="display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid #30363d;">
+          <button onclick="embedAllDocuments()" style="width: 100%;">🔢 Embed Documents for Semantic Search</button>
+          <p class="search-hint" style="margin-top: 4px;">Required before semantic search works</p>
+        </div>
+        <p class="search-hint" id="search-hint-text">Graph updates live as you type</p>
       </div>
 
       {% if llm_enabled %}
@@ -3724,12 +3744,14 @@
       }).map(d => d.id);
     }
 
-    // Main search function - uses server-side FTS5 search
+    // Main search function - uses server-side FTS5 or semantic search
     async function performSearch() {
       const query = document.getElementById('search').value.trim();
       const expansionDepth = parseInt(document.getElementById('expansion-depth').value);
       const typeFilter = document.getElementById('search-type-filter')?.value || '';
       const maxNodes = parseInt(document.getElementById('max-rendered-nodes')?.value || '500');
+      const searchMode = document.getElementById('search-mode')?.value || 'fts';
+      const minScore = document.getElementById('semantic-min-score')?.value || '0.3';
 
       // Debounce: track this search's sequence number
       const thisSearch = ++searchSequence;
@@ -3737,7 +3759,7 @@
       // Capture LLM search mode at start (before async operations clear it)
       const isLlmSearch = llmSearchMode;
       llmSearchMode = false; // Clear immediately so next manual search works
-      console.log('performSearch: isLlmSearch =', isLlmSearch, 'sequence =', thisSearch);
+      console.log('performSearch: isLlmSearch =', isLlmSearch, 'sequence =', thisSearch, 'mode =', searchMode);
 
       if (!query) {
         clearSearch();
@@ -3746,15 +3768,17 @@
 
       currentSearchQuery = query;
 
-      // Use server-side FTS5 search to find matching documents
-      // This properly handles special characters like dots, hyphens, etc.
+      // Use server-side FTS5 or semantic search to find matching documents
       let searchHits = [];
       try {
-        // Build search URL with optional type filter
-        let searchUrl = `/admin/api/visualizer/${COLLECTION}/search?q=${encodeURIComponent(query)}`;
+        // Build search URL with search mode and options
+        let searchUrl = `/admin/api/visualizer/${COLLECTION}/search?q=${encodeURIComponent(query)}&mode=${searchMode}`;
         if (typeFilter) {
           // Filter by type using the filter_by syntax
           searchUrl += `&filter_by=${encodeURIComponent('type:' + typeFilter)}`;
+        }
+        if (searchMode === 'semantic') {
+          searchUrl += `&min_score=${minScore}`;
         }
         const response = await fetch(searchUrl);
         const result = await response.json();
@@ -4282,6 +4306,62 @@
 
       // Re-render once at the end to show all expanded hierarchy
       renderFilteredBranes();
+    }
+
+    // Toggle visibility of semantic search options based on search mode
+    function onSearchModeChange() {
+      const mode = document.getElementById('search-mode').value;
+      const semanticOptions = document.getElementById('semantic-options');
+      const embedSection = document.getElementById('embed-section');
+
+      if (mode === 'semantic') {
+        semanticOptions.style.display = 'block';
+        embedSection.style.display = 'block';
+      } else {
+        semanticOptions.style.display = 'none';
+        embedSection.style.display = 'none';
+      }
+    }
+
+    // Embed all documents in the current collection for semantic search
+    async function embedAllDocuments() {
+      const button = event.target;
+      const originalText = button.textContent;
+      button.disabled = true;
+      button.textContent = '⏳ Embedding...';
+
+      try {
+        // Get current snapshot ID if viewing a specific snapshot
+        const snapshotId = currentSnapshotId || null;
+
+        const response = await fetch(`/admin/api/visualizer/${COLLECTION}/embed`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ snapshot_id: snapshotId })
+        });
+
+        const result = await response.json();
+
+        if (result.error) {
+          alert('Embedding failed: ' + result.error);
+          button.textContent = '❌ Failed - Retry';
+        } else {
+          const msg = `Embedded ${result.embedded} documents` +
+                      (result.skipped > 0 ? ` (${result.skipped} already embedded)` : '');
+          button.textContent = '✅ ' + msg;
+          setTimeout(() => {
+            button.textContent = originalText;
+            button.disabled = false;
+          }, 3000);
+          return;
+        }
+      } catch (err) {
+        console.error('Embed error:', err);
+        alert('Embedding failed: ' + err.message);
+        button.textContent = '❌ Failed - Retry';
+      }
+
+      button.disabled = false;
     }
 
     function clearSearch() {

@@ -9,6 +9,10 @@ description = "BraneDB REST API server"
 name = "branedb"
 path = "src/main.rs"
 
+[features]
+default = []
+embeddings = ["branedb-core/embeddings"]
+
 [dependencies]
 branedb-core = { path = "../core" }
 tokio.workspace = true

@@ -55,6 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/visualizer/:collection/commit", post(visualizer_commit))
         .route("/api/visualizer/:collection/search", get(visualizer_search))
         .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
+        .route("/api/visualizer/:collection/embed", post(visualizer_embed))
         // LLM Chat API
         .route("/api/chat/:collection", post(chat_stream))
         // Static files
@@ -544,9 +545,24 @@ struct VisualizerSearchQuery {
     q: String,
     /// Optional filter to narrow results (e.g., "type:domain" or "type:[company,domain]")
     filter_by: Option<String>,
+    /// Search mode: "fts" (default) or "semantic"
+    #[serde(default)]
+    mode: SearchMode,
+    /// Minimum similarity score for semantic search (0.0 to 1.0, default 0.3)
+    min_score: Option<f32>,
+    /// Snapshot ID for point-in-time semantic search (None = current state)
+    snapshot_id: Option<String>,
 }
 
-/// Search documents for the visualizer using FTS5
+#[derive(Debug, Deserialize, Default, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum SearchMode {
+    #[default]
+    Fts,
+    Semantic,
+}
+
+/// Search documents for the visualizer using FTS5 or semantic search
 ///
 /// Returns matching document IDs so the visualizer can highlight them
 async fn visualizer_search(
@@ -556,14 +572,28 @@ async fn visualizer_search(
 ) -> Response {
     use branedb_core::SearchOptions;
 
-    let db = state.db.lock().unwrap();
+    let mut db = state.db.lock().unwrap();
 
     // Check if collection exists
     if db.get_collection(&collection).is_err() {
         return Json(json!({ "error": "Collection not found" })).into_response();
     }
 
-    // Search using FTS5 (handles special characters like dots, hyphens)
+    // Semantic search mode
+    #[cfg(feature = "embeddings")]
+    if query.mode == SearchMode::Semantic {
+        return semantic_search_handler(&mut db, &collection, &query).into_response();
+    }
+
+    #[cfg(not(feature = "embeddings"))]
+    if query.mode == SearchMode::Semantic {
+        return Json(json!({
+            "error": "Semantic search not available (embeddings feature not enabled)"
+        }))
+        .into_response();
+    }
+
+    // FTS search (default)
     let options = SearchOptions {
         limit: Some(1000), // Return up to 1000 matching IDs
         filter_by: query.filter_by.clone(),
@@ -596,7 +626,8 @@ async fn visualizer_search(
             Json(json!({
                 "found": result.found,
                 "hits": hits,
-                "search_time_ms": result.search_time_ms
+                "search_time_ms": result.search_time_ms,
+                "mode": "fts"
             }))
             .into_response()
         }
@@ -605,6 +636,197 @@ async fn visualizer_search(
         }))
         .into_response(),
     }
+}
+
+/// Handle semantic search requests
+#[cfg(feature = "embeddings")]
+fn semantic_search_handler(
+    db: &mut branedb_core::Brane,
+    collection: &str,
+    query: &VisualizerSearchQuery,
+) -> axum::response::Json<serde_json::Value> {
+    use branedb_core::SemanticSearchOptions;
+    use std::time::Instant;
+
+    let start = Instant::now();
+
+    let options = SemanticSearchOptions {
+        limit: Some(100), // Semantic search is more expensive, limit results
+        min_score: query.min_score.or(Some(0.3)), // Default 0.3 similarity threshold
+        snapshot_id: query.snapshot_id.clone(),
+        ..Default::default()
+    };
+
+    let search_result = if let Some(snapshot_id) = &query.snapshot_id {
+        db.semantic_search_at(collection, &query.q, snapshot_id, &options)
+    } else {
+        db.semantic_search(collection, &query.q, &options)
+    };
+
+    match search_result {
+        Ok(results) => {
+            // Get first appearance dates for matched docs
+            let doc_ids: Vec<String> = results.iter().map(|h| h.doc_id.clone()).collect();
+            let first_dates = db
+                .get_first_appearance_dates(collection, &doc_ids)
+                .unwrap_or_default();
+
+            let hits: Vec<serde_json::Value> = results
+                .into_iter()
+                .map(|hit| {
+                    let first_appearance = first_dates.get(&hit.doc_id).copied();
+                    json!({
+                        "id": hit.doc_id,
+                        "score": hit.score,
+                        "document": hit.document,
+                        "first_appearance": first_appearance
+                    })
+                })
+                .collect();
+
+            let search_time_ms = start.elapsed().as_millis() as u64;
+
+            Json(json!({
+                "found": hits.len(),
+                "hits": hits,
+                "search_time_ms": search_time_ms,
+                "mode": "semantic"
+            }))
+        }
+        Err(e) => Json(json!({
+            "error": format!("Semantic search failed: {}", e),
+            "hint": "Ensure documents are embedded. Use the embed endpoint first."
+        })),
+    }
+}
+
+/// Request body for embedding documents
+#[derive(Debug, Deserialize)]
+struct EmbedRequest {
+    /// Snapshot ID to embed documents for
+    snapshot_id: String,
+    /// Optional list of specific document IDs to embed (if empty, embeds all)
+    doc_ids: Option<Vec<String>>,
+    /// Field to use for embedding content (default: uses all string fields)
+    content_field: Option<String>,
+}
+
+/// Embed documents for semantic search
+async fn visualizer_embed(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(request): Json<EmbedRequest>,
+) -> Response {
+    #[cfg(feature = "embeddings")]
+    {
+        let mut db = state.db.lock().unwrap();
+
+        // Check if collection exists
+        if db.get_collection(&collection).is_err() {
+            return Json(json!({ "error": "Collection not found" })).into_response();
+        }
+
+        // Get documents to embed
+        let docs_to_embed: Vec<(String, String)> = match &request.doc_ids {
+            Some(ids) => {
+                // Embed specific documents
+                ids.iter()
+                    .filter_map(|id| {
+                        db.get_document(&collection, id)
+                            .ok()
+                            .map(|doc| {
+                                let content = extract_content_for_embedding(&doc.data, &request.content_field);
+                                (id.clone(), content)
+                            })
+                    })
+                    .collect()
+            }
+            None => {
+                // Embed all documents in the snapshot
+                db.list_documents(&collection, 10000, 0)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|doc| {
+                        let content = extract_content_for_embedding(&doc.data, &request.content_field);
+                        (doc.id, content)
+                    })
+                    .collect()
+            }
+        };
+
+        if docs_to_embed.is_empty() {
+            return Json(json!({
+                "ok": true,
+                "embedded": 0,
+                "message": "No documents to embed"
+            }))
+            .into_response();
+        }
+
+        // Convert to the format expected by embed_documents_batch
+        let docs_refs: Vec<(&str, &str)> = docs_to_embed
+            .iter()
+            .map(|(id, content)| (id.as_str(), content.as_str()))
+            .collect();
+
+        match db.embed_documents_batch(&collection, &docs_refs, &request.snapshot_id) {
+            Ok(count) => Json(json!({
+                "ok": true,
+                "embedded": count,
+                "total": docs_to_embed.len(),
+                "message": format!("Embedded {} documents", count)
+            }))
+            .into_response(),
+            Err(e) => Json(json!({
+                "ok": false,
+                "error": format!("Embedding failed: {}", e)
+            }))
+            .into_response(),
+        }
+    }
+
+    #[cfg(not(feature = "embeddings"))]
+    Json(json!({
+        "ok": false,
+        "error": "Embeddings feature not enabled"
+    }))
+    .into_response()
+}
+
+/// Extract content from document for embedding
+#[cfg(feature = "embeddings")]
+fn extract_content_for_embedding(data: &serde_json::Value, content_field: &Option<String>) -> String {
+    use serde_json::Value;
+
+    if let Some(field) = content_field {
+        // Use specific field if provided
+        if let Some(Value::String(s)) = data.get(field) {
+            return s.clone();
+        }
+    }
+
+    // Otherwise concatenate all string fields
+    let mut parts = Vec::new();
+
+    if let Value::Object(map) = data {
+        // Prioritize certain fields
+        for field in &["name", "title", "label", "description", "content", "text"] {
+            if let Some(Value::String(s)) = map.get(*field) {
+                parts.push(s.clone());
+            }
+        }
+
+        // Add other string fields
+        for (key, value) in map {
+            if !["name", "title", "label", "description", "content", "text", "id", "type"].contains(&key.as_str()) {
+                if let Value::String(s) = value {
+                    parts.push(format!("{}: {}", key, s));
+                }
+            }
+        }
+    }
+
+    parts.join(" | ")
 }
 
 /// Query parameters for tree traversal

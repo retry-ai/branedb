@@ -31,9 +31,8 @@ tokio-stream = "0.1"
 futures = "0.3"
 
 # Embedding dependencies (optional)
-# Note: Using load-dynamic to avoid compile-time binary download
-# Users must set ORT_DYLIB_PATH environment variable at runtime
-ort = { version = "2.0.0-rc.9", default-features = false, features = ["load-dynamic", "ndarray"] }
+# Using download-binaries to automatically fetch and bundle ONNX Runtime
+ort = { version = "2.0.0-rc.9", default-features = false, features = ["download-binaries", "copy-dylibs", "ndarray", "tls-native"] }
 tokenizers = { version = "0.20", default-features = false, features = ["onig"] }
 ndarray = "0.17"
 hf-hub = "0.4"

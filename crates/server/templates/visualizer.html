@@ -2186,6 +2186,7 @@
             <select id="search-mode" onchange="onSearchModeChange()">
               <option value="fts" selected>Full-text (FTS)</option>
               <option value="semantic">Semantic (AI)</option>
+              <option value="temporal">Temporal (All History)</option>
             </select>
           </div>
           <div class="option-group" id="semantic-options" style="display: none;">
@@ -3785,10 +3786,13 @@
         }
         if (searchMode === 'semantic') {
           searchUrl += `&min_score=${minScore}`;
-          // Pass snapshot_id for temporal semantic search (point-in-time)
+          // Pass snapshot_id for point-in-time semantic search
           if (activeBraneId) {
             searchUrl += `&snapshot_id=${encodeURIComponent(activeBraneId)}`;
           }
+        } else if (searchMode === 'temporal') {
+          // Temporal mode searches ALL snapshots - just pass min_score
+          searchUrl += `&min_score=${minScore}`;
         }
         const response = await fetch(searchUrl);
         const result = await response.json();
@@ -4324,7 +4328,8 @@
       const semanticOptions = document.getElementById('semantic-options');
       const embedSection = document.getElementById('embed-section');
 
-      if (mode === 'semantic') {
+      // Show semantic options for both semantic and temporal modes
+      if (mode === 'semantic' || mode === 'temporal') {
         semanticOptions.style.display = 'block';
         embedSection.style.display = 'block';
       } else {

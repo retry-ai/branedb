@@ -43,6 +43,39 @@ pub use embeddings::{
     EmbeddingConfig, EmbeddingMode, SemanticSearchOptions, EMBEDDING_DIM,
 };
 
+/// Extract all text content from a JSON value for embedding
+#[cfg(feature = "embeddings")]
+fn extract_text_content(value: &serde_json::Value) -> String {
+    fn collect(v: &serde_json::Value, parts: &mut Vec<String>) {
+        match v {
+            serde_json::Value::String(s) => parts.push(s.clone()),
+            serde_json::Value::Object(map) => {
+                // Prioritize certain fields for better embedding quality
+                for field in &["name", "title", "label", "description", "content", "text"] {
+                    if let Some(serde_json::Value::String(s)) = map.get(*field) {
+                        parts.push(s.clone());
+                    }
+                }
+                // Then add other string values
+                for (key, val) in map {
+                    if !["name", "title", "label", "description", "content", "text", "id"].contains(&key.as_str()) {
+                        collect(val, parts);
+                    }
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                for item in arr {
+                    collect(item, parts);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut parts = Vec::new();
+    collect(value, &mut parts);
+    parts.join(" ")
+}
+
 /// BraneDB database instance
 pub struct Brane {
     storage: storage::Storage,
@@ -1112,6 +1145,185 @@ impl Brane {
 
         Ok(hits_with_docs)
     }
+
+    /// Embed all documents in a snapshot based on the delta (changed documents)
+    ///
+    /// This looks at what documents were created or modified in the snapshot's delta
+    /// and generates embeddings for them. Useful for batch embedding after imports.
+    #[cfg(feature = "embeddings")]
+    pub fn embed_snapshot(&mut self, collection: &str, snapshot_id: &str) -> Result<usize> {
+        // Get the snapshot to find its parent
+        let snapshot = self.storage.get_snapshot(collection, snapshot_id)?;
+
+        // Get documents at this snapshot that need embedding
+        let docs_to_embed: Vec<(String, String)> = if let Some(ref parent_id) = snapshot.parent_id {
+            // Get the delta to find changed documents
+            let delta = self.storage.get_delta(collection, parent_id, snapshot_id)?;
+
+            delta.changes
+                .into_iter()
+                .filter(|change| {
+                    matches!(change.operation, crate::temporal::DeltaOperation::Created | crate::temporal::DeltaOperation::Modified)
+                })
+                .filter_map(|change| {
+                    change.new_data.map(|data| {
+                        let content = extract_text_content(&data);
+                        (change.doc_id, content)
+                    })
+                })
+                .collect()
+        } else {
+            // No parent = first snapshot, embed all documents
+            self.storage
+                .list_documents_at_snapshot(collection, snapshot_id, 100000, 0)?
+                .into_iter()
+                .filter_map(|doc| {
+                    let id = doc.get("id")?.as_str()?.to_string();
+                    let content = extract_text_content(&doc);
+                    Some((id, content))
+                })
+                .collect()
+        };
+
+        if docs_to_embed.is_empty() {
+            return Ok(0);
+        }
+
+        let docs_refs: Vec<(&str, &str)> = docs_to_embed
+            .iter()
+            .map(|(id, content)| (id.as_str(), content.as_str()))
+            .collect();
+
+        self.embed_documents_batch(collection, &docs_refs, snapshot_id)
+    }
+
+    /// Commit a snapshot and automatically embed changed documents
+    ///
+    /// This is the recommended way to create snapshots when embeddings are enabled.
+    /// It commits the snapshot and then embeds all created/modified documents.
+    #[cfg(feature = "embeddings")]
+    pub fn commit_snapshot_and_embed(
+        &mut self,
+        collection: &str,
+        options: &crate::temporal::CommitSnapshotOptions,
+    ) -> Result<String> {
+        // First commit the snapshot
+        let snapshot_id = self.storage.commit_snapshot(collection, options)?;
+
+        // Then embed the changed documents
+        let _embedded = self.embed_snapshot(collection, &snapshot_id)?;
+
+        Ok(snapshot_id)
+    }
+
+    /// Semantic search across ALL snapshots (full temporal search)
+    ///
+    /// This searches the entire history, returning documents with temporal context
+    /// including when they first appeared and in which snapshots they match.
+    #[cfg(feature = "embeddings")]
+    pub fn semantic_search_all(
+        &mut self,
+        collection: &str,
+        query: &str,
+        options: &embeddings::SemanticSearchOptions,
+    ) -> Result<Vec<TemporalSemanticSearchHit>> {
+        use std::collections::HashMap;
+
+        // Initialize embedder
+        self.init_embedder()?;
+
+        // Embed the query
+        let query_embedding = {
+            let mut embedder = self.embedder.as_ref().unwrap().borrow_mut();
+            embedder.encode(query)?
+        };
+
+        // Get all snapshots
+        let snapshots = self.storage.list_snapshots(collection, None, 10000, 0)?;
+        if snapshots.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Collect hits across all snapshots
+        // doc_id -> (best_score, first_snapshot_id, first_timestamp, matching_snapshots)
+        let mut doc_hits: HashMap<String, (f32, String, i64, Vec<String>)> = HashMap::new();
+        let min_score = options.min_score.unwrap_or(0.0);
+
+        for snapshot in &snapshots {
+            let embeddings = self.storage.get_embeddings_at_snapshot(collection, &snapshot.id)?;
+
+            for (doc_id, embedding_bytes) in embeddings {
+                let doc_embedding = embeddings::deserialize_embedding(&embedding_bytes);
+                let score = embeddings::cosine_similarity(&query_embedding, &doc_embedding);
+
+                if score >= min_score {
+                    let entry = doc_hits.entry(doc_id.clone()).or_insert_with(|| {
+                        (score, snapshot.id.clone(), snapshot.created_at, vec![])
+                    });
+
+                    // Update best score if this is higher
+                    if score > entry.0 {
+                        entry.0 = score;
+                    }
+
+                    // Track this snapshot as a match
+                    entry.3.push(snapshot.id.clone());
+                }
+            }
+        }
+
+        // Convert to results
+        let mut hits: Vec<TemporalSemanticSearchHit> = doc_hits
+            .into_iter()
+            .map(|(doc_id, (score, first_snapshot, first_timestamp, matching_snapshots))| {
+                // Get the document from the most recent matching snapshot
+                let latest_snapshot = matching_snapshots.last().cloned();
+                let document = latest_snapshot.as_ref().and_then(|sid| {
+                    self.storage
+                        .get_document_at_snapshot(collection, &doc_id, sid)
+                        .ok()
+                        .flatten()
+                });
+
+                TemporalSemanticSearchHit {
+                    doc_id,
+                    score,
+                    document,
+                    first_appearance: first_snapshot,
+                    first_timestamp,
+                    matching_snapshots,
+                }
+            })
+            .collect();
+
+        // Sort by score descending
+        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+
+        // Apply pagination
+        let offset = options.offset.unwrap_or(0);
+        let limit = options.limit.unwrap_or(10);
+        let hits: Vec<_> = hits.into_iter().skip(offset).take(limit).collect();
+
+        Ok(hits)
+    }
+}
+
+/// Result from temporal semantic search (across all snapshots)
+#[cfg(feature = "embeddings")]
+#[derive(Debug, Clone)]
+pub struct TemporalSemanticSearchHit {
+    /// Document ID
+    pub doc_id: String,
+    /// Best similarity score across all snapshots
+    pub score: f32,
+    /// Document data from most recent matching snapshot
+    pub document: Option<serde_json::Value>,
+    /// First snapshot where this document matched
+    pub first_appearance: String,
+    /// Timestamp of first appearance
+    pub first_timestamp: i64,
+    /// All snapshots where this document matched
+    pub matching_snapshots: Vec<String>,
 }
 
 /// Result from semantic search

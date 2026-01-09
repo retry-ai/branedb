@@ -559,7 +559,10 @@ struct VisualizerSearchQuery {
 enum SearchMode {
     #[default]
     Fts,
+    /// Semantic search at current/specified snapshot
     Semantic,
+    /// Semantic search across ALL snapshots (full temporal)
+    Temporal,
 }
 
 /// Search documents for the visualizer using FTS5 or semantic search
@@ -579,14 +582,20 @@ async fn visualizer_search(
         return Json(json!({ "error": "Collection not found" })).into_response();
     }
 
-    // Semantic search mode
+    // Semantic search mode (single snapshot)
     #[cfg(feature = "embeddings")]
     if query.mode == SearchMode::Semantic {
         return semantic_search_handler(&mut db, &collection, &query).into_response();
     }
 
+    // Temporal semantic search mode (all snapshots)
+    #[cfg(feature = "embeddings")]
+    if query.mode == SearchMode::Temporal {
+        return temporal_search_handler(&mut db, &collection, &query).into_response();
+    }
+
     #[cfg(not(feature = "embeddings"))]
-    if query.mode == SearchMode::Semantic {
+    if query.mode == SearchMode::Semantic || query.mode == SearchMode::Temporal {
         return Json(json!({
             "error": "Semantic search not available (embeddings feature not enabled)"
         }))
@@ -696,6 +705,57 @@ fn semantic_search_handler(
         Err(e) => Json(json!({
             "error": format!("Semantic search failed: {}", e),
             "hint": "Ensure documents are embedded. Use the embed endpoint first."
+        })),
+    }
+}
+
+/// Handle temporal semantic search requests (across all snapshots)
+#[cfg(feature = "embeddings")]
+fn temporal_search_handler(
+    db: &mut branedb_core::Brane,
+    collection: &str,
+    query: &VisualizerSearchQuery,
+) -> axum::response::Json<serde_json::Value> {
+    use branedb_core::SemanticSearchOptions;
+    use std::time::Instant;
+
+    let start = Instant::now();
+
+    let options = SemanticSearchOptions {
+        limit: Some(100),
+        min_score: query.min_score.or(Some(0.3)),
+        ..Default::default()
+    };
+
+    match db.semantic_search_all(collection, &query.q, &options) {
+        Ok(results) => {
+            let hits: Vec<serde_json::Value> = results
+                .into_iter()
+                .map(|hit| {
+                    json!({
+                        "id": hit.doc_id,
+                        "score": hit.score,
+                        "document": hit.document,
+                        "first_appearance": hit.first_timestamp,
+                        "first_snapshot": hit.first_appearance,
+                        "matching_snapshots": hit.matching_snapshots,
+                        "snapshot_count": hit.matching_snapshots.len()
+                    })
+                })
+                .collect();
+
+            let search_time_ms = start.elapsed().as_millis() as u64;
+
+            Json(json!({
+                "found": hits.len(),
+                "hits": hits,
+                "search_time_ms": search_time_ms,
+                "mode": "temporal"
+            }))
+        }
+        Err(e) => Json(json!({
+            "error": format!("Temporal search failed: {}", e),
+            "hint": "Ensure documents are embedded across all snapshots."
         })),
     }
 }

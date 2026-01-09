@@ -36,4 +36,4 @@ futures = "0.3"
 ort = { version = "2.0.0-rc.9", default-features = false, features = ["load-dynamic", "ndarray"] }
 tokenizers = { version = "0.20", default-features = false, features = ["onig"] }
 ndarray = "0.17"
-hf-hub = "0.3"
+hf-hub = "0.4"

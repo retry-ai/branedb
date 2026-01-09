@@ -4332,7 +4332,7 @@
 
       try {
         // Get current snapshot ID if viewing a specific snapshot
-        const snapshotId = currentSnapshotId || null;
+        const snapshotId = activeBraneId || null;
 
         const response = await fetch(`/admin/api/visualizer/${COLLECTION}/embed`, {
           method: 'POST',

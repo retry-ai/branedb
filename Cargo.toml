@@ -32,8 +32,7 @@ futures = "0.3"
 
 # Embedding dependencies (optional)
 # Using load-dynamic to load ONNX Runtime at runtime (auto-downloaded)
-# Pin to rc.9 which works with ONNX Runtime 1.20.1
-ort = { version = "=2.0.0-rc.9", default-features = false, features = ["ndarray", "load-dynamic"] }
+ort = { version = "2.0.0-rc.8", default-features = false, features = ["ndarray", "load-dynamic"] }
 zip = "2.2"
 flate2 = "1.0"
 tar = "0.4"

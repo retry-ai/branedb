@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::Once;
 use tokenizers::Tokenizer;
 
-/// ONNX Runtime version to download
-const ORT_VERSION: &str = "1.20.1";
+/// ONNX Runtime version to download (compatible with ort 2.0.0-rc.8)
+const ORT_VERSION: &str = "1.19.2";
 
 /// Ensure ONNX Runtime is initialized exactly once
 static ORT_INIT: Once = Once::new();
@@ -28,7 +28,7 @@ fn get_ort_download_info() -> Result<(&'static str, &'static str, &'static str)>
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
         Ok((
-            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-win-x64-", "1.20.1", ".zip"),
+            "https://github.com/microsoft/onnxruntime/releases/download/v1.19.2/onnxruntime-win-x64-1.19.2.zip",
             "onnxruntime.dll",
             "zip",
         ))
@@ -36,24 +36,24 @@ fn get_ort_download_info() -> Result<(&'static str, &'static str, &'static str)>
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         Ok((
-            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-linux-x64-", "1.20.1", ".tgz"),
-            "libonnxruntime.so",
+            "https://github.com/microsoft/onnxruntime/releases/download/v1.19.2/onnxruntime-linux-x64-1.19.2.tgz",
+            "libonnxruntime.so.1.19.2",
             "tgz",
         ))
     }
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     {
         Ok((
-            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-osx-x86_64-", "1.20.1", ".tgz"),
-            "libonnxruntime.dylib",
+            "https://github.com/microsoft/onnxruntime/releases/download/v1.19.2/onnxruntime-osx-x86_64-1.19.2.tgz",
+            "libonnxruntime.1.19.2.dylib",
             "tgz",
         ))
     }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
         Ok((
-            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-osx-arm64-", "1.20.1", ".tgz"),
-            "libonnxruntime.dylib",
+            "https://github.com/microsoft/onnxruntime/releases/download/v1.19.2/onnxruntime-osx-arm64-1.19.2.tgz",
+            "libonnxruntime.1.19.2.dylib",
             "tgz",
         ))
     }
@@ -144,7 +144,7 @@ fn extract_zip(data: &[u8], cache_dir: &PathBuf, lib_filename: &str) -> Result<(
             .map_err(|e| Error::EmbeddingError(format!("Failed to read zip entry: {}", e)))?;
 
         let name = file.name().to_string();
-        if name.ends_with(lib_filename) {
+        if name.ends_with(lib_filename) || name.ends_with("onnxruntime.dll") {
             let mut contents = Vec::new();
             file.read_to_end(&mut contents)
                 .map_err(|e| Error::EmbeddingError(format!("Failed to read library from zip: {}", e)))?;
@@ -184,7 +184,8 @@ fn extract_tgz(data: &[u8], cache_dir: &PathBuf, lib_filename: &str) -> Result<(
             .map_err(|e| Error::EmbeddingError(format!("Failed to get entry path: {}", e)))?;
 
         let path_str = path.to_string_lossy();
-        if path_str.ends_with(lib_filename) || path_str.contains(&format!("/{}", lib_filename)) {
+        // Match the versioned library file
+        if path_str.contains("libonnxruntime.so") || path_str.contains("libonnxruntime.1") || path_str.contains("libonnxruntime.dylib") {
             let mut contents = Vec::new();
             entry
                 .read_to_end(&mut contents)
@@ -363,7 +364,7 @@ impl Embedder {
         let has_token_type_ids = session
             .inputs()
             .iter()
-            .any(|i: &ort::value::Outlet| i.name() == "token_type_ids");
+            .any(|i| i.name() == "token_type_ids");
 
         // Load tokenizer
         let tokenizer = Tokenizer::from_file(tokenizer_path)
@@ -448,16 +449,18 @@ impl Embedder {
         // Shape: [batch_size, seq_len, hidden_size]
         // First try "last_hidden_state", then fall back to first output
         let output_array: Array3<f32> = if let Some(output) = outputs.get("last_hidden_state") {
-            let arr = output
-                .try_extract_array::<f32>()
+            let (shape, data) = output
+                .try_extract_tensor::<f32>()
                 .map_err(|e| Error::EmbeddingError(format!("Failed to extract output tensor: {}", e)))?;
-            if arr.shape().len() != 3 {
+            let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
+            if dims.len() != 3 {
                 return Err(Error::EmbeddingError(format!(
                     "Expected 3D output tensor, got {}D",
-                    arr.shape().len()
+                    dims.len()
                 )));
             }
-            arr.to_owned()
+            ndarray::ArrayD::from_shape_vec(ndarray::IxDyn(&dims), data.to_vec())
+                .map_err(|e| Error::EmbeddingError(format!("Failed to create array: {}", e)))?
                 .into_dimensionality()
                 .map_err(|e| Error::EmbeddingError(format!("Failed to reshape output: {}", e)))?
         } else {
@@ -466,16 +469,18 @@ impl Embedder {
                 .iter()
                 .next()
                 .ok_or_else(|| Error::EmbeddingError("No output from model".to_string()))?;
-            let arr = first_output
-                .try_extract_array::<f32>()
+            let (shape, data) = first_output
+                .try_extract_tensor::<f32>()
                 .map_err(|e| Error::EmbeddingError(format!("Failed to extract output tensor: {}", e)))?;
-            if arr.shape().len() != 3 {
+            let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
+            if dims.len() != 3 {
                 return Err(Error::EmbeddingError(format!(
                     "Expected 3D output tensor, got {}D",
-                    arr.shape().len()
+                    dims.len()
                 )));
             }
-            arr.to_owned()
+            ndarray::ArrayD::from_shape_vec(ndarray::IxDyn(&dims), data.to_vec())
+                .map_err(|e| Error::EmbeddingError(format!("Failed to create array: {}", e)))?
                 .into_dimensionality()
                 .map_err(|e| Error::EmbeddingError(format!("Failed to reshape output: {}", e)))?
         };

@@ -6,7 +6,7 @@
 //! Enable with the `embeddings` feature flag.
 
 use crate::error::{Error, Result};
-use hf_hub::api::sync::{Api, ApiBuilder};
+use hf_hub::api::sync::ApiBuilder;
 use ndarray::{Array1, Array2, Array3};
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
@@ -134,7 +134,7 @@ impl Embedder {
         let has_token_type_ids = session
             .inputs()
             .iter()
-            .any(|i| i.name() == "token_type_ids");
+            .any(|i: &ort::value::Outlet| i.name() == "token_type_ids");
 
         // Load tokenizer
         let tokenizer = Tokenizer::from_file(tokenizer_path)

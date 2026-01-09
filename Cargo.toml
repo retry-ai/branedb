@@ -31,8 +31,13 @@ tokio-stream = "0.1"
 futures = "0.3"
 
 # Embedding dependencies (optional)
-# Using download-binaries to automatically fetch and bundle ONNX Runtime
-ort = { version = "2.0.0-rc.9", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "ndarray", "tls-native"] }
+# Using load-dynamic to load ONNX Runtime at runtime (auto-downloaded)
+ort = { version = "2.0.0-rc.9", default-features = false, features = ["ndarray", "load-dynamic"] }
+zip = "2.2"
+flate2 = "1.0"
+tar = "0.4"
+dirs-next = "2.0"
+ureq = { version = "2.9" }
 tokenizers = { version = "0.20", default-features = false, features = ["onig"] }
 ndarray = "0.17"
 hf-hub = "0.4"

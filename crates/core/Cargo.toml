@@ -7,7 +7,7 @@ description = "BraneDB core library"
 
 [features]
 default = []
-embeddings = ["ort", "tokenizers", "ndarray", "hf-hub", "sha2", "hex"]
+embeddings = ["ort", "tokenizers", "ndarray", "hf-hub", "sha2", "hex", "zip", "ureq", "flate2", "tar", "dirs-next"]
 
 [dependencies]
 rusqlite.workspace = true
@@ -24,3 +24,8 @@ ndarray = { workspace = true, optional = true }
 hf-hub = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
+dirs-next = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }

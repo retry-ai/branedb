@@ -39,8 +39,9 @@ pub use temporal::{
 
 #[cfg(feature = "embeddings")]
 pub use embeddings::{
-    cosine_similarity, content_hash, deserialize_embedding, serialize_embedding, Embedder,
-    EmbeddingConfig, EmbeddingMode, SemanticSearchOptions, EMBEDDING_DIM,
+    cosine_similarity, content_hash, deserialize_embedding, ensure_onnx_runtime_initialized,
+    serialize_embedding, Embedder, EmbeddingConfig, EmbeddingMode, SemanticSearchOptions,
+    EMBEDDING_DIM,
 };
 
 /// Extract all text content from a JSON value for embedding

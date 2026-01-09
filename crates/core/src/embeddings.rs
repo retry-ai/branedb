@@ -11,8 +11,234 @@ use ndarray::{Array1, Array2, Array3};
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::PathBuf;
+use std::sync::Once;
 use tokenizers::Tokenizer;
+
+/// ONNX Runtime version to download
+const ORT_VERSION: &str = "1.20.1";
+
+/// Ensure ONNX Runtime is initialized exactly once
+static ORT_INIT: Once = Once::new();
+static mut ORT_INIT_ERROR: Option<String> = None;
+
+/// Get the platform-specific ONNX Runtime download URL and library filename
+fn get_ort_download_info() -> Result<(&'static str, &'static str, &'static str)> {
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        Ok((
+            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-win-x64-", "1.20.1", ".zip"),
+            "onnxruntime.dll",
+            "zip",
+        ))
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        Ok((
+            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-linux-x64-", "1.20.1", ".tgz"),
+            "libonnxruntime.so",
+            "tgz",
+        ))
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        Ok((
+            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-osx-x86_64-", "1.20.1", ".tgz"),
+            "libonnxruntime.dylib",
+            "tgz",
+        ))
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        Ok((
+            concat!("https://github.com/microsoft/onnxruntime/releases/download/v", "1.20.1", "/onnxruntime-osx-arm64-", "1.20.1", ".tgz"),
+            "libonnxruntime.dylib",
+            "tgz",
+        ))
+    }
+    #[cfg(not(any(
+        all(target_os = "windows", target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64"),
+    )))]
+    {
+        Err(Error::EmbeddingError(
+            "Unsupported platform for automatic ONNX Runtime download".to_string(),
+        ))
+    }
+}
+
+/// Get the cache directory for ONNX Runtime
+fn get_ort_cache_dir() -> Result<PathBuf> {
+    let cache_dir = dirs_next::cache_dir()
+        .or_else(|| dirs_next::home_dir().map(|h| h.join(".cache")))
+        .ok_or_else(|| Error::EmbeddingError("Could not determine cache directory".to_string()))?;
+
+    let ort_dir = cache_dir.join("branedb").join("onnxruntime").join(ORT_VERSION);
+    Ok(ort_dir)
+}
+
+/// Download and extract ONNX Runtime if not already present
+fn ensure_ort_available() -> Result<PathBuf> {
+    let (download_url, lib_filename, archive_type) = get_ort_download_info()?;
+    let cache_dir = get_ort_cache_dir()?;
+    let lib_path = cache_dir.join(lib_filename);
+
+    // Check if already downloaded
+    if lib_path.exists() {
+        return Ok(lib_path);
+    }
+
+    // Create cache directory
+    std::fs::create_dir_all(&cache_dir)
+        .map_err(|e| Error::EmbeddingError(format!("Failed to create cache directory: {}", e)))?;
+
+    eprintln!("Downloading ONNX Runtime {} ...", ORT_VERSION);
+
+    // Download the archive using ureq (blocking, doesn't conflict with tokio)
+    let response = ureq::get(download_url)
+        .call()
+        .map_err(|e| Error::EmbeddingError(format!("Failed to download ONNX Runtime: {}", e)))?;
+
+    // Read the response body into bytes
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .read_to_end(&mut bytes)
+        .map_err(|e| Error::EmbeddingError(format!("Failed to read download response: {}", e)))?;
+
+    eprintln!("Extracting ONNX Runtime...");
+
+    // Extract based on archive type
+    if archive_type == "zip" {
+        extract_zip(&bytes, &cache_dir, lib_filename)?;
+    } else {
+        extract_tgz(&bytes, &cache_dir, lib_filename)?;
+    }
+
+    if !lib_path.exists() {
+        return Err(Error::EmbeddingError(format!(
+            "ONNX Runtime library not found after extraction: {}",
+            lib_path.display()
+        )));
+    }
+
+    eprintln!("ONNX Runtime {} ready", ORT_VERSION);
+    Ok(lib_path)
+}
+
+/// Extract library from zip archive (Windows)
+fn extract_zip(data: &[u8], cache_dir: &PathBuf, lib_filename: &str) -> Result<()> {
+    use std::io::Cursor;
+
+    let cursor = Cursor::new(data);
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| Error::EmbeddingError(format!("Failed to open zip archive: {}", e)))?;
+
+    // Find and extract the library file
+    for i in 0..archive.len() {
+        let mut file = archive
+            .by_index(i)
+            .map_err(|e| Error::EmbeddingError(format!("Failed to read zip entry: {}", e)))?;
+
+        let name = file.name().to_string();
+        if name.ends_with(lib_filename) {
+            let mut contents = Vec::new();
+            file.read_to_end(&mut contents)
+                .map_err(|e| Error::EmbeddingError(format!("Failed to read library from zip: {}", e)))?;
+
+            let dest_path = cache_dir.join(lib_filename);
+            std::fs::write(&dest_path, &contents)
+                .map_err(|e| Error::EmbeddingError(format!("Failed to write library: {}", e)))?;
+
+            return Ok(());
+        }
+    }
+
+    Err(Error::EmbeddingError(format!(
+        "Library {} not found in zip archive",
+        lib_filename
+    )))
+}
+
+/// Extract library from tgz archive (Linux/macOS)
+fn extract_tgz(data: &[u8], cache_dir: &PathBuf, lib_filename: &str) -> Result<()> {
+    use std::io::Cursor;
+
+    let cursor = Cursor::new(data);
+    let gz = flate2::read::GzDecoder::new(cursor);
+    let mut archive = tar::Archive::new(gz);
+
+    let entries = archive
+        .entries()
+        .map_err(|e| Error::EmbeddingError(format!("Failed to read tar archive: {}", e)))?;
+
+    for entry in entries {
+        let mut entry = entry
+            .map_err(|e| Error::EmbeddingError(format!("Failed to read tar entry: {}", e)))?;
+
+        let path = entry
+            .path()
+            .map_err(|e| Error::EmbeddingError(format!("Failed to get entry path: {}", e)))?;
+
+        let path_str = path.to_string_lossy();
+        if path_str.ends_with(lib_filename) || path_str.contains(&format!("/{}", lib_filename)) {
+            let mut contents = Vec::new();
+            entry
+                .read_to_end(&mut contents)
+                .map_err(|e| Error::EmbeddingError(format!("Failed to read library from tar: {}", e)))?;
+
+            let dest_path = cache_dir.join(lib_filename);
+            std::fs::write(&dest_path, &contents)
+                .map_err(|e| Error::EmbeddingError(format!("Failed to write library: {}", e)))?;
+
+            return Ok(());
+        }
+    }
+
+    Err(Error::EmbeddingError(format!(
+        "Library {} not found in tar archive",
+        lib_filename
+    )))
+}
+
+/// Initialize ONNX Runtime with auto-download support
+/// Must be called before creating any ONNX sessions
+pub fn init_onnx_runtime() -> Result<()> {
+    // Check if already set via environment
+    if std::env::var("ORT_DYLIB_PATH").is_ok() {
+        return Ok(());
+    }
+
+    let lib_path = ensure_ort_available()?;
+
+    // Set the environment variable for ort to find the library
+    std::env::set_var("ORT_DYLIB_PATH", &lib_path);
+
+    Ok(())
+}
+
+/// Initialize ONNX Runtime once, returning any error that occurred
+pub fn ensure_onnx_runtime_initialized() -> Result<()> {
+    ORT_INIT.call_once(|| {
+        if let Err(e) = init_onnx_runtime() {
+            unsafe {
+                ORT_INIT_ERROR = Some(e.to_string());
+            }
+        }
+    });
+
+    // Check if initialization failed
+    unsafe {
+        if let Some(ref err) = ORT_INIT_ERROR {
+            return Err(Error::EmbeddingError(err.clone()));
+        }
+    }
+
+    Ok(())
+}
 
 /// Default embedding model from HuggingFace
 const DEFAULT_MODEL_REPO: &str = "sentence-transformers/all-MiniLM-L6-v2";
@@ -86,6 +312,9 @@ impl Embedder {
     /// If `model_path` is None, downloads all-MiniLM-L6-v2 from HuggingFace Hub
     /// to the default cache directory (~/.cache/huggingface/hub/).
     pub fn new(model_path: Option<&str>) -> Result<Self> {
+        // Ensure ONNX Runtime is available (auto-download if needed)
+        ensure_onnx_runtime_initialized()?;
+
         let (onnx_path, tokenizer_path) = match model_path {
             Some(path) => {
                 let base = PathBuf::from(path);

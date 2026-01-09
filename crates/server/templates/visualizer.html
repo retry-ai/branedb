@@ -3785,6 +3785,10 @@
         }
         if (searchMode === 'semantic') {
           searchUrl += `&min_score=${minScore}`;
+          // Pass snapshot_id for temporal semantic search (point-in-time)
+          if (activeBraneId) {
+            searchUrl += `&snapshot_id=${encodeURIComponent(activeBraneId)}`;
+          }
         }
         const response = await fetch(searchUrl);
         const result = await response.json();

@@ -801,6 +801,57 @@ impl Brane {
     pub fn get_all_embeddings(&self, collection: &str) -> Result<Vec<(String, Vec<f32>)>> {
         self.storage.get_all_embeddings(collection)
     }
+
+    /// Semantic search using vector similarity
+    ///
+    /// Builds an HNSW index on-demand and searches for nearest neighbors.
+    /// Optionally filters results using the same filter syntax as FTS search.
+    ///
+    /// Returns a list of (entity_id, similarity_score) pairs sorted by score descending.
+    pub fn search_semantic(
+        &self,
+        collection: &str,
+        query_embedding: &[f32],
+        k: usize,
+        filter_by: Option<&str>,
+    ) -> Result<Vec<(String, f32)>> {
+        use crate::filter::FilterOp;
+        use crate::hnsw::{EmbeddingIndex, HnswConfig};
+
+        // Get all embeddings
+        let embeddings = self.get_all_embeddings(collection)?;
+        if embeddings.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Build HNSW index
+        let index = EmbeddingIndex::build_from_embeddings(collection, &embeddings, HnswConfig::default())?;
+
+        // Search (request more than k if we need to filter)
+        let search_k = if filter_by.is_some() { k * 10 } else { k };
+        let results = index.search(query_embedding, search_k, None);
+
+        // Apply filter if specified
+        if let Some(filter_str) = filter_by {
+            let filter = FilterOp::parse(filter_str)
+                .map_err(|e| Error::InvalidSchema(format!("Invalid filter: {}", e)))?;
+            let mut filtered = Vec::new();
+            for (id, score) in results {
+                // Check if document matches filter
+                if let Ok(doc) = self.get_document(collection, &id) {
+                    if filter.matches(&doc.data) {
+                        filtered.push((id, score));
+                        if filtered.len() >= k {
+                            break;
+                        }
+                    }
+                }
+            }
+            Ok(filtered)
+        } else {
+            Ok(results.into_iter().take(k).collect())
+        }
+    }
 }
 
 #[cfg(test)]

@@ -100,6 +100,17 @@ async fn main() {
                 .delete(delete_document)
                 .patch(update_document),
         )
+        // Embeddings (Semantic Search)
+        .route(
+            "/collections/:collection/embeddings/:id",
+            get(get_embedding)
+                .put(store_embedding)
+                .delete(delete_embedding),
+        )
+        .route(
+            "/collections/:collection/search/semantic",
+            post(semantic_search),
+        )
         // Graph
         .route("/collections/:collection/graph/expand", post(graph_expand))
         .route(
@@ -401,6 +412,92 @@ async fn import_documents(
         "failed": result.failed,
         "import_time_ms": result.import_time_ms,
         "errors": errors
+    })))
+}
+
+// Embeddings (Semantic Search)
+#[derive(Deserialize)]
+struct StoreEmbeddingBody {
+    embedding: Vec<f32>,
+    model_name: Option<String>,
+}
+
+async fn store_embedding(
+    State(state): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+    Json(body): Json<StoreEmbeddingBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    let dimensions = body.embedding.len();
+    db.store_embedding_with_model(&collection, &id, &body.embedding, body.model_name.as_deref())?;
+    Ok(Json(json!({ "ok": true, "id": id, "dimensions": dimensions })))
+}
+
+async fn get_embedding(
+    State(state): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    let result = db.get_embedding(&collection, &id)?;
+    match result {
+        Some(embedding) => {
+            let dimensions = embedding.len();
+            Ok(Json(json!({
+                "id": id,
+                "embedding": embedding,
+                "dimensions": dimensions
+            })))
+        }
+        None => Err(AppError(branedb_core::Error::NotFound(format!(
+            "Embedding not found for '{}'",
+            id
+        )))),
+    }
+}
+
+async fn delete_embedding(
+    State(state): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    db.delete_embedding(&collection, &id)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct SemanticSearchBody {
+    embedding: Vec<f32>,
+    k: Option<usize>,
+    filter_by: Option<String>,
+}
+
+async fn semantic_search(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(body): Json<SemanticSearchBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    let start = std::time::Instant::now();
+
+    let k = body.k.unwrap_or(10);
+    let results = db.search_semantic(&collection, &body.embedding, k, body.filter_by.as_deref())?;
+
+    let search_time_ms = start.elapsed().as_millis() as u64;
+
+    // Fetch documents for each result
+    let mut hits = Vec::new();
+    for (id, score) in results {
+        let doc = db.get_document(&collection, &id).ok();
+        hits.push(json!({
+            "id": id,
+            "score": score,
+            "document": doc.map(|d| d.data)
+        }));
+    }
+
+    Ok(Json(json!({
+        "hits": hits,
+        "search_time_ms": search_time_ms
     })))
 }
 

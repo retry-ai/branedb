@@ -19,6 +19,7 @@ use tower_http::services::ServeDir;
 
 use super::templates::*;
 use crate::auth::{Operation, ScopedToken, TokenScope};
+use crate::embeddings::{EmbeddingConfig, EmbeddingProvider, EmbeddingService};
 use crate::llm::{ChatMessage, ChatRequest, ChatEvent, GeminiClient, ToolCall, ToolResult};
 use crate::AppState;
 
@@ -744,17 +745,6 @@ async fn visualizer_semantic_search_text(
 ) -> Response {
     use branedb_core::{EmbeddingIndex, HnswConfig};
 
-    // Check for OpenAI API key
-    let api_key = match std::env::var("OPENAI_API_KEY") {
-        Ok(key) if !key.is_empty() => key,
-        _ => {
-            return Json(json!({
-                "error": "OPENAI_API_KEY environment variable not set",
-                "hint": "Set OPENAI_API_KEY to enable server-side embedding generation for semantic search."
-            })).into_response();
-        }
-    };
-
     // Get embeddings inside a block to ensure MutexGuard is dropped before await
     let embeddings_result: Result<(Vec<(String, Vec<f32>)>, usize), Response> = {
         let db = state.db.lock().unwrap();
@@ -790,9 +780,34 @@ async fn visualizer_semantic_search_text(
         Err(response) => return response,
     };
 
-    // Generate embedding for query text using OpenAI
-    let query_embedding = match generate_openai_embedding(&api_key, &req.query, stored_dims).await {
-        Ok(emb) => emb,
+    // Use shared embedding service or create one for this request
+    let embedding_service = match &state.embeddings {
+        Some(svc) => svc.clone(),
+        None => {
+            // Try to create one from env (for backward compatibility)
+            match EmbeddingService::from_env() {
+                Ok(svc) => svc,
+                Err(_) => {
+                    return Json(json!({
+                        "error": "Embedding service not configured",
+                        "hint": "Set OPENAI_API_KEY to enable server-side embedding generation for semantic search."
+                    })).into_response();
+                }
+            }
+        }
+    };
+
+    // Configure for expected dimensions
+    let config = EmbeddingConfig::new(
+        EmbeddingProvider::OpenAI,
+        embedding_service.model().to_string(),
+        std::env::var("OPENAI_API_KEY").unwrap_or_default(),
+    ).with_dimensions(stored_dims);
+    let service = EmbeddingService::new(config);
+
+    // Generate embedding for query text
+    let query_embedding = match service.embed(&req.query).await {
+        Ok(result) => result.embedding,
         Err(e) => {
             return Json(json!({
                 "error": format!("Failed to generate embedding: {}", e),
@@ -859,60 +874,6 @@ async fn visualizer_semantic_search_text(
         "embedding_count": embeddings.len(),
         "query": req.query
     })).into_response()
-}
-
-/// Generate an embedding using OpenAI's API
-async fn generate_openai_embedding(api_key: &str, text: &str, expected_dims: usize) -> Result<Vec<f32>, String> {
-    let client = reqwest::Client::new();
-
-    // Use text-embedding-3-small for 1536 dims, or ada-002 as fallback
-    let model = if expected_dims == 1536 {
-        "text-embedding-3-small"
-    } else if expected_dims == 3072 {
-        "text-embedding-3-large"
-    } else {
-        "text-embedding-3-small" // Default, may need dimension adjustment
-    };
-
-    let response = client
-        .post("https://api.openai.com/v1/embeddings")
-        .header("Authorization", format!("Bearer {}", api_key))
-        .header("Content-Type", "application/json")
-        .json(&serde_json::json!({
-            "input": text,
-            "model": model
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("HTTP request failed: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("OpenAI API error {}: {}", status, body));
-    }
-
-    let data: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse response: {}", e))?;
-
-    let embedding = data["data"][0]["embedding"]
-        .as_array()
-        .ok_or("Invalid response: missing embedding")?
-        .iter()
-        .map(|v| v.as_f64().unwrap_or(0.0) as f32)
-        .collect::<Vec<f32>>();
-
-    if embedding.len() != expected_dims {
-        return Err(format!(
-            "Dimension mismatch: OpenAI returned {} dims but stored embeddings have {}",
-            embedding.len(),
-            expected_dims
-        ));
-    }
-
-    Ok(embedding)
 }
 
 /// Query parameters for tree traversal

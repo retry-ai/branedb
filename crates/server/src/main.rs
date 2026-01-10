@@ -18,9 +18,11 @@ use tower_http::cors::CorsLayer;
 
 mod admin;
 mod auth;
+mod embeddings;
 mod llm;
 
 use auth::AuthState;
+use embeddings::EmbeddingService;
 use llm::LlmConfig;
 
 /// Shared application state
@@ -29,6 +31,7 @@ pub struct AppState {
     pub db: Arc<Mutex<Brane>>,
     pub auth: AuthState,
     pub llm: LlmConfig,
+    pub embeddings: Option<EmbeddingService>,
 }
 
 #[tokio::main]
@@ -65,10 +68,20 @@ async fn main() {
     } else {
         println!("LLM chat disabled (set BRANEDB_GEMINI_API_KEY to enable)");
     }
+
+    // Initialize embedding service if OPENAI_API_KEY is set
+    let embedding_service = EmbeddingService::try_from_env();
+    if let Some(ref svc) = embedding_service {
+        println!("Embedding service enabled with model: {}", svc.model());
+    } else {
+        println!("Embedding service disabled (set OPENAI_API_KEY to enable server-side embeddings)");
+    }
+
     let state = AppState {
         db: Arc::new(Mutex::new(db)),
         auth: auth_state.clone(),
         llm: llm_config,
+        embeddings: embedding_service,
     };
 
     // Build API routes
@@ -418,8 +431,14 @@ async fn import_documents(
 // Embeddings (Semantic Search)
 #[derive(Deserialize)]
 struct StoreEmbeddingBody {
-    embedding: Vec<f32>,
+    /// Raw embedding vector (BYOE - Bring Your Own Embeddings)
+    embedding: Option<Vec<f32>>,
+    /// Text to generate embedding from (requires OPENAI_API_KEY)
+    text: Option<String>,
+    /// Model name for tracking (used with raw embeddings)
     model_name: Option<String>,
+    /// Model to use for generation (used with text, default: text-embedding-3-small)
+    model: Option<String>,
 }
 
 async fn store_embedding(
@@ -427,10 +446,50 @@ async fn store_embedding(
     Path((collection, id)): Path<(String, String)>,
     Json(body): Json<StoreEmbeddingBody>,
 ) -> Result<Json<Value>, AppError> {
+    // Determine the embedding: either provided directly or generated from text
+    let (embedding, model_name) = match (body.embedding, body.text) {
+        // BYOE: Use provided embedding
+        (Some(emb), None) => (emb, body.model_name),
+
+        // Generate embedding from text
+        (None, Some(text)) => {
+            let service = state.embeddings.as_ref().ok_or_else(|| {
+                AppError(branedb_core::Error::InvalidOperation(
+                    "Embedding service not configured. Set OPENAI_API_KEY to enable text-to-embedding generation, or provide a raw embedding vector.".into()
+                ))
+            })?;
+
+            let result = service.embed(&text).await.map_err(|e| {
+                AppError(branedb_core::Error::InvalidOperation(format!(
+                    "Failed to generate embedding: {}",
+                    e
+                )))
+            })?;
+
+            (result.embedding, Some(result.model))
+        }
+
+        // Both provided - use raw embedding, ignore text
+        (Some(emb), Some(_)) => (emb, body.model_name),
+
+        // Neither provided - error
+        (None, None) => {
+            return Err(AppError(branedb_core::Error::InvalidOperation(
+                "Either 'embedding' (raw vector) or 'text' (to generate embedding) must be provided".into()
+            )));
+        }
+    };
+
+    let dimensions = embedding.len();
     let db = state.db.lock().unwrap();
-    let dimensions = body.embedding.len();
-    db.store_embedding_with_model(&collection, &id, &body.embedding, body.model_name.as_deref())?;
-    Ok(Json(json!({ "ok": true, "id": id, "dimensions": dimensions })))
+    db.store_embedding_with_model(&collection, &id, &embedding, model_name.as_deref())?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "id": id,
+        "dimensions": dimensions,
+        "model": model_name
+    })))
 }
 
 async fn get_embedding(

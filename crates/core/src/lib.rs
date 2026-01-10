@@ -10,9 +10,11 @@ pub mod error;
 pub mod facet;
 pub mod filter;
 pub mod graph;
+pub mod hnsw;
 pub mod pagerank;
 pub mod path;
 pub mod search;
+pub mod semantic;
 pub mod storage;
 pub mod temporal;
 
@@ -33,6 +35,10 @@ pub use temporal::{
     ExpandWithHistoryOptions, GhostNode, Report, Snapshot, SnapshotNodeState, TemporalConfig,
     TemporalSubgraph, TimelineEntry,
 };
+
+// Semantic search
+pub use hnsw::{EmbeddingIndex, HnswConfig};
+pub use semantic::{SemanticHit, SemanticSearchOptions, SemanticSearchResult};
 
 /// BraneDB database instance
 pub struct Brane {
@@ -725,6 +731,67 @@ impl Brane {
     ) -> Result<TemporalSubgraph> {
         self.storage
             .expand_with_history(collection, seed_ids, options)
+    }
+
+    // ==========================================
+    // Semantic Search (Vector Embeddings)
+    // ==========================================
+
+    /// Store an embedding for an entity
+    ///
+    /// The embedding is stored in SQLite. For optimal search performance,
+    /// call `rebuild_embedding_index()` after bulk insertions.
+    pub fn store_embedding(
+        &self,
+        collection: &str,
+        entity_id: &str,
+        embedding: &[f32],
+    ) -> Result<()> {
+        self.store_embedding_with_model(collection, entity_id, embedding, None)
+    }
+
+    /// Store an embedding with model metadata
+    ///
+    /// The model_name helps track which embedding model was used,
+    /// useful when re-embedding with different models.
+    pub fn store_embedding_with_model(
+        &self,
+        collection: &str,
+        entity_id: &str,
+        embedding: &[f32],
+        model_name: Option<&str>,
+    ) -> Result<()> {
+        self.storage
+            .store_embedding(collection, entity_id, embedding, model_name)
+    }
+
+    /// Store multiple embeddings in a batch
+    ///
+    /// More efficient than calling `store_embedding` repeatedly.
+    /// After batch insertion, call `rebuild_embedding_index()` once.
+    pub fn store_embeddings_batch(
+        &self,
+        collection: &str,
+        embeddings: &[(&str, &[f32])],
+        model_name: Option<&str>,
+    ) -> Result<usize> {
+        self.storage
+            .store_embeddings_batch(collection, embeddings, model_name)
+    }
+
+    /// Get the embedding for an entity
+    pub fn get_embedding(&self, collection: &str, entity_id: &str) -> Result<Option<Vec<f32>>> {
+        self.storage.get_embedding(collection, entity_id)
+    }
+
+    /// Delete the embedding for an entity
+    pub fn delete_embedding(&self, collection: &str, entity_id: &str) -> Result<bool> {
+        self.storage.delete_embedding(collection, entity_id)
+    }
+
+    /// Count embeddings in a collection
+    pub fn count_embeddings(&self, collection: &str) -> Result<usize> {
+        self.storage.count_embeddings(collection)
     }
 }
 
@@ -1500,6 +1567,7 @@ mod tests {
                     name: Some("Added doc:2, modified doc:1".to_string()),
                     description: Some("Test commit".to_string()),
                     metadata: None,
+                    effective_at: None,
                 },
             )
             .unwrap();

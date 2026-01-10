@@ -261,6 +261,146 @@ GET /collections/entities/documents/search?q=software&filter_by=type:company&sor
 
 ---
 
+## Semantic Search (Vector Embeddings)
+
+BraneDB supports semantic similarity search using vector embeddings. You bring your own embeddings (from OpenAI, Voyage, or any provider) and BraneDB handles storage and similarity search.
+
+### PUT /collections/:collection/embeddings/:id
+
+Store an embedding vector for an entity.
+
+**Request:**
+
+```json
+{
+  "embedding": [0.123, -0.456, 0.789, ...],
+  "model_name": "text-embedding-3-small"
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `embedding` | number[] | Vector of floats (e.g., 1536 dimensions for OpenAI) |
+| `model_name` | string | Optional: model used to generate the embedding |
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "id": "company:1",
+  "dimensions": 1536
+}
+```
+
+### GET /collections/:collection/embeddings/:id
+
+Get the stored embedding for an entity.
+
+**Response:**
+
+```json
+{
+  "id": "company:1",
+  "embedding": [0.123, -0.456, 0.789, ...],
+  "dimensions": 1536,
+  "model_name": "text-embedding-3-small"
+}
+```
+
+### DELETE /collections/:collection/embeddings/:id
+
+Delete an embedding for an entity.
+
+**Response:**
+
+```json
+{
+  "ok": true
+}
+```
+
+### POST /collections/:collection/search/semantic
+
+Search by vector similarity using cosine distance.
+
+**Request:**
+
+```json
+{
+  "embedding": [0.123, -0.456, 0.789, ...],
+  "k": 10,
+  "filter_by": "type:company"
+}
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `embedding` | number[] | required | Query vector (same dimensions as stored embeddings) |
+| `k` | number | 10 | Number of results to return |
+| `filter_by` | string | none | Filter expression (same syntax as FTS search) |
+
+**Response:**
+
+```json
+{
+  "hits": [
+    {
+      "id": "company:acme",
+      "score": 0.923,
+      "document": {
+        "name": "Acme Oy",
+        "type": "company"
+      }
+    },
+    {
+      "id": "company:globex",
+      "score": 0.847,
+      "document": {
+        "name": "Globex Corp",
+        "type": "company"
+      }
+    }
+  ],
+  "search_time_ms": 5
+}
+```
+
+**Notes:**
+
+- The `score` field is cosine similarity (1.0 = identical, 0.0 = orthogonal)
+- BraneDB uses HNSW (Hierarchical Navigable Small World) indexing for fast approximate nearest neighbor search
+- All embeddings in a collection should have the same dimensions
+
+### Example: Complete Semantic Search Workflow
+
+```bash
+# 1. Generate embedding using your preferred API (e.g., OpenAI)
+EMBEDDING=$(curl -s https://api.openai.com/v1/embeddings \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "software company in Finland", "model": "text-embedding-3-small"}' \
+  | jq '.data[0].embedding')
+
+# 2. Store the embedding in BraneDB
+curl -X PUT http://localhost:8108/collections/entities/embeddings/company:acme \
+  -H "Content-Type: application/json" \
+  -d "{\"embedding\": $EMBEDDING, \"model_name\": \"text-embedding-3-small\"}"
+
+# 3. Search semantically
+QUERY_EMBEDDING=$(curl -s https://api.openai.com/v1/embeddings \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "fintech startup", "model": "text-embedding-3-small"}' \
+  | jq '.data[0].embedding')
+
+curl -X POST http://localhost:8108/collections/entities/search/semantic \
+  -H "Content-Type: application/json" \
+  -d "{\"embedding\": $QUERY_EMBEDDING, \"k\": 5}"
+```
+
+---
+
 ## Graph
 
 ### POST /collections/:collection/graph/expand

@@ -189,6 +189,55 @@ Response:
 }
 ```
 
+### Semantic Search
+
+BraneDB supports vector similarity search. You generate embeddings externally (OpenAI, Voyage, etc.) and BraneDB handles storage and search.
+
+#### Store Embedding
+
+```bash
+# First, generate an embedding using your preferred API
+EMBEDDING=$(curl -s https://api.openai.com/v1/embeddings \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Software development company", "model": "text-embedding-3-small"}' \
+  | jq '.data[0].embedding')
+
+# Store in BraneDB
+curl -X PUT http://localhost:8108/collections/entities/embeddings/company:1 \
+  -H "Content-Type: application/json" \
+  -d "{\"embedding\": $EMBEDDING, \"model_name\": \"text-embedding-3-small\"}"
+```
+
+#### Semantic Search
+
+```bash
+# Generate query embedding
+QUERY=$(curl -s https://api.openai.com/v1/embeddings \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "fintech startup", "model": "text-embedding-3-small"}' \
+  | jq '.data[0].embedding')
+
+# Search semantically
+curl -X POST http://localhost:8108/collections/entities/search/semantic \
+  -H "Content-Type: application/json" \
+  -d "{\"embedding\": $QUERY, \"k\": 5, \"filter_by\": \"type:company\"}"
+```
+
+Response:
+```json
+{
+  "hits": [
+    {"id": "company:1", "score": 0.89, "document": {"name": "Acme Oy"}},
+    {"id": "company:2", "score": 0.76, "document": {"name": "Globex Corp"}}
+  ],
+  "search_time_ms": 3
+}
+```
+
+The `score` is cosine similarity (1.0 = identical, 0.0 = orthogonal). See [REST API Reference](/api/rest#semantic-search-vector-embeddings) for complete documentation.
+
 ### Graph
 
 #### Expand

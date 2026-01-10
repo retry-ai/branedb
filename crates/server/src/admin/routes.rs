@@ -55,6 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/visualizer/:collection/commit", post(visualizer_commit))
         .route("/api/visualizer/:collection/search", get(visualizer_search))
         .route("/api/visualizer/:collection/semantic-search", post(visualizer_semantic_search))
+        .route("/api/visualizer/:collection/semantic-search-text", post(visualizer_semantic_search_text))
         .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
         // LLM Chat API
         .route("/api/chat/:collection", post(chat_stream))
@@ -720,6 +721,198 @@ async fn visualizer_semantic_search(
         "hits": hits,
         "embedding_count": embeddings.len()
     })).into_response()
+}
+
+/// Request body for text-based semantic search (generates embedding server-side)
+#[derive(Debug, Deserialize)]
+struct SemanticSearchTextRequest {
+    /// The text query to search for
+    query: String,
+    /// Number of results to return (default 20)
+    k: Option<usize>,
+    /// Optional filter to narrow results (e.g., "type:domain")
+    filter_by: Option<String>,
+}
+
+/// Semantic search using text query - generates embedding server-side using OpenAI
+///
+/// Requires OPENAI_API_KEY environment variable to be set
+async fn visualizer_semantic_search_text(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(req): Json<SemanticSearchTextRequest>,
+) -> Response {
+    use branedb_core::{EmbeddingIndex, HnswConfig};
+
+    // Check for OpenAI API key
+    let api_key = match std::env::var("OPENAI_API_KEY") {
+        Ok(key) if !key.is_empty() => key,
+        _ => {
+            return Json(json!({
+                "error": "OPENAI_API_KEY environment variable not set",
+                "hint": "Set OPENAI_API_KEY to enable server-side embedding generation for semantic search."
+            })).into_response();
+        }
+    };
+
+    // Get embeddings inside a block to ensure MutexGuard is dropped before await
+    let embeddings_result: Result<(Vec<(String, Vec<f32>)>, usize), Response> = {
+        let db = state.db.lock().unwrap();
+
+        // Check if collection exists
+        if db.get_collection(&collection).is_err() {
+            Err(Json(json!({ "error": "Collection not found" })).into_response())
+        } else {
+            // Get all embeddings for the collection
+            match db.get_all_embeddings(&collection) {
+                Ok(embs) if embs.is_empty() => {
+                    Err(Json(json!({
+                        "error": "No embeddings found for this collection",
+                        "hint": "Use the embedding API to store vectors for documents before searching."
+                    })).into_response())
+                }
+                Ok(embs) => {
+                    let dims = embs[0].1.len();
+                    Ok((embs, dims))
+                }
+                Err(e) => {
+                    Err(Json(json!({
+                        "error": format!("Failed to get embeddings: {}", e),
+                        "hint": "No embeddings stored for this collection."
+                    })).into_response())
+                }
+            }
+        }
+    }; // MutexGuard dropped here before await
+
+    let (embeddings, stored_dims) = match embeddings_result {
+        Ok(data) => data,
+        Err(response) => return response,
+    };
+
+    // Generate embedding for query text using OpenAI
+    let query_embedding = match generate_openai_embedding(&api_key, &req.query, stored_dims).await {
+        Ok(emb) => emb,
+        Err(e) => {
+            return Json(json!({
+                "error": format!("Failed to generate embedding: {}", e),
+                "hint": "Check your OPENAI_API_KEY and network connection."
+            })).into_response();
+        }
+    };
+
+    // Re-acquire lock for search
+    let db = state.db.lock().unwrap();
+
+    // Build HNSW index from embeddings
+    let index = match EmbeddingIndex::build_from_embeddings(&collection, &embeddings, HnswConfig::default()) {
+        Ok(idx) => idx,
+        Err(e) => {
+            return Json(json!({ "error": format!("Failed to build index: {}", e) })).into_response();
+        }
+    };
+
+    // Search for nearest neighbors
+    let k = req.k.unwrap_or(20);
+    let results = index.search(&query_embedding, k, None);
+
+    // Get first appearance dates for matched docs
+    let doc_ids: Vec<String> = results.iter().map(|(id, _)| id.clone()).collect();
+    let first_dates = db
+        .get_first_appearance_dates(&collection, &doc_ids)
+        .unwrap_or_default();
+
+    // Build response with document data
+    let mut hits: Vec<serde_json::Value> = Vec::new();
+    for (entity_id, similarity) in results {
+        // Apply filter if specified
+        if let Some(ref filter) = req.filter_by {
+            if let Ok(doc) = db.get_document(&collection, &entity_id) {
+                if let Some(filter_val) = filter.strip_prefix("type:") {
+                    let doc_type = doc.data.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                    if filter_val.starts_with('[') && filter_val.ends_with(']') {
+                        let types: Vec<&str> = filter_val[1..filter_val.len()-1].split(',').collect();
+                        if !types.iter().any(|t| t.trim() == doc_type) {
+                            continue;
+                        }
+                    } else if doc_type != filter_val {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let first_appearance = first_dates.get(&entity_id).copied();
+        let document = db.get_document(&collection, &entity_id).ok().map(|d| d.data);
+
+        hits.push(json!({
+            "id": entity_id,
+            "score": similarity,
+            "document": document,
+            "first_appearance": first_appearance
+        }));
+    }
+
+    Json(json!({
+        "found": hits.len(),
+        "hits": hits,
+        "embedding_count": embeddings.len(),
+        "query": req.query
+    })).into_response()
+}
+
+/// Generate an embedding using OpenAI's API
+async fn generate_openai_embedding(api_key: &str, text: &str, expected_dims: usize) -> Result<Vec<f32>, String> {
+    let client = reqwest::Client::new();
+
+    // Use text-embedding-3-small for 1536 dims, or ada-002 as fallback
+    let model = if expected_dims == 1536 {
+        "text-embedding-3-small"
+    } else if expected_dims == 3072 {
+        "text-embedding-3-large"
+    } else {
+        "text-embedding-3-small" // Default, may need dimension adjustment
+    };
+
+    let response = client
+        .post("https://api.openai.com/v1/embeddings")
+        .header("Authorization", format!("Bearer {}", api_key))
+        .header("Content-Type", "application/json")
+        .json(&serde_json::json!({
+            "input": text,
+            "model": model
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("HTTP request failed: {}", e))?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("OpenAI API error {}: {}", status, body));
+    }
+
+    let data: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse response: {}", e))?;
+
+    let embedding = data["data"][0]["embedding"]
+        .as_array()
+        .ok_or("Invalid response: missing embedding")?
+        .iter()
+        .map(|v| v.as_f64().unwrap_or(0.0) as f32)
+        .collect::<Vec<f32>>();
+
+    if embedding.len() != expected_dims {
+        return Err(format!(
+            "Dimension mismatch: OpenAI returned {} dims but stored embeddings have {}",
+            embedding.len(),
+            expected_dims
+        ));
+    }
+
+    Ok(embedding)
 }
 
 /// Query parameters for tree traversal

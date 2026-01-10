@@ -2834,36 +2834,6 @@
       }
     }
 
-    // Generate a simple embedding from text for demo purposes
-    // In production, this would call an embedding API
-    async function generateQueryEmbedding(text) {
-      // This is a placeholder - in production you'd call an embedding API
-      // For now, we'll create a deterministic hash-based embedding
-      const dimensions = 384; // Typical small embedding size
-      const embedding = new Array(dimensions).fill(0);
-
-      // Simple hash-based embedding (not semantically meaningful, just for testing)
-      const words = text.toLowerCase().split(/\s+/);
-      for (let i = 0; i < words.length; i++) {
-        const word = words[i];
-        for (let j = 0; j < word.length; j++) {
-          const charCode = word.charCodeAt(j);
-          const idx = (charCode * 31 + j * 17 + i * 13) % dimensions;
-          embedding[idx] += 1.0 / (1 + j);
-        }
-      }
-
-      // Normalize
-      const norm = Math.sqrt(embedding.reduce((sum, v) => sum + v * v, 0));
-      if (norm > 0) {
-        for (let i = 0; i < embedding.length; i++) {
-          embedding[i] /= norm;
-        }
-      }
-
-      return embedding;
-    }
-
     // Node type colors for visualization
     const typeColors = {
       // Codebase types
@@ -3850,14 +3820,13 @@
         let result;
 
         if (semanticSearchEnabled) {
-          // Semantic search: generate embedding and search by similarity
-          const embedding = await generateQueryEmbedding(query);
-          const semanticUrl = `/admin/api/visualizer/${COLLECTION}/semantic-search`;
+          // Semantic search: server-side embedding generation using OPENAI_API_KEY
+          const semanticUrl = `/admin/api/visualizer/${COLLECTION}/semantic-search-text`;
           const response = await fetch(semanticUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              embedding: embedding,
+              query: query,
               k: 50,
               filter_by: typeFilter ? 'type:' + typeFilter : null
             })

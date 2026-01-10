@@ -18,9 +18,11 @@ use tower_http::cors::CorsLayer;
 
 mod admin;
 mod auth;
+mod embeddings;
 mod llm;
 
 use auth::AuthState;
+use embeddings::EmbeddingService;
 use llm::LlmConfig;
 
 /// Shared application state
@@ -29,6 +31,7 @@ pub struct AppState {
     pub db: Arc<Mutex<Brane>>,
     pub auth: AuthState,
     pub llm: LlmConfig,
+    pub embeddings: Option<EmbeddingService>,
 }
 
 #[tokio::main]
@@ -65,10 +68,20 @@ async fn main() {
     } else {
         println!("LLM chat disabled (set BRANEDB_GEMINI_API_KEY to enable)");
     }
+
+    // Initialize embedding service if OPENAI_API_KEY is set
+    let embedding_service = EmbeddingService::try_from_env();
+    if let Some(ref svc) = embedding_service {
+        println!("Embedding service enabled with model: {}", svc.model());
+    } else {
+        println!("Embedding service disabled (set OPENAI_API_KEY to enable server-side embeddings)");
+    }
+
     let state = AppState {
         db: Arc::new(Mutex::new(db)),
         auth: auth_state.clone(),
         llm: llm_config,
+        embeddings: embedding_service,
     };
 
     // Build API routes
@@ -99,6 +112,17 @@ async fn main() {
             get(get_document)
                 .delete(delete_document)
                 .patch(update_document),
+        )
+        // Embeddings (Semantic Search)
+        .route(
+            "/collections/:collection/embeddings/:id",
+            get(get_embedding)
+                .put(store_embedding)
+                .delete(delete_embedding),
+        )
+        .route(
+            "/collections/:collection/search/semantic",
+            post(semantic_search),
         )
         // Graph
         .route("/collections/:collection/graph/expand", post(graph_expand))
@@ -401,6 +425,138 @@ async fn import_documents(
         "failed": result.failed,
         "import_time_ms": result.import_time_ms,
         "errors": errors
+    })))
+}
+
+// Embeddings (Semantic Search)
+#[derive(Deserialize)]
+struct StoreEmbeddingBody {
+    /// Raw embedding vector (BYOE - Bring Your Own Embeddings)
+    embedding: Option<Vec<f32>>,
+    /// Text to generate embedding from (requires OPENAI_API_KEY)
+    text: Option<String>,
+    /// Model name for tracking (used with raw embeddings)
+    model_name: Option<String>,
+    /// Model to use for generation (used with text, default: text-embedding-3-small)
+    model: Option<String>,
+}
+
+async fn store_embedding(
+    State(state): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+    Json(body): Json<StoreEmbeddingBody>,
+) -> Result<Json<Value>, AppError> {
+    // Determine the embedding: either provided directly or generated from text
+    let (embedding, model_name) = match (body.embedding, body.text) {
+        // BYOE: Use provided embedding
+        (Some(emb), None) => (emb, body.model_name),
+
+        // Generate embedding from text
+        (None, Some(text)) => {
+            let service = state.embeddings.as_ref().ok_or_else(|| {
+                AppError(branedb_core::Error::InvalidOperation(
+                    "Embedding service not configured. Set OPENAI_API_KEY to enable text-to-embedding generation, or provide a raw embedding vector.".into()
+                ))
+            })?;
+
+            let result = service.embed(&text).await.map_err(|e| {
+                AppError(branedb_core::Error::InvalidOperation(format!(
+                    "Failed to generate embedding: {}",
+                    e
+                )))
+            })?;
+
+            (result.embedding, Some(result.model))
+        }
+
+        // Both provided - use raw embedding, ignore text
+        (Some(emb), Some(_)) => (emb, body.model_name),
+
+        // Neither provided - error
+        (None, None) => {
+            return Err(AppError(branedb_core::Error::InvalidOperation(
+                "Either 'embedding' (raw vector) or 'text' (to generate embedding) must be provided".into()
+            )));
+        }
+    };
+
+    let dimensions = embedding.len();
+    let db = state.db.lock().unwrap();
+    db.store_embedding_with_model(&collection, &id, &embedding, model_name.as_deref())?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "id": id,
+        "dimensions": dimensions,
+        "model": model_name
+    })))
+}
+
+async fn get_embedding(
+    State(state): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    let result = db.get_embedding(&collection, &id)?;
+    match result {
+        Some(embedding) => {
+            let dimensions = embedding.len();
+            Ok(Json(json!({
+                "id": id,
+                "embedding": embedding,
+                "dimensions": dimensions
+            })))
+        }
+        None => Err(AppError(branedb_core::Error::NotFound(format!(
+            "Embedding not found for '{}'",
+            id
+        )))),
+    }
+}
+
+async fn delete_embedding(
+    State(state): State<AppState>,
+    Path((collection, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    db.delete_embedding(&collection, &id)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct SemanticSearchBody {
+    embedding: Vec<f32>,
+    k: Option<usize>,
+    filter_by: Option<String>,
+}
+
+async fn semantic_search(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(body): Json<SemanticSearchBody>,
+) -> Result<Json<Value>, AppError> {
+    let db = state.db.lock().unwrap();
+    let start = std::time::Instant::now();
+
+    let k = body.k.unwrap_or(10);
+    let results = db.search_semantic(&collection, &body.embedding, k, body.filter_by.as_deref())?;
+
+    let search_time_ms = start.elapsed().as_millis() as u64;
+
+    // Fetch documents for each result
+    let mut hits = Vec::new();
+    for (id, score) in results {
+        let doc = db.get_document(&collection, &id).ok();
+        hits.push(json!({
+            "id": id,
+            "score": score,
+            "document": doc.map(|d| d.data)
+        }));
+    }
+
+    Ok(Json(json!({
+        "hits": hits,
+        "search_time_ms": search_time_ms
     })))
 }
 

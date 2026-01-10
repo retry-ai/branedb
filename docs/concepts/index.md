@@ -96,6 +96,62 @@ db.search('entities', 'software', {
 });
 ```
 
+## Semantic Search
+
+BraneDB supports semantic similarity search using vector embeddings. Unlike full-text search which matches keywords, semantic search finds documents with similar *meaning*.
+
+```
+Full-text search: "fintech startup" → matches documents containing those words
+Semantic search:  "fintech startup" → finds conceptually similar companies
+                                       (even if they use different words)
+```
+
+### How It Works
+
+1. **You generate embeddings** using any embedding API (OpenAI, Voyage, Cohere, etc.)
+2. **BraneDB stores and indexes** the vectors using HNSW for fast similarity search
+3. **You search by vector** to find semantically similar documents
+
+```javascript
+// Store embeddings (you generate these externally)
+db.storeEmbedding('entities', 'company:acme', embedding);
+
+// Search semantically
+const results = db.searchSemantic('entities', queryEmbedding, { k: 10 });
+```
+
+### Why BYOE (Bring Your Own Embeddings)?
+
+BraneDB deliberately doesn't include built-in embedding generation:
+
+- **No model lock-in** — Use any embedding provider or local model
+- **Consistent dimensions** — You control which model is used
+- **Async by nature** — Embedding APIs are async; your app handles that
+- **Smaller binary** — No bundled ML models or ONNX runtime
+
+### FTS vs Semantic: When to Use Each
+
+| Use Case | Best Choice |
+|----------|-------------|
+| Exact keyword search | Full-text search |
+| Finding similar concepts | Semantic search |
+| Filtering by known values | Full-text + filters |
+| "Find companies like X" | Semantic search |
+| Autocomplete | Full-text search |
+| Research/exploration | Semantic search |
+
+Both search types support the same filter syntax, so you can combine semantic similarity with structured filters:
+
+```javascript
+// Find companies semantically similar to a query, filtered by type
+db.searchSemantic('entities', queryEmbedding, {
+  k: 10,
+  filter_by: 'type:company'
+});
+```
+
+See [REST API Reference](/api/rest#semantic-search-vector-embeddings) for complete semantic search documentation.
+
 ## Filtering
 
 Typesense-compatible filter syntax:

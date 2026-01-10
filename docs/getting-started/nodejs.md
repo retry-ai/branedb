@@ -140,6 +140,41 @@ const results = db.search('entities', 'company', {
 });
 ```
 
+### Semantic Search
+
+Store and search by vector embeddings for semantic similarity:
+
+```javascript
+// Generate embeddings using your preferred provider (OpenAI, Voyage, etc.)
+const { Configuration, OpenAIApi } = require('openai');
+const openai = new OpenAIApi(new Configuration({ apiKey: process.env.OPENAI_API_KEY }));
+
+async function getEmbedding(text) {
+  const response = await openai.createEmbedding({
+    model: 'text-embedding-3-small',
+    input: text
+  });
+  return response.data.data[0].embedding;
+}
+
+// Store embedding for a document
+const embedding = await getEmbedding('Software development company specializing in AI');
+db.storeEmbedding('entities', 'company:acme', embedding);
+
+// Search semantically
+const queryEmbedding = await getEmbedding('fintech startup');
+const results = db.searchSemantic('entities', queryEmbedding, {
+  k: 10,                            // Number of results
+  filter_by: 'type:company'         // Optional filter
+});
+
+results.forEach(hit => {
+  console.log(`${hit.id}: ${hit.score.toFixed(3)}`);  // Cosine similarity
+});
+```
+
+BraneDB uses HNSW (Hierarchical Navigable Small World) indexing for fast approximate nearest neighbor search. See [Semantic Search Concepts](/concepts#semantic-search) for more details.
+
 ### Graph Expansion
 
 ```javascript

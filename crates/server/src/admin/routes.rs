@@ -19,6 +19,7 @@ use tower_http::services::ServeDir;
 
 use super::templates::*;
 use crate::auth::{Operation, ScopedToken, TokenScope};
+use crate::embeddings::{EmbeddingConfig, EmbeddingProvider, EmbeddingService};
 use crate::llm::{ChatMessage, ChatRequest, ChatEvent, GeminiClient, ToolCall, ToolResult};
 use crate::AppState;
 
@@ -54,6 +55,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/visualizer/:collection", get(visualizer_data))
         .route("/api/visualizer/:collection/commit", post(visualizer_commit))
         .route("/api/visualizer/:collection/search", get(visualizer_search))
+        .route("/api/visualizer/:collection/semantic-search", post(visualizer_semantic_search))
+        .route("/api/visualizer/:collection/semantic-search-text", post(visualizer_semantic_search_text))
         .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
         // LLM Chat API
         .route("/api/chat/:collection", post(chat_stream))
@@ -605,6 +608,272 @@ async fn visualizer_search(
         }))
         .into_response(),
     }
+}
+
+/// Request body for semantic search
+#[derive(Debug, Deserialize)]
+struct SemanticSearchRequest {
+    /// The embedding vector to search for
+    embedding: Vec<f32>,
+    /// Number of results to return (default 20)
+    k: Option<usize>,
+    /// Optional filter to narrow results (e.g., "type:domain")
+    filter_by: Option<String>,
+}
+
+/// Semantic search using embeddings for the visualizer
+///
+/// Returns nearest neighbors based on cosine similarity
+async fn visualizer_semantic_search(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(req): Json<SemanticSearchRequest>,
+) -> Response {
+    use branedb_core::{EmbeddingIndex, HnswConfig};
+
+    let db = state.db.lock().unwrap();
+
+    // Check if collection exists
+    if db.get_collection(&collection).is_err() {
+        return Json(json!({ "error": "Collection not found" })).into_response();
+    }
+
+    // Get all embeddings for the collection
+    let embeddings = match db.get_all_embeddings(&collection) {
+        Ok(embs) => embs,
+        Err(e) => {
+            return Json(json!({
+                "error": format!("Failed to get embeddings: {}", e),
+                "hint": "No embeddings stored for this collection. Use store_embedding to add vectors."
+            })).into_response();
+        }
+    };
+
+    if embeddings.is_empty() {
+        return Json(json!({
+            "error": "No embeddings found for this collection",
+            "hint": "Use the embedding API to store vectors for documents before searching."
+        })).into_response();
+    }
+
+    // Build HNSW index from embeddings
+    let index = match EmbeddingIndex::build_from_embeddings(&collection, &embeddings, HnswConfig::default()) {
+        Ok(idx) => idx,
+        Err(e) => {
+            return Json(json!({ "error": format!("Failed to build index: {}", e) })).into_response();
+        }
+    };
+
+    // Check dimension match
+    let stored_dims = index.dimensions();
+    let query_dims = req.embedding.len();
+    if query_dims != stored_dims {
+        return Json(json!({
+            "error": format!("Dimension mismatch: query has {} dimensions but stored embeddings have {}", query_dims, stored_dims),
+            "hint": "Ensure query embeddings use the same model as stored embeddings."
+        })).into_response();
+    }
+
+    // Search for nearest neighbors
+    let k = req.k.unwrap_or(20);
+    let results = index.search(&req.embedding, k, None);
+
+    // Get first appearance dates for matched docs
+    let doc_ids: Vec<String> = results.iter().map(|(id, _)| id.clone()).collect();
+    let first_dates = db
+        .get_first_appearance_dates(&collection, &doc_ids)
+        .unwrap_or_default();
+
+    // Build response with document data
+    let mut hits: Vec<serde_json::Value> = Vec::new();
+    for (entity_id, similarity) in results {
+        // Apply filter if specified
+        if let Some(ref filter) = req.filter_by {
+            if let Ok(doc) = db.get_document(&collection, &entity_id) {
+                // Simple filter parsing: "type:value" or "type:[val1,val2]"
+                if let Some(filter_val) = filter.strip_prefix("type:") {
+                    let doc_type = doc.data.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                    if filter_val.starts_with('[') && filter_val.ends_with(']') {
+                        // Array filter: type:[a,b,c]
+                        let types: Vec<&str> = filter_val[1..filter_val.len()-1].split(',').collect();
+                        if !types.iter().any(|t| t.trim() == doc_type) {
+                            continue;
+                        }
+                    } else if doc_type != filter_val {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let first_appearance = first_dates.get(&entity_id).copied();
+        let document = db.get_document(&collection, &entity_id).ok().map(|d| d.data);
+
+        hits.push(json!({
+            "id": entity_id,
+            "score": similarity,
+            "document": document,
+            "first_appearance": first_appearance
+        }));
+    }
+
+    Json(json!({
+        "found": hits.len(),
+        "hits": hits,
+        "embedding_count": embeddings.len()
+    })).into_response()
+}
+
+/// Request body for text-based semantic search (generates embedding server-side)
+#[derive(Debug, Deserialize)]
+struct SemanticSearchTextRequest {
+    /// The text query to search for
+    query: String,
+    /// Number of results to return (default 20)
+    k: Option<usize>,
+    /// Optional filter to narrow results (e.g., "type:domain")
+    filter_by: Option<String>,
+}
+
+/// Semantic search using text query - generates embedding server-side using OpenAI
+///
+/// Requires OPENAI_API_KEY environment variable to be set
+async fn visualizer_semantic_search_text(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(req): Json<SemanticSearchTextRequest>,
+) -> Response {
+    use branedb_core::{EmbeddingIndex, HnswConfig};
+
+    // Get embeddings inside a block to ensure MutexGuard is dropped before await
+    let embeddings_result: Result<(Vec<(String, Vec<f32>)>, usize), Response> = {
+        let db = state.db.lock().unwrap();
+
+        // Check if collection exists
+        if db.get_collection(&collection).is_err() {
+            Err(Json(json!({ "error": "Collection not found" })).into_response())
+        } else {
+            // Get all embeddings for the collection
+            match db.get_all_embeddings(&collection) {
+                Ok(embs) if embs.is_empty() => {
+                    Err(Json(json!({
+                        "error": "No embeddings found for this collection",
+                        "hint": "Use the embedding API to store vectors for documents before searching."
+                    })).into_response())
+                }
+                Ok(embs) => {
+                    let dims = embs[0].1.len();
+                    Ok((embs, dims))
+                }
+                Err(e) => {
+                    Err(Json(json!({
+                        "error": format!("Failed to get embeddings: {}", e),
+                        "hint": "No embeddings stored for this collection."
+                    })).into_response())
+                }
+            }
+        }
+    }; // MutexGuard dropped here before await
+
+    let (embeddings, stored_dims) = match embeddings_result {
+        Ok(data) => data,
+        Err(response) => return response,
+    };
+
+    // Use shared embedding service or create one for this request
+    let embedding_service = match &state.embeddings {
+        Some(svc) => svc.clone(),
+        None => {
+            // Try to create one from env (for backward compatibility)
+            match EmbeddingService::from_env() {
+                Ok(svc) => svc,
+                Err(_) => {
+                    return Json(json!({
+                        "error": "Embedding service not configured",
+                        "hint": "Set OPENAI_API_KEY to enable server-side embedding generation for semantic search."
+                    })).into_response();
+                }
+            }
+        }
+    };
+
+    // Configure for expected dimensions
+    let config = EmbeddingConfig::new(
+        EmbeddingProvider::OpenAI,
+        embedding_service.model().to_string(),
+        std::env::var("OPENAI_API_KEY").unwrap_or_default(),
+    ).with_dimensions(stored_dims);
+    let service = EmbeddingService::new(config);
+
+    // Generate embedding for query text
+    let query_embedding = match service.embed(&req.query).await {
+        Ok(result) => result.embedding,
+        Err(e) => {
+            return Json(json!({
+                "error": format!("Failed to generate embedding: {}", e),
+                "hint": "Check your OPENAI_API_KEY and network connection."
+            })).into_response();
+        }
+    };
+
+    // Re-acquire lock for search
+    let db = state.db.lock().unwrap();
+
+    // Build HNSW index from embeddings
+    let index = match EmbeddingIndex::build_from_embeddings(&collection, &embeddings, HnswConfig::default()) {
+        Ok(idx) => idx,
+        Err(e) => {
+            return Json(json!({ "error": format!("Failed to build index: {}", e) })).into_response();
+        }
+    };
+
+    // Search for nearest neighbors
+    let k = req.k.unwrap_or(20);
+    let results = index.search(&query_embedding, k, None);
+
+    // Get first appearance dates for matched docs
+    let doc_ids: Vec<String> = results.iter().map(|(id, _)| id.clone()).collect();
+    let first_dates = db
+        .get_first_appearance_dates(&collection, &doc_ids)
+        .unwrap_or_default();
+
+    // Build response with document data
+    let mut hits: Vec<serde_json::Value> = Vec::new();
+    for (entity_id, similarity) in results {
+        // Apply filter if specified
+        if let Some(ref filter) = req.filter_by {
+            if let Ok(doc) = db.get_document(&collection, &entity_id) {
+                if let Some(filter_val) = filter.strip_prefix("type:") {
+                    let doc_type = doc.data.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                    if filter_val.starts_with('[') && filter_val.ends_with(']') {
+                        let types: Vec<&str> = filter_val[1..filter_val.len()-1].split(',').collect();
+                        if !types.iter().any(|t| t.trim() == doc_type) {
+                            continue;
+                        }
+                    } else if doc_type != filter_val {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let first_appearance = first_dates.get(&entity_id).copied();
+        let document = db.get_document(&collection, &entity_id).ok().map(|d| d.data);
+
+        hits.push(json!({
+            "id": entity_id,
+            "score": similarity,
+            "document": document,
+            "first_appearance": first_appearance
+        }));
+    }
+
+    Json(json!({
+        "found": hits.len(),
+        "hits": hits,
+        "embedding_count": embeddings.len(),
+        "query": req.query
+    })).into_response()
 }
 
 /// Query parameters for tree traversal

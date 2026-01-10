@@ -10,9 +10,11 @@ pub mod error;
 pub mod facet;
 pub mod filter;
 pub mod graph;
+pub mod hnsw;
 pub mod pagerank;
 pub mod path;
 pub mod search;
+pub mod semantic;
 pub mod storage;
 pub mod temporal;
 
@@ -33,6 +35,10 @@ pub use temporal::{
     ExpandWithHistoryOptions, GhostNode, Report, Snapshot, SnapshotNodeState, TemporalConfig,
     TemporalSubgraph, TimelineEntry,
 };
+
+// Semantic search
+pub use hnsw::{EmbeddingIndex, HnswConfig};
+pub use semantic::{SemanticHit, SemanticSearchOptions, SemanticSearchResult};
 
 /// BraneDB database instance
 pub struct Brane {
@@ -725,6 +731,126 @@ impl Brane {
     ) -> Result<TemporalSubgraph> {
         self.storage
             .expand_with_history(collection, seed_ids, options)
+    }
+
+    // ==========================================
+    // Semantic Search (Vector Embeddings)
+    // ==========================================
+
+    /// Store an embedding for an entity
+    ///
+    /// The embedding is stored in SQLite. For optimal search performance,
+    /// call `rebuild_embedding_index()` after bulk insertions.
+    pub fn store_embedding(
+        &self,
+        collection: &str,
+        entity_id: &str,
+        embedding: &[f32],
+    ) -> Result<()> {
+        self.store_embedding_with_model(collection, entity_id, embedding, None)
+    }
+
+    /// Store an embedding with model metadata
+    ///
+    /// The model_name helps track which embedding model was used,
+    /// useful when re-embedding with different models.
+    pub fn store_embedding_with_model(
+        &self,
+        collection: &str,
+        entity_id: &str,
+        embedding: &[f32],
+        model_name: Option<&str>,
+    ) -> Result<()> {
+        self.storage
+            .store_embedding(collection, entity_id, embedding, model_name)
+    }
+
+    /// Store multiple embeddings in a batch
+    ///
+    /// More efficient than calling `store_embedding` repeatedly.
+    /// After batch insertion, call `rebuild_embedding_index()` once.
+    pub fn store_embeddings_batch(
+        &self,
+        collection: &str,
+        embeddings: &[(&str, &[f32])],
+        model_name: Option<&str>,
+    ) -> Result<usize> {
+        self.storage
+            .store_embeddings_batch(collection, embeddings, model_name)
+    }
+
+    /// Get the embedding for an entity
+    pub fn get_embedding(&self, collection: &str, entity_id: &str) -> Result<Option<Vec<f32>>> {
+        self.storage.get_embedding(collection, entity_id)
+    }
+
+    /// Delete the embedding for an entity
+    pub fn delete_embedding(&self, collection: &str, entity_id: &str) -> Result<bool> {
+        self.storage.delete_embedding(collection, entity_id)
+    }
+
+    /// Count embeddings in a collection
+    pub fn count_embeddings(&self, collection: &str) -> Result<usize> {
+        self.storage.count_embeddings(collection)
+    }
+
+    /// Get all embeddings for a collection
+    ///
+    /// Returns a vector of (entity_id, embedding) tuples.
+    /// Used for building HNSW indexes for semantic search.
+    pub fn get_all_embeddings(&self, collection: &str) -> Result<Vec<(String, Vec<f32>)>> {
+        self.storage.get_all_embeddings(collection)
+    }
+
+    /// Semantic search using vector similarity
+    ///
+    /// Builds an HNSW index on-demand and searches for nearest neighbors.
+    /// Optionally filters results using the same filter syntax as FTS search.
+    ///
+    /// Returns a list of (entity_id, similarity_score) pairs sorted by score descending.
+    pub fn search_semantic(
+        &self,
+        collection: &str,
+        query_embedding: &[f32],
+        k: usize,
+        filter_by: Option<&str>,
+    ) -> Result<Vec<(String, f32)>> {
+        use crate::filter::FilterOp;
+        use crate::hnsw::{EmbeddingIndex, HnswConfig};
+
+        // Get all embeddings
+        let embeddings = self.get_all_embeddings(collection)?;
+        if embeddings.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Build HNSW index
+        let index = EmbeddingIndex::build_from_embeddings(collection, &embeddings, HnswConfig::default())?;
+
+        // Search (request more than k if we need to filter)
+        let search_k = if filter_by.is_some() { k * 10 } else { k };
+        let results = index.search(query_embedding, search_k, None);
+
+        // Apply filter if specified
+        if let Some(filter_str) = filter_by {
+            let filter = FilterOp::parse(filter_str)
+                .map_err(|e| Error::InvalidSchema(format!("Invalid filter: {}", e)))?;
+            let mut filtered = Vec::new();
+            for (id, score) in results {
+                // Check if document matches filter
+                if let Ok(doc) = self.get_document(collection, &id) {
+                    if filter.matches(&doc.data) {
+                        filtered.push((id, score));
+                        if filtered.len() >= k {
+                            break;
+                        }
+                    }
+                }
+            }
+            Ok(filtered)
+        } else {
+            Ok(results.into_iter().take(k).collect())
+        }
     }
 }
 
@@ -1500,6 +1626,7 @@ mod tests {
                     name: Some("Added doc:2, modified doc:1".to_string()),
                     description: Some("Test commit".to_string()),
                     metadata: None,
+                    effective_at: None,
                 },
             )
             .unwrap();

@@ -243,6 +243,39 @@ impl Storage {
 
             -- Collection-level setting for temporal features
             -- Stored as metadata in _collections.schema JSON
+
+            -- ============================================
+            -- SEMANTIC SEARCH (Vector Embeddings)
+            -- ============================================
+
+            -- Vector embeddings storage (source of truth)
+            CREATE TABLE IF NOT EXISTS _embeddings (
+                collection TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                embedding BLOB NOT NULL,
+                dimensions INTEGER NOT NULL,
+                model_name TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (collection, entity_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS _embeddings_collection
+                ON _embeddings(collection);
+
+            -- Temporal embedding states (follows _document_states pattern)
+            CREATE TABLE IF NOT EXISTS _embedding_states (
+                collection TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                state TEXT NOT NULL,              -- 'active' or 'deleted'
+                embedding BLOB,                   -- NULL = inherit from parent
+                dimensions INTEGER,
+                PRIMARY KEY (collection, snapshot_id, entity_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS _embedding_states_entity
+                ON _embedding_states(collection, entity_id);
             "#,
         )?;
         Ok(())

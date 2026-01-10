@@ -1,8 +1,21 @@
 # Semantic Search Architecture Design
 
-**Status:** Draft
+**Status:** Implemented
 **Created:** 2026-01-09
-**Updated:** 2026-01-09
+**Updated:** 2026-01-10
+
+## Implementation Summary
+
+The core semantic search functionality has been implemented:
+
+- **Vector Storage**: `_embeddings` and `_embedding_states` tables in SQLite
+- **HNSW Indexing**: Using `hnsw_rs` (pure Rust) for ~100K+ vector scale
+- **Core API**: `store_embedding()`, `get_embedding()`, `get_all_embeddings()`, `count_embeddings()`, `delete_embedding()`
+- **Similarity Search**: `EmbeddingIndex` with cosine similarity via HNSW
+- **REST API**: Visualizer semantic search endpoint (`/admin/api/visualizer/:collection/semantic-search`)
+- **Visualizer UI**: Toggle switch to switch between FTS and semantic search modes
+
+**Pending**: Temporal semantic search (search at snapshot), snapshot commit hooks for index materialization.
 
 ## Decision
 
@@ -247,17 +260,24 @@ POST   /collections/:name/search/semantic/:snapshot  # Point-in-time
 
 ## Implementation Phases
 
-### Phase 1: Vector Storage Foundation
-- [ ] Add `_embeddings` table to schema
-- [ ] Implement `store_embedding()`, `get_embedding()`, `delete_embedding()`
-- [ ] Implement `search_semantic()` with cosine similarity
-- [ ] Add temporal versioning (embeddings follow snapshot model)
-- [ ] Implement `search_semantic_at()` for point-in-time queries
-- [ ] REST API endpoints
+### Phase 1: Vector Storage Foundation ✅ COMPLETE
+- [x] Add `_embeddings` table to schema
+- [x] Implement `store_embedding()`, `get_embedding()`, `delete_embedding()`
+- [x] Implement semantic search with HNSW (using `hnsw_rs`)
+- [x] Add `_embedding_states` table for temporal versioning
+- [ ] Implement `search_semantic_at()` for point-in-time queries (pending)
+- [x] REST API endpoint for visualizer semantic search
 
 **Outcome:** Developers can store and search embeddings from any source
 
-### Phase 2: API Helpers (Optional)
+### Phase 2: Visualizer Integration ✅ COMPLETE
+- [x] Add semantic search toggle to graph visualizer
+- [x] Frontend embedding generation (placeholder for demo)
+- [x] Support type filtering in semantic search
+
+**Outcome:** Users can toggle between FTS and semantic search in the visualizer
+
+### Phase 3: API Helpers (Optional) - PLANNED
 - [ ] Add `embeddings-openai` feature flag
 - [ ] Implement thin OpenAI embeddings wrapper
 - [ ] Add `embeddings-voyage` feature flag
@@ -265,10 +285,11 @@ POST   /collections/:name/search/semantic/:snapshot  # Point-in-time
 
 **Outcome:** Convenience for common providers, zero impact on core binary
 
-### Phase 3: Advanced Queries
+### Phase 4: Advanced Queries - PLANNED
 - [ ] Hybrid search (combine FTS score + semantic score)
 - [ ] Batch similarity (find similar to multiple entities)
 - [ ] Drift detection helper (compare embeddings across snapshots)
+- [ ] Snapshot commit hooks for index materialization
 
 **Outcome:** Richer query capabilities
 

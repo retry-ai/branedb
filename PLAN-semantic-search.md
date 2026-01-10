@@ -1,5 +1,16 @@
 # Semantic Search Implementation Plan
 
+## Implementation Status
+
+| Phase | Status | Notes |
+|-------|--------|-------|
+| Phase 1: Storage Foundation | **COMPLETE** | `hnsw_rs` deps, schema tables, semantic.rs, hnsw.rs |
+| Phase 2: Public API | **COMPLETE** | Brane methods for store/get/search embeddings |
+| Phase 3: Temporal Integration | PLANNED | Snapshot commit hooks pending |
+| Phase 4: REST API | **COMPLETE** | Admin visualizer semantic search endpoint |
+| Phase 5: Testing | **COMPLETE** | Unit tests for HNSW, byte conversion |
+| Visualizer UI | **COMPLETE** | Toggle for FTS/Semantic search modes |
+
 ## Overview
 
 Add vector storage and HNSW-indexed similarity search to BraneDB core. No embedding generation - that's the developer's/BraneRAG's responsibility.
@@ -7,7 +18,7 @@ Add vector storage and HNSW-indexed similarity search to BraneDB core. No embedd
 **Key Decisions:**
 - Use `hnsw_rs` (pure Rust, no C++ deps, cross-platform)
 - Materialization-aligned indexes (build at materialization points only)
-- SQLite for embedding storage, HNSW files for fast search
+- SQLite for embedding storage, HNSW rebuilt on demand for simplicity
 
 ## Architecture
 

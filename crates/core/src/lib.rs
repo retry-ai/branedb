@@ -793,6 +793,14 @@ impl Brane {
     pub fn count_embeddings(&self, collection: &str) -> Result<usize> {
         self.storage.count_embeddings(collection)
     }
+
+    /// Get all embeddings for a collection
+    ///
+    /// Returns a vector of (entity_id, embedding) tuples.
+    /// Used for building HNSW indexes for semantic search.
+    pub fn get_all_embeddings(&self, collection: &str) -> Result<Vec<(String, Vec<f32>)>> {
+        self.storage.get_all_embeddings(collection)
+    }
 }
 
 #[cfg(test)]

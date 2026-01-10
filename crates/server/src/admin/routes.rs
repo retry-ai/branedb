@@ -662,6 +662,16 @@ async fn visualizer_semantic_search(
         }
     };
 
+    // Check dimension match
+    let stored_dims = index.dimensions();
+    let query_dims = req.embedding.len();
+    if query_dims != stored_dims {
+        return Json(json!({
+            "error": format!("Dimension mismatch: query has {} dimensions but stored embeddings have {}", query_dims, stored_dims),
+            "hint": "Ensure query embeddings use the same model as stored embeddings."
+        })).into_response();
+    }
+
     // Search for nearest neighbors
     let k = req.k.unwrap_or(20);
     let results = index.search(&req.embedding, k, None);

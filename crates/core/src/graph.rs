@@ -416,6 +416,30 @@ impl Storage {
         Ok(())
     }
 
+    /// Validate that a field name is safe for use in SQL queries
+    /// Only allows alphanumeric characters and underscores
+    fn validate_field_name(field: &str) -> Result<()> {
+        if field.is_empty() {
+            return Err(crate::Error::InvalidSchema(
+                "Field name cannot be empty".into(),
+            ));
+        }
+        if field.len() > 64 {
+            return Err(crate::Error::InvalidSchema(
+                "Field name too long (max 64 characters)".into(),
+            ));
+        }
+        if !field
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return Err(crate::Error::InvalidSchema(
+                "Field name must contain only alphanumeric characters and underscores".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Find all documents that have a given parent ID
     /// Supports both string fields ("parent": "tol:123") and array fields ("child_of": ["tol:123"])
     fn find_children_batch(
@@ -427,6 +451,9 @@ impl Storage {
         if parent_ids.is_empty() {
             return Ok(HashMap::new());
         }
+
+        // Validate parent_field to prevent SQL injection
+        Self::validate_field_name(parent_field)?;
 
         let mut children: HashMap<String, Vec<String>> = HashMap::new();
 

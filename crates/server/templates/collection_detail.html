@@ -897,6 +897,16 @@ function editDocument(collection, id, jsonData) {
     alpine.openEditModal(id, jsonData);
 }
 
+// Safe wrapper for editing documents from element data attributes (XSS-safe)
+function editDocumentFromElement(btn) {
+    const container = btn.closest('[data-doc-collection]');
+    if (!container) return;
+    const collection = container.dataset.docCollection;
+    const id = container.dataset.docId;
+    const jsonData = JSON.parse(container.dataset.docJson);
+    editDocument(collection, id, jsonData);
+}
+
 // Global function for deleting documents (called from HTMX partial)
 async function deleteDocument(collection, id) {
     if (!confirm('Are you sure you want to delete this document?')) return;
@@ -916,6 +926,15 @@ async function deleteDocument(collection, id) {
     } catch (e) {
         alert('Network error: ' + e.message);
     }
+}
+
+// Safe wrapper for deleting documents from element data attributes (XSS-safe)
+function deleteDocumentFromElement(btn) {
+    const container = btn.closest('[data-doc-collection]');
+    if (!container) return;
+    const collection = container.dataset.docCollection;
+    const id = container.dataset.docId;
+    deleteDocument(collection, id);
 }
 </script>
 {% endblock %}

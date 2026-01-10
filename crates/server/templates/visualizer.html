@@ -3281,7 +3281,9 @@
             if (value.startsWith('[') || value.startsWith('{')) {
               value = JSON.parse(value);
             }
-          } catch (e) {}
+          } catch (e) {
+            // Keep as string if JSON parsing fails - this is intentional
+          }
           newNode[nameInput.value.trim()] = value;
         }
       });

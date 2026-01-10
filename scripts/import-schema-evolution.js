@@ -243,7 +243,9 @@ async function main() {
         let report = null;
         try {
             report = db.getBraneReport(COLLECTION_NAME, brane.id, 'summary');
-        } catch (e) {}
+        } catch (e) {
+            // Report may not exist for all branes - this is expected
+        }
 
         const version = report?.version || 'unknown';
         const desc = report?.description || '';

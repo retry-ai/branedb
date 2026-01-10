@@ -704,7 +704,9 @@ async function main() {
         let report = null;
         try {
             report = db.getSnapshotReport(COMPANIES_COLLECTION, snapshot.id, 'summary');
-        } catch (e) {}
+        } catch (e) {
+            // Report may not exist for all snapshots - this is expected
+        }
 
         const roundNum = report?.content?.round || '?';
         const roundName = report?.content?.name || 'Unknown';

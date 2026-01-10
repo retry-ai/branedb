@@ -67,7 +67,7 @@ pub fn router() -> Router<AppState> {
 // === Page Handlers ===
 
 async fn dashboard(State(state): State<AppState>) -> impl IntoResponse {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let collection_names = db.list_collections().unwrap_or_default();
 
     let mut collections = Vec::new();
@@ -106,7 +106,7 @@ async fn dashboard(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn collections_page(State(state): State<AppState>) -> impl IntoResponse {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let collection_names = db.list_collections().unwrap_or_default();
 
     let collections: Vec<CollectionInfo> = collection_names
@@ -148,7 +148,7 @@ async fn collection_detail(
     Path(name): Path<String>,
     Query(query): Query<PaginationQuery>,
 ) -> Response {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     let coll_info = match db.get_collection(&name) {
         Ok(c) => c,
@@ -219,7 +219,7 @@ async fn collection_detail(
 
 async fn visualizer_page(State(state): State<AppState>) -> impl IntoResponse {
     // Get first available collection with temporal data
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let collection = db
         .list_collections()
         .unwrap_or_default()
@@ -249,7 +249,7 @@ async fn visualizer_data(
     State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> Response {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Check if collection exists and has temporal enabled
     if db.get_collection(&collection).is_err() {
@@ -434,7 +434,7 @@ async fn visualizer_commit(
 ) -> impl IntoResponse {
     use branedb_core::{CommitSnapshotOptions, Document};
 
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Check if collection has temporal enabled
     if !db.has_temporal(&collection).unwrap_or(false) {
@@ -559,7 +559,7 @@ async fn visualizer_search(
 ) -> Response {
     use branedb_core::SearchOptions;
 
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Check if collection exists
     if db.get_collection(&collection).is_err() {
@@ -631,7 +631,7 @@ async fn visualizer_semantic_search(
 ) -> Response {
     use branedb_core::{EmbeddingIndex, HnswConfig};
 
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Check if collection exists
     if db.get_collection(&collection).is_err() {
@@ -747,7 +747,7 @@ async fn visualizer_semantic_search_text(
 
     // Get embeddings inside a block to ensure MutexGuard is dropped before await
     let embeddings_result: Result<(Vec<(String, Vec<f32>)>, usize), Response> = {
-        let db = state.db.lock().unwrap();
+        let db = state.db.lock();
 
         // Check if collection exists
         if db.get_collection(&collection).is_err() {
@@ -817,7 +817,7 @@ async fn visualizer_semantic_search_text(
     };
 
     // Re-acquire lock for search
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Build HNSW index from embeddings
     let index = match EmbeddingIndex::build_from_embeddings(&collection, &embeddings, HnswConfig::default()) {
@@ -909,7 +909,7 @@ async fn visualizer_tree_traverse(
 ) -> Response {
     use branedb_core::{TraverseDirection, TreeTraverseOptions};
 
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Check if collection exists
     if db.get_collection(&collection).is_err() {
@@ -1003,7 +1003,7 @@ async fn chat_stream(
 
     // Get collection info for system prompt
     let (doc_count, snapshot_count, types) = {
-        let db = state.db.lock().unwrap();
+        let db = state.db.lock();
 
         // Check collection exists
         if db.get_collection(&collection).is_err() {
@@ -1085,7 +1085,7 @@ Be concise."#,
 
     // Tool executor - executes tools and returns results
     let tool_executor = move |call: &ToolCall| -> Option<ToolResult> {
-        let db = db.lock().unwrap();
+        let db = db.lock();
 
         match call.name.as_str() {
             "search_documents" => {
@@ -1304,7 +1304,7 @@ async fn partial_documents(
     Path(collection): Path<String>,
     Query(query): Query<PaginationQuery>,
 ) -> Response {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Verify collection exists
     if db.get_collection(&collection).is_err() {
@@ -1352,7 +1352,7 @@ async fn partial_document_detail(
     State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     let doc = match db.get_document(&collection, &id) {
         Ok(d) => d,
@@ -1388,7 +1388,7 @@ async fn partial_search(
     Path(collection): Path<String>,
     Query(query): Query<SearchQuery>,
 ) -> Response {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     let options = branedb_core::SearchOptions {
         limit: Some(50),
@@ -1566,7 +1566,7 @@ async fn create_collection(
         default_sorting_field: req.default_sorting_field,
     };
 
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     match db.create_collection(schema) {
         Ok(_) => Json(json!({ "ok": true, "name": req.name })),
         Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
@@ -1577,7 +1577,7 @@ async fn delete_collection(
     State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> impl IntoResponse {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     match db.delete_collection(&name) {
         Ok(_) => Json(json!({ "ok": true })),
         Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
@@ -1605,7 +1605,7 @@ async fn create_document(
         data: req.data,
     };
 
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     match db.upsert_document(&collection, doc) {
         Ok(_) => Json(json!({ "ok": true, "id": req.id })),
         Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
@@ -1616,7 +1616,7 @@ async fn delete_document(
     State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     match db.delete_document(&collection, &id) {
         Ok(_) => Json(json!({ "ok": true })),
         Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
@@ -1639,7 +1639,7 @@ async fn create_edge(
 ) -> impl IntoResponse {
     use branedb_core::Document;
 
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Get the source document
     let source_doc = match db.get_document(&collection, &req.source_id) {

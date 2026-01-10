@@ -1,11 +1,12 @@
 //! Scoped token management for read-only API access
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 /// Operations that can be allowed for a scoped token
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -185,7 +186,7 @@ impl TokenManager {
             last_used_at: None,
         };
 
-        self.tokens.write().unwrap().insert(id, token.clone());
+        self.tokens.write().insert(id, token.clone());
 
         CreateTokenResult { token, secret }
     }
@@ -194,7 +195,7 @@ impl TokenManager {
     pub fn validate(&self, secret: &str) -> Option<ScopedToken> {
         let token_hash = Self::hash_token(secret);
 
-        let mut tokens = self.tokens.write().unwrap();
+        let mut tokens = self.tokens.write();
 
         // Find token by hash
         let token = tokens.values_mut().find(|t| t.token_hash == token_hash)?;
@@ -214,17 +215,17 @@ impl TokenManager {
 
     /// List all tokens (without secrets)
     pub fn list(&self) -> Vec<ScopedToken> {
-        self.tokens.read().unwrap().values().cloned().collect()
+        self.tokens.read().values().cloned().collect()
     }
 
     /// Get a token by ID
     pub fn get(&self, id: &str) -> Option<ScopedToken> {
-        self.tokens.read().unwrap().get(id).cloned()
+        self.tokens.read().get(id).cloned()
     }
 
     /// Revoke (delete) a token
     pub fn revoke(&self, id: &str) -> bool {
-        self.tokens.write().unwrap().remove(id).is_some()
+        self.tokens.write().remove(id).is_some()
     }
 }
 

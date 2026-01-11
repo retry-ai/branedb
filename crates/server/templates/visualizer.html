@@ -6022,14 +6022,22 @@
 
       // Generate brief diff summary
       let diffText = '';
+      // Metadata fields to ignore when summarizing changes
+      const metadataFields = ['line_start', 'line_end', 'updated_at', 'created_at', 'lines'];
       if (change.operation === 'created') {
         diffText = 'New document added';
       } else if (change.operation === 'deleted') {
         diffText = 'Document removed';
       } else if (change.field_changes) {
-        const fields = Object.keys(change.field_changes);
-        if (fields.length > 0) {
-          diffText = fields.slice(0, 3).join(', ') + (fields.length > 3 ? '...' : '') + ' changed';
+        const allFields = Object.keys(change.field_changes);
+        // Filter out metadata-only changes for meaningful description
+        const meaningfulFields = allFields.filter(f => !metadataFields.includes(f));
+        if (meaningfulFields.length > 0) {
+          // Show meaningful changes first
+          diffText = meaningfulFields.slice(0, 3).join(', ') + (meaningfulFields.length > 3 ? '...' : '') + ' changed';
+        } else if (allFields.length > 0) {
+          // Only metadata changed - indicate it's a minor change
+          diffText = 'Position/metadata updated';
         } else {
           diffText = 'Document modified';
         }

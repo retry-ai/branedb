@@ -1,7 +1,7 @@
 use branedb_core::LicenseManager;
 use clap::{Parser, Subcommand};
 use console::style;
-use dialoguer::{Confirm, Input, Password};
+use inquire::{Confirm, Password, PasswordDisplayMode, Text};
 
 #[derive(Parser)]
 #[command(name = "branedb")]
@@ -83,13 +83,14 @@ fn handle_register(email: Option<String>, plan: String) -> Result<(), Box<dyn st
 
     let email = match email {
         Some(e) => e,
-        None => Input::new().with_prompt("Email").interact_text()?,
+        None => Text::new("Email:").prompt()?,
     };
 
-    let password: String = Password::new()
-        .with_prompt("Password")
-        .with_confirmation("Confirm password", "Passwords don't match")
-        .interact()?;
+    let password = Password::new("Password:")
+        .with_display_mode(PasswordDisplayMode::Masked)
+        .with_custom_confirmation_message("Confirm password:")
+        .with_custom_confirmation_error_message("Passwords don't match")
+        .prompt()?;
 
     println!();
     println!("Registering with plan: {}", style(&plan).yellow());
@@ -113,10 +114,13 @@ fn handle_login(email: Option<String>) -> Result<(), Box<dyn std::error::Error>>
 
     let email = match email {
         Some(e) => e,
-        None => Input::new().with_prompt("Email").interact_text()?,
+        None => Text::new("Email:").prompt()?,
     };
 
-    let password: String = Password::new().with_prompt("Password").interact()?;
+    let password = Password::new("Password:")
+        .with_display_mode(PasswordDisplayMode::Masked)
+        .without_confirmation()
+        .prompt()?;
 
     let mut manager = LicenseManager::new()?;
     match manager.login(&email, &password) {
@@ -165,10 +169,9 @@ fn handle_logout() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let confirm = Confirm::new()
-        .with_prompt("Are you sure you want to logout?")
-        .default(false)
-        .interact()?;
+    let confirm = Confirm::new("Are you sure you want to logout?")
+        .with_default(false)
+        .prompt()?;
 
     if confirm {
         manager.clear_credentials()?;

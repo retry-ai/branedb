@@ -27,9 +27,13 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    // Required for better-sqlite3 in production
+    // Native modules must not be bundled
     externals: {
-      inline: ['better-sqlite3'],
+      external: ['better-sqlite3'],
+    },
+    // Rollup options for native modules
+    rollupConfig: {
+      external: ['better-sqlite3'],
     },
   },
 

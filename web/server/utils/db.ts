@@ -1,46 +1,64 @@
-import Database from 'better-sqlite3'
+import Database, { type Database as DatabaseType } from 'better-sqlite3'
 import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
 
-// Ensure data directory exists
-const dataDir = process.env.DATA_DIR || join(process.cwd(), '.data')
-if (!existsSync(dataDir)) {
-  mkdirSync(dataDir, { recursive: true })
-}
+let _db: DatabaseType | null = null
 
-const dbPath = join(dataDir, 'branedb-license.sqlite')
+function getDb(): DatabaseType {
+  if (_db) return _db
 
-// Initialize database
-const db = new Database(dbPath)
-db.pragma('journal_mode = WAL')
-db.pragma('foreign_keys = ON')
-
-// Initialize schema if needed
-const schemaPath = join(process.cwd(), 'server', 'database', 'schema.sql')
-if (existsSync(schemaPath)) {
-  const tableCheck = db.prepare(`
-    SELECT name FROM sqlite_master
-    WHERE type='table' AND name='users'
-  `).get()
-
-  if (!tableCheck) {
-    const schema = readFileSync(schemaPath, 'utf-8')
-    db.exec(schema)
-    console.log('Database schema initialized')
-
-    // Seed default tier limits
-    const seedTiers = db.prepare(`
-      INSERT OR IGNORE INTO tier_limits (tier, max_documents, max_edges, features) VALUES (?, ?, ?, ?)
-    `)
-
-    seedTiers.run('free', 25, 300, JSON.stringify({ temporal: true, semantic_search: true }))
-    seedTiers.run('pro', 500, 10000, JSON.stringify({ temporal: true, semantic_search: true }))
-    seedTiers.run('enterprise', -1, -1, JSON.stringify({ temporal: true, semantic_search: true }))
-    console.log('Default tier limits seeded')
+  // Ensure data directory exists
+  const dataDir = process.env.DATA_DIR || join(process.cwd(), '.data')
+  if (!existsSync(dataDir)) {
+    mkdirSync(dataDir, { recursive: true })
   }
+
+  const dbPath = join(dataDir, 'branedb-license.sqlite')
+
+  // Initialize database
+  _db = new Database(dbPath)
+  _db.pragma('journal_mode = WAL')
+  _db.pragma('foreign_keys = ON')
+
+  // Initialize schema if needed
+  const schemaPath = join(process.cwd(), 'server', 'database', 'schema.sql')
+  if (existsSync(schemaPath)) {
+    const tableCheck = _db.prepare(`
+      SELECT name FROM sqlite_master
+      WHERE type='table' AND name='users'
+    `).get()
+
+    if (!tableCheck) {
+      const schema = readFileSync(schemaPath, 'utf-8')
+      _db.exec(schema)
+      console.log('Database schema initialized')
+
+      // Seed default tier limits
+      const seedTiers = _db.prepare(`
+        INSERT OR IGNORE INTO tier_limits (tier, max_documents, max_edges, features) VALUES (?, ?, ?, ?)
+      `)
+
+      seedTiers.run('free', 25, 300, JSON.stringify({ temporal: true, semantic_search: true }))
+      seedTiers.run('pro', 500, 10000, JSON.stringify({ temporal: true, semantic_search: true }))
+      seedTiers.run('enterprise', -1, -1, JSON.stringify({ temporal: true, semantic_search: true }))
+      console.log('Default tier limits seeded')
+    }
+  }
+
+  return _db
 }
 
-export { db }
+// Export a proxy that lazily initializes the database
+export const db = new Proxy({} as DatabaseType, {
+  get(_, prop) {
+    const database = getDb()
+    const value = (database as any)[prop]
+    if (typeof value === 'function') {
+      return value.bind(database)
+    }
+    return value
+  },
+})
 
 // Helper to generate IDs
 export function generateId(prefix: string = ''): string {

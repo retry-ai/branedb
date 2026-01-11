@@ -8,8 +8,9 @@ use axum::{
 };
 use branedb_core::{
     Brane, BraneBuilder, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
-    Error as BraneError, ExpandOptions, ExpandWithHistoryOptions, SearchOptions,
+    Error as BraneError, ExpandOptions, ExpandWithHistoryOptions, LicenseManager, SearchOptions,
 };
+use std::io::{self, Write};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -39,6 +40,114 @@ pub struct AppState {
     pub embeddings: Option<EmbeddingService>,
 }
 
+/// Interactive registration flow
+fn interactive_register(license_manager: &mut LicenseManager) -> Option<()> {
+    println!("\n─── Register New Account ───\n");
+
+    // Get email
+    print!("Email: ");
+    io::stdout().flush().unwrap();
+    let mut email = String::new();
+    io::stdin().read_line(&mut email).unwrap();
+    let email = email.trim();
+
+    if email.is_empty() || !email.contains('@') {
+        println!("✗ Invalid email address.");
+        return None;
+    }
+
+    // Get password
+    print!("Password (min 8 chars): ");
+    io::stdout().flush().unwrap();
+    let mut password = String::new();
+    io::stdin().read_line(&mut password).unwrap();
+    let password = password.trim();
+
+    if password.len() < 8 {
+        println!("✗ Password must be at least 8 characters.");
+        return None;
+    }
+
+    // Confirm password
+    print!("Confirm password: ");
+    io::stdout().flush().unwrap();
+    let mut confirm = String::new();
+    io::stdin().read_line(&mut confirm).unwrap();
+    let confirm = confirm.trim();
+
+    if password != confirm {
+        println!("✗ Passwords do not match.");
+        return None;
+    }
+
+    println!("\nRegistering...");
+
+    match license_manager.register(email, password) {
+        Ok(response) => {
+            println!("✓ Account created! Tier: {}", response.tier);
+            if !response.email_verified {
+                println!("\n⚠ Please check your email to verify your account.");
+                println!("  You have 7 days to verify before access is restricted.");
+            }
+            Some(())
+        }
+        Err(e) => {
+            println!("✗ Registration failed: {}", e);
+            None
+        }
+    }
+}
+
+/// Interactive login flow
+fn interactive_login(license_manager: &mut LicenseManager) -> Option<()> {
+    println!("\n─── Login to Existing Account ───\n");
+
+    // Get email
+    print!("Email: ");
+    io::stdout().flush().unwrap();
+    let mut email = String::new();
+    io::stdin().read_line(&mut email).unwrap();
+    let email = email.trim();
+
+    if email.is_empty() {
+        println!("✗ Email cannot be empty.");
+        return None;
+    }
+
+    // Get password
+    print!("Password: ");
+    io::stdout().flush().unwrap();
+    let mut password = String::new();
+    io::stdin().read_line(&mut password).unwrap();
+    let password = password.trim();
+
+    if password.is_empty() {
+        println!("✗ Password cannot be empty.");
+        return None;
+    }
+
+    println!("\nLogging in...");
+
+    match license_manager.login(email, password) {
+        Ok(response) => {
+            println!("✓ Logged in! Tier: {}", response.tier);
+            if response.limits.max_documents < 0 {
+                println!("  Limits: Unlimited");
+            } else {
+                println!(
+                    "  Limits: {} documents, {} edges",
+                    response.limits.max_documents, response.limits.max_edges
+                );
+            }
+            Some(())
+        }
+        Err(e) => {
+            println!("✗ Login failed: {}", e);
+            None
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -62,6 +171,58 @@ async fn main() {
     let skip_license = std::env::var("BRANEDB_SKIP_LICENSE")
         .map(|v| v == "true" || v == "1")
         .unwrap_or(false);
+
+    // Check for existing credentials or run interactive registration
+    if !skip_license {
+        let mut license_manager = LicenseManager::default();
+        if !license_manager.has_credentials() && std::env::var("BRANEDB_API_KEY").is_err() {
+            // No credentials found - run interactive registration
+            println!("\n╔══════════════════════════════════════════════════════════════════╗");
+            println!("║                    BraneDB License Setup                         ║");
+            println!("╠══════════════════════════════════════════════════════════════════╣");
+            println!("║  No license credentials found.                                   ║");
+            println!("║                                                                  ║");
+            println!("║  Options:                                                        ║");
+            println!("║    1. Register a new account (free tier included)                ║");
+            println!("║    2. Login with existing account                                ║");
+            println!("║    3. Continue without license (limited to 25 docs, 300 edges)   ║");
+            println!("║    4. Skip license (set BRANEDB_SKIP_LICENSE=true)               ║");
+            println!("╚══════════════════════════════════════════════════════════════════╝\n");
+
+            loop {
+                print!("Choose an option [1/2/3]: ");
+                io::stdout().flush().unwrap();
+
+                let mut choice = String::new();
+                io::stdin().read_line(&mut choice).unwrap();
+                let choice = choice.trim();
+
+                match choice {
+                    "1" => {
+                        // Register new account
+                        if let Some(_) = interactive_register(&mut license_manager) {
+                            println!("\n✓ Registration successful! Credentials saved.\n");
+                            break;
+                        }
+                    }
+                    "2" => {
+                        // Login to existing account
+                        if let Some(_) = interactive_login(&mut license_manager) {
+                            println!("\n✓ Login successful! Credentials saved.\n");
+                            break;
+                        }
+                    }
+                    "3" => {
+                        println!("\nContinuing with free tier limits (25 documents, 300 edges).\n");
+                        break;
+                    }
+                    _ => {
+                        println!("Invalid option. Please enter 1, 2, or 3.");
+                    }
+                }
+            }
+        }
+    }
 
     println!("Opening database: {}", db_path);
 

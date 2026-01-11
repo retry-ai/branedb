@@ -619,37 +619,43 @@ async fn visualizer_search(
 
     let start = std::time::Instant::now();
 
-    // 1. Search by document ID (case-insensitive substring match)
-    //    This allows finding documents by path/name even when content isn't indexed
-    let id_matches = db.search_documents_by_id(&collection, &query.q, 500)
-        .unwrap_or_default();
+    // Check if searchable fields are explicitly configured
+    let searchable_fields = db.get_searchable_fields(&collection);
+    let has_searchable_schema = !searchable_fields.is_empty();
 
     // Track IDs we've already added to avoid duplicates
     let mut seen_ids: HashSet<String> = HashSet::new();
     let mut all_hits: Vec<serde_json::Value> = Vec::new();
 
-    // Add ID matches first (they're more relevant when searching by name)
-    for doc in &id_matches {
-        // Apply type filter if specified
-        if let Some(ref filter_str) = query.filter_by {
-            if filter_str.starts_with("type:") {
-                let filter_type = &filter_str[5..];
-                let doc_type = doc.data.get("type")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_else(|| doc.id.split(':').next().unwrap_or(""));
-                if doc_type != filter_type {
-                    continue;
+    // Only search by document ID if NO searchable fields are defined
+    // (backwards compatible mode - search everything including IDs)
+    if !has_searchable_schema {
+        let id_matches = db.search_documents_by_id(&collection, &query.q, 500)
+            .unwrap_or_default();
+
+        // Add ID matches first (they're more relevant when searching by name)
+        for doc in &id_matches {
+            // Apply type filter if specified
+            if let Some(ref filter_str) = query.filter_by {
+                if filter_str.starts_with("type:") {
+                    let filter_type = &filter_str[5..];
+                    let doc_type = doc.data.get("type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_else(|| doc.id.split(':').next().unwrap_or(""));
+                    if doc_type != filter_type {
+                        continue;
+                    }
                 }
             }
-        }
 
-        seen_ids.insert(doc.id.clone());
-        all_hits.push(json!({
-            "id": doc.id,
-            "score": 100.0, // High score for ID matches
-            "document": doc.data,
-            "first_appearance": null
-        }));
+            seen_ids.insert(doc.id.clone());
+            all_hits.push(json!({
+                "id": doc.id,
+                "score": 100.0, // High score for ID matches
+                "document": doc.data,
+                "first_appearance": null
+            }));
+        }
     }
 
     // 2. Search using FTS5 for content matches

@@ -3913,6 +3913,7 @@
         }
 
         searchHits = result.hits || [];
+        console.log('[Search] API returned', searchHits.length, 'hits for query:', query);
 
         if (searchHits.length === 0) {
           clearBranePanels();
@@ -3924,6 +3925,7 @@
         }
       } catch (err) {
         console.error('Search API error:', err);
+        console.log('[Search] FALLBACK: Using client-side search due to API error');
         // Fall back to client-side search if API fails (only for FTS mode)
         if (!semanticSearchEnabled) {
           allBranes.forEach(brane => {

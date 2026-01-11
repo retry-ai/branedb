@@ -4748,14 +4748,27 @@
         panel.dataset.index = idx;
 
         const r = brane.report?.content || {};
-        const hasChanges = brane.string && brane.string.changes && brane.string.changes.length > 0;
 
+        // Compute change badges, filtering out metadata-only changes
         let badgesHtml = '';
-        if (hasChanges && brane.string.summary) {
-          const s = brane.string.summary;
-          if (s.created > 0) badgesHtml += '<span class="change-badge created">+' + s.created + '</span>';
-          if (s.modified > 0) badgesHtml += '<span class="change-badge modified">~' + s.modified + '</span>';
-          if (s.deleted > 0) badgesHtml += '<span class="change-badge deleted">-' + s.deleted + '</span>';
+        if (brane.string && brane.string.changes && brane.string.changes.length > 0) {
+          const metadataOnlyFields = ['line_start', 'line_end', 'lines', 'updated_at', 'created_at', '_updated_at', '_created_at'];
+          let created = 0, modified = 0, deleted = 0;
+          brane.string.changes.forEach(c => {
+            if (c.operation === 'created') {
+              created++;
+            } else if (c.operation === 'deleted') {
+              deleted++;
+            } else if (c.operation === 'modified' && c.field_changes) {
+              // Only count if there are meaningful (non-metadata) changes
+              const changedFields = Object.keys(c.field_changes);
+              const meaningfulFields = changedFields.filter(f => !metadataOnlyFields.includes(f));
+              if (meaningfulFields.length > 0) modified++;
+            }
+          });
+          if (created > 0) badgesHtml += '<span class="change-badge created">+' + created + '</span>';
+          if (modified > 0) badgesHtml += '<span class="change-badge modified">~' + modified + '</span>';
+          if (deleted > 0) badgesHtml += '<span class="change-badge deleted">-' + deleted + '</span>';
         }
 
         // Get date to display - prefer effective_at for historical imports
@@ -5663,6 +5676,18 @@
           changes = changes.filter(c => c.doc_id === selectedNode.id);
         }
 
+        // Filter out metadata-only changes (they're not meaningful to visualize)
+        const metadataOnlyFields = ['line_start', 'line_end', 'lines', 'updated_at', 'created_at', '_updated_at', '_created_at'];
+        changes = changes.filter(c => {
+          // Keep created/deleted operations
+          if (c.operation === 'created' || c.operation === 'deleted') return true;
+          // For modified, check if there are meaningful field changes
+          if (!c.field_changes) return false;
+          const changedFields = Object.keys(c.field_changes);
+          const meaningfulFields = changedFields.filter(f => !metadataOnlyFields.includes(f));
+          return meaningfulFields.length > 0;
+        });
+
         // Draw string for each changed node
         changes.forEach(change => {
           const docId = change.doc_id;
@@ -6194,6 +6219,16 @@
       if (stringFilter === 'selected' && selectedNode) {
         changes = changes.filter(c => c.doc_id === selectedNode.id);
       }
+
+      // Filter out metadata-only changes
+      const metadataOnlyFields = ['line_start', 'line_end', 'lines', 'updated_at', 'created_at', '_updated_at', '_created_at'];
+      changes = changes.filter(c => {
+        if (c.operation === 'created' || c.operation === 'deleted') return true;
+        if (!c.field_changes) return false;
+        const changedFields = Object.keys(c.field_changes);
+        const meaningfulFields = changedFields.filter(f => !metadataOnlyFields.includes(f));
+        return meaningfulFields.length > 0;
+      });
 
       if (changes.length === 0) {
         if (stringFilter === 'selected' && selectedNode) {

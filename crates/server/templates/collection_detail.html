@@ -518,11 +518,19 @@
                                 <p class="text-sm text-gray-500">Document types and validation</p>
                             </div>
                         </div>
-                        <button @click="analyzeTypes()" :disabled="settings.analyzingTypes"
-                                class="text-xs px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-gray-300 disabled:opacity-50">
-                            <span x-show="!settings.analyzingTypes">Analyze Types</span>
-                            <span x-show="settings.analyzingTypes">Analyzing...</span>
-                        </button>
+                        <div class="flex items-center gap-2">
+                            <button @click="analyzeTypes()" :disabled="settings.analyzingTypes"
+                                    class="text-xs px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-gray-300 disabled:opacity-50">
+                                <span x-show="!settings.analyzingTypes">Analyze Types</span>
+                                <span x-show="settings.analyzingTypes">Analyzing...</span>
+                            </button>
+                            <button @click="reindexCollection()" :disabled="settings.reindexing"
+                                    class="text-xs px-2 py-1 bg-blue-900/50 hover:bg-blue-800/50 rounded text-blue-300 disabled:opacity-50"
+                                    title="Rebuild FTS index with current searchable field settings">
+                                <span x-show="!settings.reindexing">Reindex</span>
+                                <span x-show="settings.reindexing">Reindexing...</span>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Type Statistics -->
@@ -557,12 +565,32 @@
                                         </div>
                                         <template x-if="typeDef.fields && typeDef.fields.length > 0">
                                             <div class="space-y-1">
-                                                <template x-for="field in typeDef.fields" :key="field.name">
-                                                    <div class="flex items-center justify-between text-xs py-1 border-t border-gray-800">
-                                                        <span class="font-mono text-gray-400" x-text="field.name"></span>
-                                                        <div class="flex items-center gap-1">
+                                                <template x-for="(field, fieldIdx) in typeDef.fields" :key="field.name">
+                                                    <div class="flex items-center justify-between text-xs py-1.5 border-t border-gray-800">
+                                                        <div class="flex items-center gap-2">
+                                                            <span class="font-mono text-gray-400" x-text="field.name"></span>
                                                             <span class="bg-gray-800 px-1.5 py-0.5 rounded text-gray-500" x-text="field.field_type || field.type || 'any'"></span>
                                                             <span x-show="field.optional" class="text-gray-600">?</span>
+                                                        </div>
+                                                        <div class="flex items-center gap-1">
+                                                            <button @click="toggleFieldProp(typeName, fieldIdx, 'searchable')"
+                                                                    class="px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors"
+                                                                    :class="field.searchable ? 'bg-blue-900/50 text-blue-400' : 'bg-gray-800 text-gray-600 hover:text-gray-400'"
+                                                                    title="Include in full-text search index">
+                                                                <span>search</span>
+                                                            </button>
+                                                            <button @click="toggleFieldProp(typeName, fieldIdx, 'sortable')"
+                                                                    class="px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors"
+                                                                    :class="field.sortable ? 'bg-purple-900/50 text-purple-400' : 'bg-gray-800 text-gray-600 hover:text-gray-400'"
+                                                                    title="Allow sorting by this field">
+                                                                <span>sort</span>
+                                                            </button>
+                                                            <button @click="toggleFieldProp(typeName, fieldIdx, 'facet')"
+                                                                    class="px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors"
+                                                                    :class="field.facet ? 'bg-green-900/50 text-green-400' : 'bg-gray-800 text-gray-600 hover:text-gray-400'"
+                                                                    title="Create facet counts for filtering">
+                                                                <span>facet</span>
+                                                            </button>
                                                         </div>
                                                     </div>
                                                 </template>
@@ -628,6 +656,7 @@ function collectionDetail() {
             schema: null,
             typeStats: {},
             analyzingTypes: false,
+            reindexing: false,
             error: '',
             success: '',
             hasChanges: false
@@ -985,6 +1014,53 @@ function collectionDetail() {
             await this.saveSchema();
             this.settings.hasChanges = true;
             this.settings.success = `Type "${typeName}" strict mode ${this.settings.schema.types[typeName].strict ? 'enabled' : 'disabled'}`;
+        },
+
+        async toggleFieldProp(typeName, fieldIdx, prop) {
+            if (!this.settings.schema?.types?.[typeName]?.fields?.[fieldIdx]) {
+                return;
+            }
+
+            const field = this.settings.schema.types[typeName].fields[fieldIdx];
+            field[prop] = !field[prop];
+
+            // Save schema
+            await this.saveSchema();
+            this.settings.hasChanges = true;
+
+            const propLabels = { searchable: 'search', sortable: 'sort', facet: 'facet' };
+            this.settings.success = `Field "${field.name}" ${propLabels[prop]} ${field[prop] ? 'enabled' : 'disabled'}`;
+
+            // If searchable was changed, trigger reindex
+            if (prop === 'searchable') {
+                this.settings.success += '. Reindex recommended for changes to take effect.';
+            }
+        },
+
+        async reindexCollection() {
+            this.settings.error = '';
+            this.settings.success = '';
+            this.settings.reindexing = true;
+
+            try {
+                const response = await fetch('/admin/api/collections/{{ collection.name }}/reindex', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                const data = await response.json();
+
+                if (data.ok) {
+                    this.settings.success = `Reindexed ${data.reindexed} documents`;
+                } else {
+                    this.settings.error = data.message || 'Reindex failed';
+                }
+            } catch (e) {
+                this.settings.error = 'Network error: ' + e.message;
+            } finally {
+                this.settings.reindexing = false;
+            }
         },
 
         async saveSchema() {

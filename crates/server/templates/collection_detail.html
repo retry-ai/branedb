@@ -503,39 +503,83 @@
                     </div>
                 </div>
 
-                <!-- Schema Section -->
+                <!-- Types & Schema Section -->
                 <div class="bg-gray-800/50 rounded-xl p-4">
-                    <div class="flex items-center gap-3 mb-3">
-                        <div class="w-10 h-10 bg-blue-900/50 rounded-lg flex items-center justify-center">
-                            <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                      d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
-                            </svg>
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 bg-blue-900/50 rounded-lg flex items-center justify-center">
+                                <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                          d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="font-semibold">Types & Schema</h3>
+                                <p class="text-sm text-gray-500">Document types and validation</p>
+                            </div>
                         </div>
-                        <div>
-                            <h3 class="font-semibold">Schema</h3>
-                            <p class="text-sm text-gray-500">Collection field definitions</p>
+                        <button @click="analyzeTypes()" :disabled="settings.analyzingTypes"
+                                class="text-xs px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-gray-300 disabled:opacity-50">
+                            <span x-show="!settings.analyzingTypes">Analyze Types</span>
+                            <span x-show="settings.analyzingTypes">Analyzing...</span>
+                        </button>
+                    </div>
+
+                    <!-- Type Statistics -->
+                    <div class="mb-3" x-show="Object.keys(settings.typeStats || {}).length > 0">
+                        <div class="text-xs text-gray-500 mb-2">Document counts by type:</div>
+                        <div class="flex flex-wrap gap-2">
+                            <template x-for="[typeName, count] in Object.entries(settings.typeStats || {})" :key="typeName">
+                                <span class="text-xs px-2 py-1 bg-gray-900 rounded-full">
+                                    <span x-text="typeName" class="text-gray-300"></span>:
+                                    <span x-text="count" class="text-brane-400 font-medium"></span>
+                                </span>
+                            </template>
                         </div>
                     </div>
 
-                    <div class="bg-gray-900 rounded-lg p-3 max-h-48 overflow-y-auto">
-                        <template x-if="settings.schema && settings.schema.fields && settings.schema.fields.length > 0">
-                            <div class="space-y-2">
-                                <template x-for="field in settings.schema.fields" :key="field.name">
-                                    <div class="flex items-center justify-between text-sm py-1.5 border-b border-gray-800 last:border-0">
-                                        <span class="font-mono text-gray-300" x-text="field.name"></span>
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-xs bg-gray-700 px-2 py-0.5 rounded" x-text="field.field_type"></span>
-                                            <span x-show="field.optional" class="text-xs text-gray-500">optional</span>
-                                            <span x-show="field.facet" class="text-xs text-purple-400">facet</span>
-                                            <span x-show="field.sort" class="text-xs text-blue-400">sort</span>
+                    <!-- Type Definitions -->
+                    <div class="bg-gray-900 rounded-lg p-3 max-h-64 overflow-y-auto">
+                        <template x-if="settings.schema && settings.schema.types && Object.keys(settings.schema.types).length > 0">
+                            <div class="space-y-3">
+                                <template x-for="[typeName, typeDef] in Object.entries(settings.schema.types)" :key="typeName">
+                                    <div class="border border-gray-800 rounded-lg p-3">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <div class="flex items-center gap-2">
+                                                <span class="font-mono text-sm text-white" x-text="typeName"></span>
+                                                <span x-show="typeDef.strict" class="text-xs bg-yellow-900/50 text-yellow-400 px-1.5 py-0.5 rounded">strict</span>
+                                            </div>
+                                            <button @click="toggleTypeStrict(typeName)"
+                                                    class="text-xs px-2 py-0.5 rounded"
+                                                    :class="typeDef.strict ? 'bg-yellow-900/30 text-yellow-400' : 'bg-gray-700 text-gray-400'">
+                                                <span x-text="typeDef.strict ? 'Disable Strict' : 'Enable Strict'"></span>
+                                            </button>
                                         </div>
+                                        <template x-if="typeDef.fields && typeDef.fields.length > 0">
+                                            <div class="space-y-1">
+                                                <template x-for="field in typeDef.fields" :key="field.name">
+                                                    <div class="flex items-center justify-between text-xs py-1 border-t border-gray-800">
+                                                        <span class="font-mono text-gray-400" x-text="field.name"></span>
+                                                        <div class="flex items-center gap-1">
+                                                            <span class="bg-gray-800 px-1.5 py-0.5 rounded text-gray-500" x-text="field.field_type || field.type || 'any'"></span>
+                                                            <span x-show="field.optional" class="text-gray-600">?</span>
+                                                        </div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                        <template x-if="!typeDef.fields || typeDef.fields.length === 0">
+                                            <p class="text-gray-600 text-xs">No fields defined</p>
+                                        </template>
                                     </div>
                                 </template>
                             </div>
                         </template>
-                        <template x-if="!settings.schema || !settings.schema.fields || settings.schema.fields.length === 0">
-                            <p class="text-gray-500 text-sm text-center py-2">No schema fields defined</p>
+                        <template x-if="!settings.schema || !settings.schema.types || Object.keys(settings.schema.types).length === 0">
+                            <div class="text-center py-4">
+                                <p class="text-gray-500 text-sm mb-2">No types defined</p>
+                                <p class="text-gray-600 text-xs">Click "Analyze Types" to auto-detect types from documents</p>
+                            </div>
                         </template>
                     </div>
                 </div>
@@ -582,6 +626,8 @@ function collectionDetail() {
             togglingTemporal: false,
             committingSnapshot: false,
             schema: null,
+            typeStats: {},
+            analyzingTypes: false,
             error: '',
             success: '',
             hasChanges: false
@@ -858,20 +904,100 @@ function collectionDetail() {
 
         async loadSchema() {
             try {
-                const response = await fetch('/collections/{{ collection.name }}');
+                const response = await fetch('/admin/api/collections/{{ collection.name }}/schema');
                 const data = await response.json();
-                // Handle both direct schema and nested schema.fields structures
-                if (data.schema) {
+                if (data.ok && data.schema) {
                     this.settings.schema = data.schema;
-                } else if (data.fields) {
-                    this.settings.schema = { fields: data.fields };
                 } else {
-                    this.settings.schema = { fields: [] };
+                    this.settings.schema = { types: {}, fields: [] };
                 }
                 console.log('Loaded schema:', this.settings.schema);
             } catch (e) {
                 console.error('Failed to load schema:', e);
-                this.settings.schema = { fields: [] };
+                this.settings.schema = { types: {}, fields: [] };
+            }
+        },
+
+        async loadTypeStats() {
+            try {
+                const response = await fetch('/admin/api/collections/{{ collection.name }}/types');
+                const data = await response.json();
+                if (data.ok && data.types) {
+                    this.settings.typeStats = data.types;
+                }
+            } catch (e) {
+                console.error('Failed to load type stats:', e);
+            }
+        },
+
+        async analyzeTypes() {
+            this.settings.error = '';
+            this.settings.analyzingTypes = true;
+
+            try {
+                const response = await fetch('/admin/api/collections/{{ collection.name }}/analyze-types', {
+                    method: 'POST'
+                });
+                const data = await response.json();
+
+                if (data.ok && data.types) {
+                    // Merge analyzed types into schema
+                    if (!this.settings.schema) {
+                        this.settings.schema = { types: {}, fields: [] };
+                    }
+                    if (!this.settings.schema.types) {
+                        this.settings.schema.types = {};
+                    }
+
+                    // Add analyzed types to schema
+                    for (const typeDef of data.types) {
+                        if (!this.settings.schema.types[typeDef.name]) {
+                            this.settings.schema.types[typeDef.name] = typeDef;
+                        }
+                    }
+
+                    // Save the updated schema
+                    await this.saveSchema();
+                    this.settings.success = `Analyzed ${data.types.length} types from ${data.sample_size} documents`;
+                    this.settings.hasChanges = true;
+                } else {
+                    this.settings.error = data.message || 'Failed to analyze types';
+                }
+            } catch (e) {
+                this.settings.error = 'Network error: ' + e.message;
+            } finally {
+                this.settings.analyzingTypes = false;
+            }
+        },
+
+        async toggleTypeStrict(typeName) {
+            if (!this.settings.schema || !this.settings.schema.types || !this.settings.schema.types[typeName]) {
+                return;
+            }
+
+            // Toggle strict mode
+            this.settings.schema.types[typeName].strict = !this.settings.schema.types[typeName].strict;
+
+            // Save schema
+            await this.saveSchema();
+            this.settings.hasChanges = true;
+            this.settings.success = `Type "${typeName}" strict mode ${this.settings.schema.types[typeName].strict ? 'enabled' : 'disabled'}`;
+        },
+
+        async saveSchema() {
+            try {
+                const response = await fetch('/admin/api/collections/{{ collection.name }}/schema', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(this.settings.schema)
+                });
+                const data = await response.json();
+
+                if (!data.ok) {
+                    this.settings.error = data.message || 'Failed to save schema';
+                }
+            } catch (e) {
+                this.settings.error = 'Network error: ' + e.message;
             }
         },
 
@@ -885,8 +1011,9 @@ function collectionDetail() {
         },
 
         init() {
-            // Load schema when component initializes
+            // Load schema and type stats when component initializes
             this.loadSchema();
+            this.loadTypeStats();
         }
     };
 }

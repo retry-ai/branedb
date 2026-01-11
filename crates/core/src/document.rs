@@ -1,3 +1,4 @@
+use crate::collection::ValidationResult;
 use crate::{Error, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -12,8 +13,31 @@ pub struct Document {
     pub data: Value,
 }
 
+/// Options for document insertion/update operations
+#[derive(Debug, Clone, Default)]
+pub struct DocumentOptions {
+    /// Skip schema validation (default: false, i.e., validate if schema is strict)
+    pub skip_validation: bool,
+}
+
 impl Storage {
+    /// Insert a document with default options (validates against schema if strict)
     pub fn insert_document(&self, collection: &str, doc: &Document) -> Result<()> {
+        self.insert_document_with_options(collection, doc, &DocumentOptions::default())
+    }
+
+    /// Insert a document with custom options
+    pub fn insert_document_with_options(
+        &self,
+        collection: &str,
+        doc: &Document,
+        options: &DocumentOptions,
+    ) -> Result<()> {
+        // Validate against schema if not skipped
+        if !options.skip_validation {
+            self.validate_and_reject(collection, doc)?;
+        }
+
         let now = chrono::Utc::now().timestamp();
 
         self.conn()
@@ -46,7 +70,23 @@ impl Storage {
         Ok(())
     }
 
+    /// Upsert a document with default options (validates against schema if strict)
     pub fn upsert_document(&self, collection: &str, doc: &Document) -> Result<()> {
+        self.upsert_document_with_options(collection, doc, &DocumentOptions::default())
+    }
+
+    /// Upsert a document with custom options
+    pub fn upsert_document_with_options(
+        &self,
+        collection: &str,
+        doc: &Document,
+        options: &DocumentOptions,
+    ) -> Result<()> {
+        // Validate against schema if not skipped
+        if !options.skip_validation {
+            self.validate_and_reject(collection, doc)?;
+        }
+
         let now = chrono::Utc::now().timestamp();
 
         self.conn().execute(
@@ -72,6 +112,33 @@ impl Storage {
         self.cache().cache_document(collection, doc);
 
         Ok(())
+    }
+
+    /// Validate document and return error if validation fails on strict types
+    fn validate_and_reject(&self, collection: &str, doc: &Document) -> Result<()> {
+        let result = self.validate_document(collection, &doc.data)?;
+        if !result.valid {
+            let errors: Vec<String> = result
+                .errors
+                .iter()
+                .map(|e| format!("{}: {}", e.field, e.message))
+                .collect();
+            return Err(Error::Validation(format!(
+                "Document validation failed for type '{}': {}",
+                result.doc_type.unwrap_or_else(|| "_unknown".to_string()),
+                errors.join("; ")
+            )));
+        }
+        Ok(())
+    }
+
+    /// Validate a document without inserting, returning detailed results
+    pub fn validate_document_detailed(
+        &self,
+        collection: &str,
+        doc: &Document,
+    ) -> Result<ValidationResult> {
+        self.validate_document(collection, &doc.data)
     }
 
     pub fn get_document(&self, collection: &str, id: &str) -> Result<Document> {

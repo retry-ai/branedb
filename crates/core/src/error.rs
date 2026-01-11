@@ -20,6 +20,9 @@ pub enum Error {
     #[error("Invalid operation: {0}")]
     InvalidOperation(String),
 
+    #[error("Validation error: {0}")]
+    Validation(String),
+
     #[error("No embeddings found for collection: {0}")]
     NoEmbeddings(String),
 

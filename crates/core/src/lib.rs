@@ -21,8 +21,11 @@ pub mod temporal;
 
 pub use bulk::{BulkImportError, BulkImportOptions, BulkImportResult};
 pub use cache::{CacheConfig, CacheStats};
-pub use collection::{CollectionInfo, CollectionSchema, FieldDef};
-pub use document::Document;
+pub use collection::{
+    CollectionInfo, CollectionSchema, FieldDef, FieldType, TypeDef, ValidationError,
+    ValidationResult,
+};
+pub use document::{Document, DocumentOptions};
 pub use error::{Error, Result};
 pub use facet::{FacetCount, FacetResult};
 pub use graph::{
@@ -394,6 +397,31 @@ impl Brane {
 
     pub fn delete_collection(&self, name: &str) -> Result<()> {
         self.storage.delete_collection(name)
+    }
+
+    /// Get the full schema for a collection including type definitions
+    pub fn get_collection_schema(&self, name: &str) -> Result<CollectionSchema> {
+        self.storage.get_collection_schema(name)
+    }
+
+    /// Update a collection's schema
+    pub fn update_collection_schema(&self, name: &str, schema: &CollectionSchema) -> Result<()> {
+        self.storage.update_collection_schema(name, schema)
+    }
+
+    /// Validate a document against the collection's schema
+    pub fn validate_document(&self, collection: &str, doc: &Document) -> Result<ValidationResult> {
+        self.storage.validate_document_detailed(collection, doc)
+    }
+
+    /// Get statistics about document types in a collection
+    pub fn get_type_stats(&self, collection: &str) -> Result<std::collections::HashMap<String, u64>> {
+        self.storage.get_type_stats(collection)
+    }
+
+    /// Analyze documents to suggest type definitions
+    pub fn analyze_types(&self, collection: &str, sample_size: usize) -> Result<Vec<TypeDef>> {
+        self.storage.analyze_types(collection, sample_size)
     }
 
     // Document operations
@@ -1049,7 +1077,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1131,12 +1159,14 @@ mod tests {
             name: "companies".to_string(),
             fields: vec![FieldDef {
                 name: "name".to_string(),
-                field_type: "string".to_string(),
+                field_type: FieldType::String,
                 optional: false,
                 facet: false,
-                sort: false,
+                sortable: false,
+                searchable: true,
+                description: None,
             }],
-            default_sorting_field: None,
+            ..Default::default()
         };
 
         db.create_collection(schema).unwrap();
@@ -1153,7 +1183,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "companies".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1180,7 +1210,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "items".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1209,7 +1239,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1238,7 +1268,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "companies".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1281,7 +1311,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "domains".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1444,7 +1474,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "tree".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1517,7 +1547,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "tree".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1604,7 +1634,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "tol".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1730,7 +1760,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1765,7 +1795,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1841,7 +1871,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1898,7 +1928,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1953,7 +1983,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -1994,7 +2024,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
         db.enable_temporal("entities").unwrap();
@@ -2042,7 +2072,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2103,7 +2133,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
         db.enable_temporal("entities").unwrap();
@@ -2158,7 +2188,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2226,7 +2256,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2324,7 +2354,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2391,7 +2421,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2462,7 +2492,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2543,7 +2573,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2609,7 +2639,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2655,7 +2685,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2685,7 +2715,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2716,7 +2746,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2775,7 +2805,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2824,7 +2854,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 
@@ -2886,7 +2916,7 @@ mod tests {
         let schema = CollectionSchema {
             name: "entities".to_string(),
             fields: vec![],
-            default_sorting_field: None,
+            default_sorting_field: None, ..Default::default()
         };
         db.create_collection(schema).unwrap();
 

@@ -356,8 +356,7 @@ mod tests {
         let db = Brane::open(":memory:").unwrap();
         let schema = CollectionSchema {
             name: "test".to_string(),
-            fields: vec![],
-            default_sorting_field: None,
+            ..Default::default()
         };
         db.create_collection(schema).unwrap();
         db

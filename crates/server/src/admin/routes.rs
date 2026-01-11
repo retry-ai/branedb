@@ -6,7 +6,7 @@ use axum::{
         sse::{Event, Sse},
         Html, IntoResponse, Redirect, Response,
     },
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use chrono::Utc;
@@ -43,6 +43,11 @@ pub fn router() -> Router<AppState> {
         // Collection management API
         .route("/api/collections", post(create_collection))
         .route("/api/collections/:name", delete(delete_collection))
+        // Schema management API
+        .route("/api/collections/:name/schema", get(get_collection_schema).put(update_collection_schema))
+        .route("/api/collections/:name/validate", post(validate_document))
+        .route("/api/collections/:name/types", get(get_type_stats))
+        .route("/api/collections/:name/analyze-types", post(analyze_types))
         // Document management API
         .route("/api/collections/:name/documents", post(create_document))
         .route("/api/collections/:name/documents/:id", delete(delete_document))
@@ -1531,39 +1536,86 @@ async fn revoke_token(
 #[derive(Deserialize)]
 struct CreateCollectionRequest {
     name: String,
+    #[serde(default)]
     fields: Vec<FieldDefRequest>,
     default_sorting_field: Option<String>,
+    #[serde(default)]
+    types: std::collections::HashMap<String, TypeDefRequest>,
 }
 
 #[derive(Deserialize)]
 struct FieldDefRequest {
     name: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default)]
     field_type: String,
     #[serde(default)]
     optional: bool,
     #[serde(default)]
     facet: bool,
+    #[serde(default, alias = "sort")]
+    sortable: bool,
     #[serde(default)]
-    sort: bool,
+    searchable: bool,
+    description: Option<String>,
 }
+
+#[derive(Deserialize)]
+struct TypeDefRequest {
+    #[serde(default)]
+    fields: Vec<FieldDefRequest>,
+    #[serde(default)]
+    strict: bool,
+    #[serde(default = "default_true_fn")]
+    allow_extra_fields: bool,
+    description: Option<String>,
+}
+
+fn default_true_fn() -> bool { true }
 
 async fn create_collection(
     State(state): State<AppState>,
     Json(req): Json<CreateCollectionRequest>,
 ) -> impl IntoResponse {
-    use branedb_core::{CollectionSchema, FieldDef};
+    use branedb_core::{CollectionSchema, FieldDef, FieldType, TypeDef};
+
+    // Convert legacy fields if provided
+    let legacy_fields: Vec<FieldDef> = req.fields.into_iter().map(|f| FieldDef {
+        name: f.name,
+        field_type: FieldType::from(f.field_type.as_str()),
+        optional: f.optional,
+        facet: f.facet,
+        sortable: f.sortable,
+        searchable: f.searchable,
+        description: f.description,
+    }).collect();
+
+    // Convert type definitions
+    let types: std::collections::HashMap<String, TypeDef> = req.types.into_iter().map(|(name, t)| {
+        let type_def = TypeDef {
+            name: name.clone(),
+            fields: t.fields.into_iter().map(|f| FieldDef {
+                name: f.name,
+                field_type: FieldType::from(f.field_type.as_str()),
+                optional: f.optional,
+                facet: f.facet,
+                sortable: f.sortable,
+                searchable: f.searchable,
+                description: f.description,
+            }).collect(),
+            strict: t.strict,
+            allow_extra_fields: t.allow_extra_fields,
+            description: t.description,
+        };
+        (name, type_def)
+    }).collect();
 
     let schema = CollectionSchema {
         name: req.name.clone(),
-        fields: req.fields.into_iter().map(|f| FieldDef {
-            name: f.name,
-            field_type: f.field_type,
-            optional: f.optional,
-            facet: f.facet,
-            sort: f.sort,
-        }).collect(),
+        types,
+        default_type: None,
+        auto_extract_edges: true,
         default_sorting_field: req.default_sorting_field,
+        fields: legacy_fields,
     };
 
     let db = state.db.lock();
@@ -1581,6 +1633,105 @@ async fn delete_collection(
     match db.delete_collection(&name) {
         Ok(_) => Json(json!({ "ok": true })),
         Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
+    }
+}
+
+// === Schema Management API ===
+
+/// Get full schema for a collection including type definitions
+async fn get_collection_schema(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Response {
+    let db = state.db.lock();
+    match db.get_collection_schema(&name) {
+        Ok(schema) => Json(json!({
+            "ok": true,
+            "schema": schema
+        })).into_response(),
+        Err(e) => Json(json!({
+            "ok": false,
+            "message": e.to_string()
+        })).into_response(),
+    }
+}
+
+/// Update a collection's schema
+async fn update_collection_schema(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    Json(schema): Json<branedb_core::CollectionSchema>,
+) -> impl IntoResponse {
+    let db = state.db.lock();
+    match db.update_collection_schema(&name, &schema) {
+        Ok(_) => Json(json!({ "ok": true })),
+        Err(e) => Json(json!({ "ok": false, "message": e.to_string() })),
+    }
+}
+
+/// Validate a document against the collection's schema
+async fn validate_document(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Json(doc): Json<branedb_core::Document>,
+) -> Response {
+    let db = state.db.lock();
+    match db.validate_document(&collection, &doc) {
+        Ok(result) => Json(json!({
+            "ok": true,
+            "valid": result.valid,
+            "doc_type": result.doc_type,
+            "errors": result.errors
+        })).into_response(),
+        Err(e) => Json(json!({
+            "ok": false,
+            "message": e.to_string()
+        })).into_response(),
+    }
+}
+
+/// Get type statistics for a collection
+async fn get_type_stats(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+) -> Response {
+    let db = state.db.lock();
+    match db.get_type_stats(&collection) {
+        Ok(stats) => Json(json!({
+            "ok": true,
+            "types": stats
+        })).into_response(),
+        Err(e) => Json(json!({
+            "ok": false,
+            "message": e.to_string()
+        })).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct AnalyzeTypesQuery {
+    sample_size: Option<usize>,
+}
+
+/// Analyze documents to suggest type definitions
+async fn analyze_types(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+    Query(query): Query<AnalyzeTypesQuery>,
+) -> Response {
+    let db = state.db.lock();
+    let sample_size = query.sample_size.unwrap_or(100);
+
+    match db.analyze_types(&collection, sample_size) {
+        Ok(types) => Json(json!({
+            "ok": true,
+            "types": types,
+            "sample_size": sample_size
+        })).into_response(),
+        Err(e) => Json(json!({
+            "ok": false,
+            "message": e.to_string()
+        })).into_response(),
     }
 }
 

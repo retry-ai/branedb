@@ -22,6 +22,7 @@ fn convert_error(e: BraneError) -> Error {
         BraneError::EmailVerificationRequired(msg) => ("EMAIL_VERIFICATION_REQUIRED", msg.clone()),
         BraneError::LicenseExpired(msg) => ("LICENSE_EXPIRED", msg.clone()),
         BraneError::Network(msg) => ("NETWORK_ERROR", msg.clone()),
+        BraneError::Validation(msg) => ("VALIDATION_ERROR", msg.clone()),
         _ => ("BRANEDB_ERROR", e.to_string()),
     };
 
@@ -210,6 +211,102 @@ impl Brane {
             .delete_collection(&name)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
+
+    // ==========================================
+    // Schema Management
+    // ==========================================
+
+    /// Get the full schema for a collection including type definitions.
+    ///
+    /// Returns:
+    /// - name: Collection name
+    /// - types: Object mapping type names to type definitions
+    /// - default_type: Optional default type for documents without _type
+    /// - auto_extract_edges: Whether to auto-extract edges from arrays
+    /// - fields: Legacy field definitions (deprecated)
+    #[napi]
+    pub fn get_collection_schema(&self, name: String) -> Result<serde_json::Value> {
+        let schema = self
+            .inner
+            .get_collection_schema(&name)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&schema).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Update a collection's schema.
+    ///
+    /// Pass the full schema object including type definitions.
+    #[napi]
+    pub fn update_collection_schema(&self, name: String, schema: serde_json::Value) -> Result<()> {
+        let schema: CollectionSchema =
+            serde_json::from_value(schema).map_err(|e| Error::from_reason(e.to_string()))?;
+        self.inner
+            .update_collection_schema(&name, &schema)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Validate a document against the collection's schema.
+    ///
+    /// Returns:
+    /// - valid: Whether the document is valid
+    /// - doc_type: The detected or default type
+    /// - errors: Array of validation errors (if any)
+    ///
+    /// Note: Validation only enforces when type has strict: true
+    #[napi]
+    pub fn validate_document(
+        &self,
+        collection: String,
+        id: String,
+        data: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let doc = Document { id, data };
+        let result = self
+            .inner
+            .validate_document(&collection, &doc)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&result).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Get statistics about document types in a collection.
+    ///
+    /// Returns an object mapping type names to document counts.
+    /// Documents without _type field are counted as "_untyped".
+    #[napi]
+    pub fn get_type_stats(&self, collection: String) -> Result<serde_json::Value> {
+        let stats = self
+            .inner
+            .get_type_stats(&collection)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&stats).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Analyze documents to suggest type definitions.
+    ///
+    /// Examines a sample of documents and infers field types based on values.
+    /// Groups documents by their _type field.
+    ///
+    /// Arguments:
+    /// - collection: Collection name
+    /// - sample_size: Number of documents to analyze (default: 100)
+    ///
+    /// Returns array of suggested TypeDef objects.
+    #[napi]
+    pub fn analyze_types(
+        &self,
+        collection: String,
+        sample_size: Option<u32>,
+    ) -> Result<serde_json::Value> {
+        let types = self
+            .inner
+            .analyze_types(&collection, sample_size.unwrap_or(100) as usize)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_value(&types).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    // ==========================================
+    // Document Operations
+    // ==========================================
 
     #[napi]
     pub fn insert(&self, collection: String, id: String, data: serde_json::Value) -> Result<()> {

@@ -43,3 +43,4 @@ data-latest.db-shm
 data-latest.db-wal
 data.db-shm
 data.db-wal
+package-lock.json

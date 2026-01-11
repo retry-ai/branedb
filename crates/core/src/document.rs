@@ -201,4 +201,14 @@ impl Storage {
 
         Ok(edges)
     }
+
+    /// Count total number of edges in a collection
+    pub fn count_edges(&self, collection: &str) -> Result<usize> {
+        let count: i64 = self.conn().query_row(
+            "SELECT COUNT(*) FROM _edges WHERE collection = ?1",
+            params![collection],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
 }

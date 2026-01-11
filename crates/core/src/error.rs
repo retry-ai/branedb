@@ -28,6 +28,28 @@ pub enum Error {
 
     #[error("HNSW index error: {0}")]
     Hnsw(String),
+
+    // License errors
+    #[error("Registration required: {0}")]
+    RegistrationRequired(String),
+
+    #[error("License validation failed: {0}")]
+    LicenseValidation(String),
+
+    #[error("Document limit exceeded: {current}/{max} documents")]
+    DocumentLimitExceeded { current: u64, max: u64 },
+
+    #[error("Edge limit exceeded: {current}/{max} edges")]
+    EdgeLimitExceeded { current: u64, max: u64 },
+
+    #[error("Email verification required: {0}")]
+    EmailVerificationRequired(String),
+
+    #[error("License expired: {0}")]
+    LicenseExpired(String),
+
+    #[error("Network error: {0}")]
+    Network(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

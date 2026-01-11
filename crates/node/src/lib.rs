@@ -1,9 +1,33 @@
 use branedb_core::{
-    Brane as BraneCore, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
-    ExpandOptions, ExpandWithHistoryOptions, SearchOptions, StorageConfig,
+    Brane as BraneCore, BraneBuilder, BulkImportOptions, CollectionSchema, CommitSnapshotOptions,
+    Document, Error as BraneError, ExpandOptions, ExpandWithHistoryOptions, SearchOptions,
+    StorageConfig,
 };
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
+
+/// Convert BraneDB errors to NAPI errors with structured information
+fn convert_error(e: BraneError) -> Error {
+    let (code, message) = match &e {
+        BraneError::RegistrationRequired(msg) => ("REGISTRATION_REQUIRED", msg.clone()),
+        BraneError::LicenseValidation(msg) => ("LICENSE_VALIDATION_FAILED", msg.clone()),
+        BraneError::DocumentLimitExceeded { current, max } => (
+            "DOCUMENT_LIMIT_EXCEEDED",
+            format!("Document limit exceeded: {}/{} documents", current, max),
+        ),
+        BraneError::EdgeLimitExceeded { current, max } => (
+            "EDGE_LIMIT_EXCEEDED",
+            format!("Edge limit exceeded: {}/{} edges", current, max),
+        ),
+        BraneError::EmailVerificationRequired(msg) => ("EMAIL_VERIFICATION_REQUIRED", msg.clone()),
+        BraneError::LicenseExpired(msg) => ("LICENSE_EXPIRED", msg.clone()),
+        BraneError::Network(msg) => ("NETWORK_ERROR", msg.clone()),
+        _ => ("BRANEDB_ERROR", e.to_string()),
+    };
+
+    // Create error with code as reason prefix for easy parsing
+    Error::from_reason(format!("[{}] {}", code, message))
+}
 
 #[napi]
 pub struct Brane {
@@ -29,12 +53,14 @@ impl Brane {
     /// - `snapshot_chain_cache_size`: Number of snapshot chains to cache (default: 1,000)
     /// - `caching_enabled`: Whether to enable caching (default: true)
     /// - `wal_mode`: Whether to enable WAL mode (default: true for file-based)
+    /// - `skip_license`: Skip license validation (for testing/offline development)
     ///
     /// Example:
     /// ```js
     /// const db = Brane.withOptions("./my.db", { preset: "performance_optimized" });
     /// const db = Brane.withOptions("./my.db", { cache_size: 50000 });
     /// const db = Brane.withOptions(":memory:", { caching_enabled: false });
+    /// const db = Brane.withOptions("./my.db", { skip_license: true }); // For testing
     /// ```
     #[napi(factory)]
     pub fn with_options(path: String, options: serde_json::Value) -> Result<Self> {
@@ -65,8 +91,18 @@ impl Brane {
             config.wal_mode = wal;
         }
 
-        let inner = BraneCore::open_with_config(&path, &config)
-            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let skip_license = options
+            .get("skip_license")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        let mut builder = BraneBuilder::new().path(&path).with_config(config);
+
+        if skip_license {
+            builder = builder.skip_license();
+        }
+
+        let inner = builder.build().map_err(convert_error)?;
         Ok(Self { inner })
     }
 
@@ -115,6 +151,32 @@ impl Brane {
         self.inner.invalidate_snapshot_chains(&collection);
     }
 
+    // ==========================================
+    // License Management
+    // ==========================================
+
+    /// Get current license tier.
+    ///
+    /// Returns: "free" | "pro" | "enterprise" | "unknown"
+    #[napi]
+    pub fn license_tier(&self) -> String {
+        self.inner.license_tier()
+    }
+
+    /// Get current license limits.
+    ///
+    /// Returns:
+    /// - `max_documents`: Maximum documents allowed (-1 for unlimited)
+    /// - `max_edges`: Maximum edges allowed (-1 for unlimited)
+    #[napi]
+    pub fn license_limits(&self) -> serde_json::Value {
+        let limits = self.inner.license_limits();
+        serde_json::json!({
+            "max_documents": limits.max_documents,
+            "max_edges": limits.max_edges
+        })
+    }
+
     #[napi]
     pub fn create_collection(&self, schema: serde_json::Value) -> Result<()> {
         let schema: CollectionSchema =
@@ -154,7 +216,7 @@ impl Brane {
         let doc = Document { id, data };
         self.inner
             .insert_document(&collection, doc)
-            .map_err(|e| Error::from_reason(e.to_string()))
+            .map_err(convert_error)
     }
 
     #[napi]
@@ -162,7 +224,7 @@ impl Brane {
         let doc = Document { id, data };
         self.inner
             .upsert_document(&collection, doc)
-            .map_err(|e| Error::from_reason(e.to_string()))
+            .map_err(convert_error)
     }
 
     /// Bulk insert documents with optimized transaction batching.
@@ -232,7 +294,7 @@ impl Brane {
         let result = self
             .inner
             .bulk_insert_documents(&collection, docs, &opts)
-            .map_err(|e| Error::from_reason(e.to_string()))?;
+            .map_err(convert_error)?;
 
         let errors: Vec<serde_json::Value> = result
             .errors
@@ -315,7 +377,7 @@ impl Brane {
         let result = self
             .inner
             .bulk_upsert_documents(&collection, docs, &opts)
-            .map_err(|e| Error::from_reason(e.to_string()))?;
+            .map_err(convert_error)?;
 
         let errors: Vec<serde_json::Value> = result
             .errors

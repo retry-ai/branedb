@@ -1,4 +1,4 @@
-import { db, generateId } from '~/server/utils/db'
+import { db, generateId } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
   // Get API key from header

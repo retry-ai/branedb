@@ -1,6 +1,6 @@
 import type Stripe from 'stripe'
-import { db } from '~/server/utils/db'
-import { getStripe, mapSubscriptionToTier } from '~/server/utils/stripe'
+import { db } from '../../utils/db'
+import { getStripe, mapSubscriptionToTier } from '../../utils/stripe'
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()

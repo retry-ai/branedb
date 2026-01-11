@@ -1,6 +1,6 @@
-import { db, generateId } from '~/server/utils/db'
-import { verifyToken, getTokenFromHeader } from '~/server/utils/jwt'
-import { getStripe, getOrCreateCustomer, STRIPE_PRICES } from '~/server/utils/stripe'
+import { db, generateId } from '../../utils/db'
+import { verifyToken, getTokenFromHeader } from '../../utils/jwt'
+import { getStripe, getOrCreateCustomer, STRIPE_PRICES } from '../../utils/stripe'
 
 export default defineEventHandler(async (event) => {
   // Authenticate user

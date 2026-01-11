@@ -1,6 +1,6 @@
 import { compare } from 'bcrypt'
-import { db } from '~/server/utils/db'
-import { signToken } from '~/server/utils/jwt'
+import { db } from '../../utils/db'
+import { signToken } from '../../utils/jwt'
 
 export default defineEventHandler(async (event) => {
   const body = await readBody(event)

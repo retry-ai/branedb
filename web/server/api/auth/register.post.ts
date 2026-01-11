@@ -1,7 +1,7 @@
 import { hash } from 'bcrypt'
-import { db, generateId, generateApiKey } from '~/server/utils/db'
-import { signToken } from '~/server/utils/jwt'
-import { sendVerificationEmail } from '~/server/utils/resend'
+import { db, generateId, generateApiKey } from '../../utils/db'
+import { signToken } from '../../utils/jwt'
+import { sendVerificationEmail } from '../../utils/resend'
 
 export default defineEventHandler(async (event) => {
   const body = await readBody(event)

@@ -1,5 +1,5 @@
-import { db } from '~/server/utils/db'
-import { verifyToken, getTokenFromHeader } from '~/server/utils/jwt'
+import { db } from '../../utils/db'
+import { verifyToken, getTokenFromHeader } from '../../utils/jwt'
 
 export default defineEventHandler(async (event) => {
   const token = getTokenFromHeader(event)

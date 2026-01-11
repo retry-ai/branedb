@@ -63,6 +63,21 @@ pub fn get_tools() -> Vec<Tool> {
             }),
         },
         Tool {
+            name: "get_documents".to_string(),
+            description: "Get multiple documents by ID in one call. More efficient than multiple get_document calls. Use when you need details for several documents from search results.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Array of document IDs to fetch (max 20)"
+                    }
+                },
+                "required": ["ids"]
+            }),
+        },
+        Tool {
             name: "expand_graph".to_string(),
             description: "Expand connections from nodes. Use after search to explore relationships.".to_string(),
             parameters: json!({

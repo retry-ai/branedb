@@ -1154,18 +1154,25 @@ async fn chat_stream(
 - Snapshots: {} (temporal history)
 
 ## Tools
-- search_documents: Full-text search. Returns results with `_registered_date` (first appearance date).
-- get_document: Get full document by ID.
-- expand_graph: Find documents connected to a node via relationships.
+- search_documents: Full-text search. Returns timeline with type-specific summaries (commit messages, file paths, etc.)
+- get_document: Get full document by ID (use for single document)
+- get_documents: Get multiple documents by ID in one call (use for batch fetching, max 20)
+- expand_graph: Find documents connected to a node via relationships
 
-## Tips
-- Search is full-text across all fields - broad queries find related documents
-- Use expand_graph to traverse the graph from a starting node
-- Each result includes `_registered_date` for temporal queries
+## Workflow
+1. Always START with search_documents to find relevant documents
+2. Search results include summaries - for commits you'll see the message, for files the path, etc.
+3. If you need MORE DETAIL about specific documents, use get_documents to fetch them
+4. Use expand_graph to explore relationships from documents
 
-The user sees a timeline of snapshots. Searches highlight matches across all snapshots showing data evolution.
+## Important
+- When asked about what someone did/changed, EXAMINE the actual content (use get_documents if needed)
+- Don't just report counts - analyze the actual data to answer questions thoroughly
+- Search results are sorted by date - useful for temporal questions
 
-Be concise."#,
+The user sees a timeline visualization. Searches highlight matches across all snapshots.
+
+Be thorough but concise."#,
         collection,
         if types.is_empty() {
             "unknown".to_string()
@@ -1214,7 +1221,8 @@ Be concise."#,
                             .unwrap_or_default();
 
                         // Build time-bucketed results for easy LLM consumption
-                        let mut entries: Vec<(String, String, String, String)> = Vec::new(); // (date, id, type, name)
+                        // Include type-specific summary fields for richer context
+                        let mut entries: Vec<(String, String, String, String)> = Vec::new(); // (date, id, type, summary)
                         let mut type_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
                         for hit in result.hits.iter().take(50) {
@@ -1228,23 +1236,66 @@ Be concise."#,
                                 .unwrap_or("unknown")
                                 .to_string();
 
-                            let name = hit.document.get("name")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or(&hit.id)
-                                .to_string();
+                            // Build type-specific summary with key fields
+                            let summary = match doc_type.as_str() {
+                                "commit" => {
+                                    let msg = hit.document.get("message")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .chars().take(80).collect::<String>();
+                                    let author = hit.document.get("author")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("unknown");
+                                    format!("'{}' by {}", msg.trim(), author)
+                                }
+                                "file" => {
+                                    let path = hit.document.get("path")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or(&hit.id);
+                                    let lang = hit.document.get("language")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("");
+                                    if lang.is_empty() { path.to_string() } else { format!("{} ({})", path, lang) }
+                                }
+                                "function" | "method" => {
+                                    let name = hit.document.get("name")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or(&hit.id);
+                                    let file = hit.document.get("file")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("");
+                                    if file.is_empty() { name.to_string() } else { format!("{} in {}", name, file) }
+                                }
+                                "class" => {
+                                    let name = hit.document.get("name")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or(&hit.id);
+                                    let methods = hit.document.get("methods")
+                                        .and_then(|v| v.as_array())
+                                        .map(|a| a.len())
+                                        .unwrap_or(0);
+                                    format!("{} ({} methods)", name, methods)
+                                }
+                                _ => {
+                                    // Default: use name or id
+                                    hit.document.get("name")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or(&hit.id)
+                                        .to_string()
+                                }
+                            };
 
                             *type_counts.entry(doc_type.clone()).or_insert(0) += 1;
-                            entries.push((date, hit.id.clone(), doc_type, name));
+                            entries.push((date, hit.id.clone(), doc_type, summary));
                         }
 
                         // Sort by date
                         entries.sort_by(|a, b| a.0.cmp(&b.0));
 
-                        // Build formatted timeline
+                        // Build formatted timeline with rich summaries
                         let mut timeline = String::new();
-                        for (date, id, doc_type, name) in &entries {
-                            let display = if name != id { format!("{} ({})", name, id) } else { id.clone() };
-                            timeline.push_str(&format!("{}: {} [{}]\n", date, display, doc_type));
+                        for (date, id, doc_type, summary) in &entries {
+                            timeline.push_str(&format!("{}: [{}] {} - {}\n", date, doc_type, id, summary));
                         }
 
                         // Build type summary
@@ -1310,6 +1361,59 @@ Be concise."#,
                         })
                     }
                 }
+            }
+            "get_documents" => {
+                let ids: Vec<String> = call.args["ids"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .take(20) // Max 20 documents
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let mut documents = Vec::new();
+                let mut not_found = Vec::new();
+
+                for id in &ids {
+                    // Try exact ID first, then common prefixes
+                    let prefixes = ["", "domain:", "company:", "subdomain:", "nameserver:", "commit:", "file:", "function:", "class:"];
+                    let mut found = false;
+
+                    for prefix in prefixes {
+                        let full_id = if prefix.is_empty() {
+                            id.to_string()
+                        } else if id.contains(':') {
+                            id.to_string() // Already has prefix
+                        } else {
+                            format!("{}{}", prefix, id)
+                        };
+
+                        if let Ok(doc) = db.get_document(&coll, &full_id) {
+                            documents.push(json!({
+                                "id": doc.id,
+                                "data": doc.data
+                            }));
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if !found {
+                        not_found.push(id.clone());
+                    }
+                }
+
+                Some(ToolResult {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    result: json!({
+                        "found": documents.len(),
+                        "documents": documents,
+                        "not_found": not_found
+                    }),
+                })
             }
             "expand_graph" => {
                 let seeds: Vec<String> = call.args["seeds"]

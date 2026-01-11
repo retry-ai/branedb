@@ -35,11 +35,11 @@ function getDb(): DatabaseType {
 
       // Seed default tier limits
       const seedTiers = _db.prepare(`
-        INSERT OR IGNORE INTO tier_limits (tier, max_documents, max_edges, features) VALUES (?, ?, ?, ?)
+        INSERT OR REPLACE INTO tier_limits (tier, max_documents, max_edges, features) VALUES (?, ?, ?, ?)
       `)
 
-      seedTiers.run('free', 25, 300, JSON.stringify({ temporal: true, semantic_search: true }))
-      seedTiers.run('pro', 500, 10000, JSON.stringify({ temporal: true, semantic_search: true }))
+      seedTiers.run('free', 100, 500, JSON.stringify({ temporal: true, semantic_search: true }))
+      seedTiers.run('pro', -1, -1, JSON.stringify({ temporal: true, semantic_search: true }))
       seedTiers.run('enterprise', -1, -1, JSON.stringify({ temporal: true, semantic_search: true }))
       console.log('Default tier limits seeded')
     }

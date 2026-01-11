@@ -232,21 +232,97 @@ impl Brane {
 }
 ```
 
-### First Run Flow
+### First Run Flow (In-Client Registration)
 
 ```rust
 impl Brane {
-    pub fn new(path: &str) -> Result<Self> {
-        let license = LicenseManager::load_or_register()?;
+    pub fn open(path: &str) -> Result<Self> {
+        let mut license_manager = LicenseManager::new()?;
 
-        if license.is_none() {
-            return Err(BraneError::RegistrationRequired {
-                message: "Please register at https://branedb.com/register",
-                register_url: "https://branedb.com/register",
-            });
+        // Try to load existing credentials
+        if license_manager.load_credentials().is_err() {
+            // No credentials found - start interactive registration
+            if std::io::stdin().is_terminal() {
+                // Interactive mode: prompt user
+                license_manager.interactive_register_or_login()?;
+            } else {
+                // Non-interactive: require BRANEDB_API_KEY env var
+                return Err(BraneError::RegistrationRequired {
+                    message: "No credentials found. Set BRANEDB_API_KEY or run interactively.",
+                });
+            }
         }
 
-        // Continue initialization...
+        // Validate license (online or cached)
+        let license = license_manager.validate()?;
+
+        // Continue initialization with license...
+        Self::init_with_license(path, license)
+    }
+}
+
+impl LicenseManager {
+    pub fn interactive_register_or_login(&mut self) -> Result<License> {
+        println!("╔══════════════════════════════════════════════════════════════╗");
+        println!("║                    Welcome to BraneDB                        ║");
+        // ... banner ...
+
+        let choice = prompt_select("No credentials found. Would you like to:", &[
+            "Create new account",
+            "Log in to existing account",
+        ])?;
+
+        let email = prompt("Email: ")?;
+        let password = prompt_password("Password: ")?;
+
+        let response = match choice {
+            0 => {
+                let confirm = prompt_password("Confirm password: ")?;
+                if password != confirm {
+                    return Err(BraneError::PasswordMismatch);
+                }
+                self.api_register(&email, &password)?
+            }
+            1 => self.api_login(&email, &password)?,
+            _ => unreachable!(),
+        };
+
+        // Save credentials
+        self.save_credentials(&response)?;
+
+        println!("✓ {} successfully!", if choice == 0 { "Account created" } else { "Logged in" });
+        println!("✓ API key saved to ~/.config/branedb/credentials");
+
+        Ok(response.into())
+    }
+}
+```
+
+### Static Registration Methods (for Node.js bindings)
+
+```rust
+impl Brane {
+    /// Register a new account (programmatic, non-interactive)
+    pub fn register(email: &str, password: &str) -> Result<()> {
+        let mut manager = LicenseManager::new()?;
+        let response = manager.api_register(email, password)?;
+        manager.save_credentials(&response)?;
+        Ok(())
+    }
+
+    /// Login to existing account (programmatic, non-interactive)
+    pub fn login(email: &str, password: &str) -> Result<()> {
+        let mut manager = LicenseManager::new()?;
+        let response = manager.api_login(email, password)?;
+        manager.save_credentials(&response)?;
+        Ok(())
+    }
+
+    /// Check if credentials exist
+    pub fn is_authenticated() -> bool {
+        LicenseManager::new()
+            .and_then(|m| m.load_credentials())
+            .is_ok()
     }
 }
 ```
@@ -336,84 +412,301 @@ branedb                     (main package, MIT license for JS code)
 
 ---
 
-## Backend Service
+## Backend Service (Nuxt 4 App)
 
-### Technology Stack (Suggested)
+The backend is a Nuxt 4 application that serves as:
+- Public marketing site
+- Documentation
+- User dashboard & billing
+- License API endpoints
+- Admin panel
 
-- **Runtime**: Rust (Axum) or Node.js
-- **Database**: PostgreSQL or SQLite
-- **Auth**: JWT tokens
-- **Hosting**: Fly.io, Railway, or similar
+### Technology Stack
 
-### Data Model
+- **Framework**: Nuxt 4 with [Nuxt UI](https://ui.nuxt.com)
+- **Database**: PostgreSQL with Drizzle ORM
+- **Auth**: Nuxt Auth Utils
+- **Payments**: Stripe Subscriptions
+- **Email**: Resend (verification, notifications)
+- **Hosting**: Vercel, Cloudflare Pages, or similar
 
-```sql
-CREATE TABLE users (
-    id TEXT PRIMARY KEY,
-    email TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    tier TEXT DEFAULT 'free',
-    created_at TIMESTAMP DEFAULT NOW(),
-    updated_at TIMESTAMP DEFAULT NOW()
-);
+### Nuxt 4 Directory Structure
 
-CREATE TABLE api_keys (
-    key TEXT PRIMARY KEY,
-    user_id TEXT REFERENCES users(id),
-    created_at TIMESTAMP DEFAULT NOW(),
-    last_used_at TIMESTAMP,
-    revoked BOOLEAN DEFAULT FALSE
-);
-
-CREATE TABLE tier_limits (
-    tier TEXT PRIMARY KEY,
-    max_documents INTEGER NOT NULL,
-    max_edges INTEGER NOT NULL,
-    features JSONB DEFAULT '{}'
-);
-
-CREATE TABLE usage_reports (
-    id TEXT PRIMARY KEY,
-    user_id TEXT REFERENCES users(id),
-    documents INTEGER,
-    edges INTEGER,
-    reported_at TIMESTAMP DEFAULT NOW()
-);
+```
+branedb-web/
+├── app/                          # Client-side application
+│   ├── assets/
+│   ├── components/
+│   │   ├── landing/              # Marketing components
+│   │   ├── dashboard/            # User dashboard components
+│   │   └── ui/                   # Nuxt UI customizations
+│   ├── composables/
+│   │   ├── useAuth.ts
+│   │   └── useLicense.ts
+│   ├── layouts/
+│   │   ├── default.vue
+│   │   ├── dashboard.vue
+│   │   └── docs.vue
+│   ├── middleware/
+│   │   └── auth.ts
+│   ├── pages/
+│   │   ├── index.vue             # Landing page
+│   │   ├── pricing.vue           # Pricing tiers
+│   │   ├── docs/                 # Documentation
+│   │   ├── login.vue
+│   │   ├── register.vue
+│   │   └── dashboard/
+│   │       ├── index.vue         # Overview, usage stats
+│   │       ├── settings.vue      # Account settings
+│   │       └── billing.vue       # Subscription management
+│   ├── plugins/
+│   └── app.vue
+├── server/                       # Server-side API
+│   ├── api/
+│   │   ├── auth/
+│   │   │   ├── register.post.ts
+│   │   │   ├── login.post.ts
+│   │   │   └── verify.post.ts
+│   │   ├── license/
+│   │   │   └── validate.get.ts
+│   │   ├── usage/
+│   │   │   └── report.post.ts
+│   │   └── stripe/
+│   │       └── webhook.post.ts
+│   ├── middleware/
+│   │   └── api-auth.ts
+│   ├── utils/
+│   │   ├── db.ts                 # Drizzle client
+│   │   ├── resend.ts             # Email client
+│   │   └── stripe.ts             # Stripe client
+│   └── database/
+│       ├── schema.ts             # Drizzle schema
+│       └── migrations/
+├── shared/                       # Shared between app & server
+│   └── types/
+│       └── license.ts
+├── public/
+├── nuxt.config.ts
+└── package.json
 ```
 
-### Default Tier Limits
+### Database Schema (Drizzle)
 
-```sql
-INSERT INTO tier_limits VALUES
-    ('free', 25, 300, '{"temporal": true, "semantic_search": false}'),
-    ('pro', 500, 10000, '{"temporal": true, "semantic_search": true}'),
-    ('enterprise', -1, -1, '{"temporal": true, "semantic_search": true}');
+```typescript
+// server/database/schema.ts
+import { pgTable, text, timestamp, boolean, integer, jsonb } from 'drizzle-orm/pg-core';
+
+export const users = pgTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').unique().notNull(),
+  passwordHash: text('password_hash').notNull(),
+  tier: text('tier').default('free'),
+  emailVerified: boolean('email_verified').default(false),
+  emailVerifiedAt: timestamp('email_verified_at'),
+  verificationToken: text('verification_token'),
+  verificationSentAt: timestamp('verification_sent_at'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+export const apiKeys = pgTable('api_keys', {
+  key: text('key').primaryKey(),
+  userId: text('user_id').references(() => users.id),
+  name: text('name'),  // e.g., "MacBook Pro", "CI Server"
+  createdAt: timestamp('created_at').defaultNow(),
+  lastUsedAt: timestamp('last_used_at'),
+  revoked: boolean('revoked').default(false),
+});
+
+export const tierLimits = pgTable('tier_limits', {
+  tier: text('tier').primaryKey(),
+  maxDocuments: integer('max_documents').notNull(),
+  maxEdges: integer('max_edges').notNull(),
+  features: jsonb('features').default({}),
+});
+
+export const subscriptions = pgTable('subscriptions', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').references(() => users.id),
+  stripeCustomerId: text('stripe_customer_id'),
+  stripeSubscriptionId: text('stripe_subscription_id'),
+  status: text('status'),  // 'active', 'canceled', 'past_due'
+  currentPeriodEnd: timestamp('current_period_end'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+export const usageReports = pgTable('usage_reports', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').references(() => users.id),
+  documents: integer('documents'),
+  edges: integer('edges'),
+  reportedAt: timestamp('reported_at').defaultNow(),
+});
+```
+
+### Default Tier Configuration
+
+```typescript
+// Seed data
+const defaultTiers = [
+  {
+    tier: 'free',
+    maxDocuments: 25,
+    maxEdges: 300,
+    features: { temporal: true, semantic_search: false }
+  },
+  {
+    tier: 'pro',
+    maxDocuments: 500,
+    maxEdges: 10000,
+    features: { temporal: true, semantic_search: true }
+  },
+  {
+    tier: 'enterprise',
+    maxDocuments: -1,  // unlimited
+    maxEdges: -1,
+    features: { temporal: true, semantic_search: true }
+  },
+];
+```
+
+### Email Verification Flow
+
+Registration is immediate (user can start using BraneDB right away), but:
+- Verification email sent via Resend
+- Dashboard shows "Please verify your email" reminder
+- After 7 days unverified: features restricted (e.g., no new API keys, rate limited)
+
+```typescript
+// server/api/auth/register.post.ts
+export default defineEventHandler(async (event) => {
+  const { email, password } = await readBody(event);
+
+  // Create user immediately
+  const user = await createUser(email, password);
+  const apiKey = await createApiKey(user.id);
+
+  // Send verification email (non-blocking)
+  await sendVerificationEmail(user.email, user.verificationToken);
+
+  // Return immediately - user can start using BraneDB
+  return {
+    user_id: user.id,
+    api_key: apiKey,
+    tier: 'free',
+    email_verified: false,
+    limits: await getTierLimits('free'),
+    valid_until: addDays(new Date(), 7),
+  };
+});
 ```
 
 ---
 
 ## Registration Flow (UX)
 
-### First Run (CLI/Node.js)
+Registration happens directly in the client (CLI or Node.js) - no need to visit a website.
+
+### In-Client Registration (Interactive)
+
+**Rust CLI:**
 
 ```
-$ node app.js
+$ branedb init myproject.db
 
 ╔══════════════════════════════════════════════════════════════╗
 ║                    Welcome to BraneDB                        ║
 ╠══════════════════════════════════════════════════════════════╣
-║  BraneDB requires registration to use.                       ║
-║                                                              ║
-║  Register at: https://branedb.com/register                   ║
-║                                                              ║
-║  Already registered? Set your API key:                       ║
-║  $ export BRANEDB_API_KEY=brane_live_...                     ║
+║  BraneDB requires a free account to use.                     ║
 ║                                                              ║
 ║  Free tier includes:                                         ║
-║  • 25 documents                                              ║
-║  • 300 edges                                                 ║
+║  • 25 documents, 300 edges                                   ║
 ║  • Full-text search, graph traversal, temporal features      ║
 ╚══════════════════════════════════════════════════════════════╝
+
+? Email: user@example.com
+? Password: ••••••••
+? Confirm password: ••••••••
+
+✓ Account created successfully!
+✓ API key saved to ~/.config/branedb/credentials
+✓ Verification email sent (check your inbox)
+
+You can start using BraneDB immediately.
+```
+
+**Node.js (Interactive):**
+
+```javascript
+import { Brane } from 'branedb';
+
+// First run - no credentials found
+const db = await Brane.open('myproject.db');
+// Automatically prompts in terminal:
+// ? Email: ...
+// ? Password: ...
+```
+
+**Node.js (Programmatic):**
+
+```javascript
+import { Brane } from 'branedb';
+
+// Register programmatically (e.g., in a setup script)
+await Brane.register({
+  email: 'user@example.com',
+  password: 'securepassword'
+});
+
+// Or login with existing account
+await Brane.login({
+  email: 'user@example.com',
+  password: 'securepassword'
+});
+
+// Now open works
+const db = await Brane.open('myproject.db');
+```
+
+**Already Registered (Different Machine):**
+
+```
+$ branedb init myproject.db
+
+No credentials found. Would you like to:
+  ❯ Log in to existing account
+    Create new account
+
+? Email: user@example.com
+? Password: ••••••••
+
+✓ Logged in successfully!
+✓ API key saved to ~/.config/branedb/credentials
+```
+
+### Environment Variable Override
+
+For CI/CD and automated environments:
+
+```bash
+export BRANEDB_API_KEY=brane_live_abc123...
+```
+
+When `BRANEDB_API_KEY` is set, interactive prompts are skipped.
+
+### Credential Storage
+
+```
+~/.config/branedb/
+├── credentials        # API key (chmod 600)
+└── config.toml        # User preferences
+```
+
+**credentials file:**
+```toml
+api_key = "brane_live_abc123..."
+user_id = "usr_xyz789"
+email = "user@example.com"
 ```
 
 ### Limit Exceeded
@@ -424,6 +717,22 @@ BraneError: Document limit exceeded
 Your free tier allows 25 documents. Current usage: 25/25.
 
 Upgrade at: https://branedb.com/upgrade
+  - Pro: 500 documents, 10,000 edges - $X/month
+  - Enterprise: Unlimited - Contact sales
+```
+
+### Unverified Account Warning (After 7 Days)
+
+```
+⚠ Warning: Email not verified
+
+Your account was created 8 days ago but email is not verified.
+Some features are now restricted:
+  • Cannot create additional API keys
+  • Rate limited to 100 requests/hour
+
+Verify at: https://branedb.com/verify?token=xxx
+Or run: branedb verify
 ```
 
 ---
@@ -475,11 +784,21 @@ The `branedb` npm wrapper itself serves as the reference project:
 
 ---
 
+## Decisions Made
+
+| Question | Decision |
+|----------|----------|
+| Backend stack | Nuxt 4 + Nuxt UI |
+| Payment processing | Stripe Subscriptions |
+| Email service | Resend |
+| Email verification | Immediate registration, soft enforcement after 7 days |
+| Registration flow | In-client (interactive prompts in CLI/Node.js) |
+| Offline grace period | 7 days (cached license TTL) |
+
 ## Open Questions
 
 1. **Pricing for Pro/Enterprise** - TBD
-2. **Payment processing** - Stripe?
-3. **Usage tracking granularity** - per-collection or global?
-4. **Feature gating** - should semantic search be Pro-only?
-5. **Offline grace period** - 7 days? 14 days?
-6. **Rate limiting on license server** - prevent abuse?
+2. **Usage tracking granularity** - per-collection or global?
+3. **Feature gating** - should semantic search be Pro-only?
+4. **Rate limiting on license server** - prevent abuse?
+5. **Unverified account restrictions** - exactly which features to restrict?

@@ -62,7 +62,7 @@ for (const arg of args) {
 const repoUrl = flags['repo'];
 const localPath = flags['path'];
 const collectionName = flags['collection'] || 'code';
-const branch = flags['branch'] || 'main';
+const branch = flags['branch'] || 'master';
 const commitLimit = parseInt(flags['limit']) || 0; // 0 = no limit
 const embeddingModel = flags['embedding-model'] || DEFAULT_EMBEDDING_MODEL;
 const llmModel = flags['llm-model'] || DEFAULT_LLM_MODEL;

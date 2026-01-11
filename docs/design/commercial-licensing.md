@@ -424,11 +424,11 @@ The backend is a Nuxt 4 application that serves as:
 ### Technology Stack
 
 - **Framework**: Nuxt 4 with [Nuxt UI](https://ui.nuxt.com)
-- **Database**: PostgreSQL with Drizzle ORM
+- **Database**: SQLite with better-sqlite3 (simple, portable, no ORM)
 - **Auth**: Nuxt Auth Utils
 - **Payments**: Stripe Subscriptions
 - **Email**: Resend (verification, notifications)
-- **Hosting**: Vercel, Cloudflare Pages, or similar
+- **Hosting**: Vercel, Cloudflare Pages, or similar (with persistent volume for SQLite)
 
 ### Nuxt 4 Directory Structure
 
@@ -476,12 +476,11 @@ branedb-web/
 │   ├── middleware/
 │   │   └── api-auth.ts
 │   ├── utils/
-│   │   ├── db.ts                 # Drizzle client
+│   │   ├── db.ts                 # better-sqlite3 client
 │   │   ├── resend.ts             # Email client
 │   │   └── stripe.ts             # Stripe client
 │   └── database/
-│       ├── schema.ts             # Drizzle schema
-│       └── migrations/
+│       └── schema.sql            # SQLite schema
 ├── shared/                       # Shared between app & server
 │   └── types/
 │       └── license.ts
@@ -490,58 +489,71 @@ branedb-web/
 └── package.json
 ```
 
-### Database Schema (Drizzle)
+### Database Schema (SQLite)
+
+```sql
+-- server/database/schema.sql
+
+CREATE TABLE users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    tier TEXT DEFAULT 'free',
+    email_verified INTEGER DEFAULT 0,
+    email_verified_at TEXT,
+    verification_token TEXT,
+    verification_sent_at TEXT,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE api_keys (
+    key TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id),
+    name TEXT,  -- e.g., "MacBook Pro", "CI Server"
+    created_at TEXT DEFAULT (datetime('now')),
+    last_used_at TEXT,
+    revoked INTEGER DEFAULT 0
+);
+
+CREATE TABLE tier_limits (
+    tier TEXT PRIMARY KEY,
+    max_documents INTEGER NOT NULL,
+    max_edges INTEGER NOT NULL,
+    features TEXT DEFAULT '{}'  -- JSON string
+);
+
+CREATE TABLE subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id),
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT,
+    status TEXT,  -- 'active', 'canceled', 'past_due'
+    current_period_end TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE usage_reports (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id),
+    documents INTEGER,
+    edges INTEGER,
+    reported_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE INDEX idx_api_keys_user ON api_keys(user_id);
+CREATE INDEX idx_subscriptions_user ON subscriptions(user_id);
+CREATE INDEX idx_usage_reports_user ON usage_reports(user_id);
+```
 
 ```typescript
-// server/database/schema.ts
-import { pgTable, text, timestamp, boolean, integer, jsonb } from 'drizzle-orm/pg-core';
+// server/utils/db.ts
+import Database from 'better-sqlite3';
 
-export const users = pgTable('users', {
-  id: text('id').primaryKey(),
-  email: text('email').unique().notNull(),
-  passwordHash: text('password_hash').notNull(),
-  tier: text('tier').default('free'),
-  emailVerified: boolean('email_verified').default(false),
-  emailVerifiedAt: timestamp('email_verified_at'),
-  verificationToken: text('verification_token'),
-  verificationSentAt: timestamp('verification_sent_at'),
-  createdAt: timestamp('created_at').defaultNow(),
-  updatedAt: timestamp('updated_at').defaultNow(),
-});
+const db = new Database('branedb-license.sqlite');
+db.pragma('journal_mode = WAL');
 
-export const apiKeys = pgTable('api_keys', {
-  key: text('key').primaryKey(),
-  userId: text('user_id').references(() => users.id),
-  name: text('name'),  // e.g., "MacBook Pro", "CI Server"
-  createdAt: timestamp('created_at').defaultNow(),
-  lastUsedAt: timestamp('last_used_at'),
-  revoked: boolean('revoked').default(false),
-});
-
-export const tierLimits = pgTable('tier_limits', {
-  tier: text('tier').primaryKey(),
-  maxDocuments: integer('max_documents').notNull(),
-  maxEdges: integer('max_edges').notNull(),
-  features: jsonb('features').default({}),
-});
-
-export const subscriptions = pgTable('subscriptions', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').references(() => users.id),
-  stripeCustomerId: text('stripe_customer_id'),
-  stripeSubscriptionId: text('stripe_subscription_id'),
-  status: text('status'),  // 'active', 'canceled', 'past_due'
-  currentPeriodEnd: timestamp('current_period_end'),
-  createdAt: timestamp('created_at').defaultNow(),
-});
-
-export const usageReports = pgTable('usage_reports', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').references(() => users.id),
-  documents: integer('documents'),
-  edges: integer('edges'),
-  reportedAt: timestamp('reported_at').defaultNow(),
-});
+export { db };
 ```
 
 ### Default Tier Configuration
@@ -789,6 +801,7 @@ The `branedb` npm wrapper itself serves as the reference project:
 | Question | Decision |
 |----------|----------|
 | Backend stack | Nuxt 4 + Nuxt UI |
+| Database | SQLite + better-sqlite3 (no ORM) |
 | Payment processing | Stripe Subscriptions |
 | Email service | Resend |
 | Email verification | Immediate registration, soft enforcement after 7 days |

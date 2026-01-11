@@ -32,8 +32,8 @@ BraneDB combines features from multiple categories: search (like Algolia/Typesen
 | Tier | Documents | Edges | Price | Target |
 |------|-----------|-------|-------|--------|
 | Free | 25 | 300 | $0 | Evaluation (7 days, must verify email) |
-| Pro | 500 | 10,000 | **$29/mo** | Indie devs, small teams |
-| Enterprise | Unlimited | Unlimited | **$99/mo** | Production workloads |
+| Pro | 500 | 10,000 | **$79/mo** | Indie devs, small teams, startups |
+| Enterprise | Unlimited | Unlimited | **Contact sales** | Large teams, production workloads |
 
 **Notes:**
 - All features available on all tiers (no feature gating)
@@ -821,7 +821,7 @@ The `branedb` npm wrapper itself serves as the reference project:
 | Email verification | Immediate registration, **hard block after 7 days unverified** |
 | Registration flow | In-client (interactive prompts in CLI/Node.js) |
 | Offline grace period | 7 days (cached license TTL) |
-| Pricing | Free $0, Pro $29/mo, Enterprise $99/mo |
+| Pricing | Free $0, Pro $79/mo, Enterprise contact sales |
 | Usage tracking | Global per-user (total across all databases) |
 | Feature gating | **None** - all features on all tiers |
 | Semantic search | BYOK (bring your own API key) - no cost to us |

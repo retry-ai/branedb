@@ -37,9 +37,10 @@ export default defineEventHandler(async (event) => {
   const verificationToken = generateId('verify')
   const apiKey = generateApiKey()
 
+  const now = Math.floor(Date.now() / 1000) // Unix timestamp in seconds
   const insertUser = db.prepare(`
-    INSERT INTO users (id, email, password_hash, tier, verification_token, verification_sent_at)
-    VALUES (?, ?, ?, ?, ?, datetime('now'))
+    INSERT INTO users (id, email, password_hash, tier, verification_token, verification_sent_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?)
   `)
 
   const insertApiKey = db.prepare(`
@@ -49,7 +50,7 @@ export default defineEventHandler(async (event) => {
 
   // Use transaction
   const transaction = db.transaction(() => {
-    insertUser.run(userId, email.toLowerCase(), passwordHash, plan === 'pro' ? 'free' : 'free', verificationToken)
+    insertUser.run(userId, email.toLowerCase(), passwordHash, plan === 'pro' ? 'free' : 'free', verificationToken, now, now)
     insertApiKey.run(apiKey, userId)
   })
 

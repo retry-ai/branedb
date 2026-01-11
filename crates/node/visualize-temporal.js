@@ -222,7 +222,9 @@ try {
   if (branesEnabled) {
     branes = db.listSnapshots(collection, null, 100, 0);
   }
-} catch (e) {}
+} catch (e) {
+  // Temporal features may not be enabled for this collection - this is expected
+}
 
 const allDocs = db.listDocuments(collection, 100000, 0);
 const docMap = {};
@@ -310,9 +312,9 @@ const braneData = branes.map((brane, idx) => {
   let report = null;
   let stringData = null;
   let braneDocs = [];
-  try { report = db.getSnapshotReport(collection, brane.id, 'summary'); } catch (e) {}
+  try { report = db.getSnapshotReport(collection, brane.id, 'summary'); } catch (e) { /* Report may not exist */ }
   if (brane.parent_id) {
-    try { stringData = db.getDelta(collection, brane.parent_id, brane.id); } catch (e) {}
+    try { stringData = db.getDelta(collection, brane.parent_id, brane.id); } catch (e) { /* Delta may not be available */ }
   }
   // Get documents at this brane point
   try { braneDocs = db.listDocumentsAt(collection, brane.id, 100000, 0); } catch (e) {

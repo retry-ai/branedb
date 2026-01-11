@@ -199,9 +199,10 @@ impl GeminiClient {
         contents: &[Value],
         system_instruction: Option<&Value>,
     ) -> Result<Value, String> {
+        // Use API key in header instead of URL to avoid exposure in logs
         let url = format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-            self.model, self.api_key
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+            self.model
         );
 
         let mut body = json!({
@@ -221,6 +222,7 @@ impl GeminiClient {
             .client
             .post(&url)
             .header("Content-Type", "application/json")
+            .header("x-goog-api-key", &self.api_key)
             .json(&body)
             .send()
             .await

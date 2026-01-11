@@ -1,6 +1,6 @@
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{header, Method, StatusCode},
     middleware,
     response::Json,
     routing::{get, post},
@@ -10,20 +10,25 @@ use branedb_core::{
     Brane, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document, ExpandOptions,
     ExpandWithHistoryOptions, SearchOptions,
 };
+use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
-use tower_http::cors::CorsLayer;
+use std::sync::Arc;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 
 mod admin;
 mod auth;
+mod csrf;
 mod embeddings;
 mod llm;
+mod rate_limit;
 
 use auth::AuthState;
+use csrf::csrf_protection_layer;
 use embeddings::EmbeddingService;
 use llm::LlmConfig;
+use rate_limit::{RateLimitConfig, RateLimitState};
 
 /// Shared application state
 #[derive(Clone)]
@@ -40,12 +45,8 @@ async fn main() {
     let db_path = args.get(1).map(|s| s.as_str()).unwrap_or(":memory:");
     let port: u16 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8108);
 
-    // Check for admin token in environment or args
-    let admin_token = std::env::var("BRANEDB_ADMIN_TOKEN").ok().or_else(|| {
-        args.iter()
-            .find(|a| a.starts_with("--admin-token="))
-            .map(|a| a.trim_start_matches("--admin-token=").to_string())
-    });
+    // Check for admin token in environment only (not CLI args for security)
+    let admin_token = std::env::var("BRANEDB_ADMIN_TOKEN").ok();
 
     // Check if admin UI is enabled (default: true)
     let admin_ui_enabled = std::env::var("BRANEDB_ADMIN_UI")
@@ -211,17 +212,76 @@ async fn main() {
         println!("Admin UI enabled at /admin");
     }
 
-    // Apply middleware and state
+    // Configure CORS - use environment variable or default to restrictive
+    let cors_origins = std::env::var("BRANEDB_CORS_ORIGINS").ok();
+    let cors_layer = if let Some(origins) = cors_origins {
+        if origins == "*" {
+            CorsLayer::permissive()
+        } else {
+            let allowed: Vec<_> = origins
+                .split(',')
+                .filter_map(|s| s.trim().parse().ok())
+                .collect();
+            CorsLayer::new()
+                .allow_origin(AllowOrigin::list(allowed))
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+                .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::HeaderName::from_static("x-branedb-api-key")])
+        }
+    } else if localhost_only {
+        // Permissive for localhost-only development
+        CorsLayer::permissive()
+    } else {
+        // Restrictive by default for network-accessible servers
+        CorsLayer::new()
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+            .allow_headers([
+                header::CONTENT_TYPE,
+                header::AUTHORIZATION,
+                header::HeaderName::from_static("x-branedb-api-key"),
+                header::HeaderName::from_static("x-requested-with"),
+            ])
+    };
+
+    // Initialize rate limiting
+    let rate_limit_config = RateLimitConfig::from_env();
+    let rate_limit_state = RateLimitState::new(rate_limit_config.clone());
+    if rate_limit_config.enabled {
+        println!(
+            "Rate limiting: {} requests per {} seconds",
+            rate_limit_config.max_requests, rate_limit_config.window_secs
+        );
+    } else {
+        println!("Rate limiting: Disabled");
+    }
+
+    // Apply middleware and state (order matters: outermost first)
     let app = app
+        .layer(middleware::from_fn(csrf_protection_layer))
         .layer(middleware::from_fn_with_state(
             auth_state,
             auth::auth_layer,
         ))
-        .layer(CorsLayer::permissive())
+        .layer(middleware::from_fn_with_state(
+            rate_limit_state,
+            rate_limit::rate_limit_layer,
+        ))
+        .layer(cors_layer)
         .with_state(state);
 
     let addr = format!("{}:{}", bind_addr, port);
     println!("BraneDB server listening on http://{}", addr);
+
+    // Security warnings
+    if !localhost_only && admin_token.is_none() {
+        eprintln!("\n⚠️  SECURITY WARNING: Server is accessible on the network without authentication!");
+        eprintln!("   Set BRANEDB_ADMIN_TOKEN environment variable to require authentication.");
+        eprintln!("   Or set BRANEDB_BIND=127.0.0.1 to bind to localhost only.\n");
+    }
+
+    if !localhost_only {
+        eprintln!("⚠️  HTTPS WARNING: Server is running over HTTP on a network interface.");
+        eprintln!("   Use a reverse proxy (nginx, caddy) with TLS for production deployments.\n");
+    }
 
     if admin_token.is_some() {
         println!("Authentication: Admin token required");
@@ -267,7 +327,7 @@ async fn health() -> Json<Value> {
 
 // Collections
 async fn list_collections(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let collections = db.list_collections()?;
     Ok(Json(json!(collections)))
 }
@@ -276,7 +336,7 @@ async fn create_collection(
     State(state): State<AppState>,
     Json(schema): Json<CollectionSchema>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let name = schema.name.clone();
     db.create_collection(schema)?;
     Ok(Json(json!({ "ok": true, "name": name })))
@@ -286,7 +346,7 @@ async fn get_collection(
     State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let info = db.get_collection(&name)?;
     Ok(Json(json!(info)))
 }
@@ -295,7 +355,7 @@ async fn delete_collection(
     State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.delete_collection(&name)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -313,7 +373,7 @@ async fn list_documents(
     Path(collection): Path<String>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let limit = query.limit.unwrap_or(1000) as usize;
     let offset = query.offset.unwrap_or(0) as usize;
     let docs = db.list_documents(&collection, limit, offset)?;
@@ -328,7 +388,7 @@ async fn create_document(
     Path(collection): Path<String>,
     Json(body): Json<CreateDocumentBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let doc = Document {
         id: body.id.clone(),
         data: body.data,
@@ -341,7 +401,7 @@ async fn get_document(
     State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let doc = db.get_document(&collection, &id)?;
     Ok(Json(json!(doc)))
 }
@@ -351,7 +411,7 @@ async fn update_document(
     Path((collection, id)): Path<(String, String)>,
     Json(data): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let doc = Document {
         id: id.clone(),
         data,
@@ -364,7 +424,7 @@ async fn delete_document(
     State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.delete_document(&collection, &id)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -386,7 +446,7 @@ async fn import_documents(
     Path(collection): Path<String>,
     Json(body): Json<ImportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     // Convert documents to the internal format
     let documents: Vec<Document> = body
@@ -481,7 +541,7 @@ async fn store_embedding(
     };
 
     let dimensions = embedding.len();
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.store_embedding_with_model(&collection, &id, &embedding, model_name.as_deref())?;
 
     Ok(Json(json!({
@@ -496,7 +556,7 @@ async fn get_embedding(
     State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let result = db.get_embedding(&collection, &id)?;
     match result {
         Some(embedding) => {
@@ -518,7 +578,7 @@ async fn delete_embedding(
     State(state): State<AppState>,
     Path((collection, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.delete_embedding(&collection, &id)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -535,7 +595,7 @@ async fn semantic_search(
     Path(collection): Path<String>,
     Json(body): Json<SemanticSearchBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let start = std::time::Instant::now();
 
     let k = body.k.unwrap_or(10);
@@ -577,7 +637,7 @@ async fn search_documents(
     Path(collection): Path<String>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     let page = query.page.unwrap_or(1);
     let limit = query.limit.unwrap_or(20);
@@ -618,7 +678,7 @@ async fn graph_expand(
     Path(collection): Path<String>,
     Json(body): Json<ExpandBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let options = ExpandOptions {
         depth: body.depth.unwrap_or(1),
         edge_types: body.edge_types,
@@ -640,7 +700,7 @@ async fn graph_traverse(
     Path(collection): Path<String>,
     Json(body): Json<TraverseBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let result = db.traverse(&collection, &body.seeds, &body.pattern, body.max_results)?;
     Ok(Json(json!(result)))
 }
@@ -656,7 +716,7 @@ async fn compute_pagerank(
     Path(collection): Path<String>,
     Json(body): Json<PagerankBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.compute_pagerank(&collection, body.damping, body.iterations)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -671,7 +731,7 @@ async fn get_top_pagerank(
     Path(collection): Path<String>,
     Query(query): Query<PagerankQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let results = db.top_by_pagerank(&collection, query.limit.unwrap_or(10))?;
     Ok(Json(json!({
         "results": results.iter().map(|(id, rank)| json!({ "id": id, "rank": rank })).collect::<Vec<_>>()
@@ -690,7 +750,7 @@ async fn get_facets(
     Path(collection): Path<String>,
     Query(query): Query<FacetQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let fields: Vec<String> = query
         .fields
         .split(',')
@@ -709,7 +769,7 @@ async fn enable_temporal(
     State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.enable_temporal(&collection)?;
     Ok(Json(
         json!({ "ok": true, "message": "Temporal features enabled" }),
@@ -721,7 +781,7 @@ async fn disable_temporal(
     State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.disable_temporal(&collection)?;
     Ok(Json(
         json!({ "ok": true, "message": "Temporal features disabled" }),
@@ -733,7 +793,7 @@ async fn get_temporal_status(
     State(state): State<AppState>,
     Path(collection): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let enabled = db.has_temporal(&collection)?;
     Ok(Json(json!({ "enabled": enabled })))
 }
@@ -753,7 +813,7 @@ async fn commit_snapshot(
     Path(collection): Path<String>,
     Json(body): Json<CommitSnapshotBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let options = CommitSnapshotOptions {
         name: body.name,
         description: body.description,
@@ -777,7 +837,7 @@ async fn list_snapshots(
     Path(collection): Path<String>,
     Query(query): Query<ListSnapshotsQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let snapshots = db.list_snapshots(
         &collection,
         query.branch.as_deref(),
@@ -792,7 +852,7 @@ async fn get_snapshot(
     State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let snapshot = db.get_snapshot(&collection, &snapshot_id)?;
     Ok(Json(json!(snapshot)))
 }
@@ -808,7 +868,7 @@ async fn get_snapshot_at_time(
     Path(collection): Path<String>,
     Query(query): Query<AtTimeQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let snapshot = db.get_snapshot_at_time(&collection, query.timestamp)?;
     Ok(Json(json!(snapshot)))
 }
@@ -825,7 +885,7 @@ async fn list_documents_at(
     Path((collection, snapshot_id)): Path<(String, String)>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let docs = db.list_documents_at(
         &collection,
         &snapshot_id,
@@ -840,7 +900,7 @@ async fn get_document_at(
     State(state): State<AppState>,
     Path((collection, snapshot_id, doc_id)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let doc = db.get_document_at(&collection, &doc_id, &snapshot_id)?;
     match doc {
         Some(d) => Ok(Json(json!({ "id": doc_id, "data": d }))),
@@ -857,7 +917,7 @@ async fn search_at(
     Path((collection, snapshot_id)): Path<(String, String)>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     let page = query.page.unwrap_or(1);
     let limit = query.limit.unwrap_or(20);
@@ -890,7 +950,7 @@ async fn expand_at(
     Path((collection, snapshot_id)): Path<(String, String)>,
     Json(body): Json<ExpandBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let options = ExpandOptions {
         depth: body.depth.unwrap_or(1),
         edge_types: body.edge_types,
@@ -905,7 +965,7 @@ async fn get_delta(
     State(state): State<AppState>,
     Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let delta = db.get_delta(&collection, &from_snapshot, &to_snapshot)?;
     Ok(Json(json!(delta)))
 }
@@ -921,7 +981,7 @@ async fn get_timeline(
     Path((collection, doc_id)): Path<(String, String)>,
     Query(query): Query<TimelineQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let timeline = db.get_timeline(&collection, &doc_id, query.include_data.unwrap_or(false))?;
     Ok(Json(json!(timeline)))
 }
@@ -937,7 +997,7 @@ async fn get_ghost_nodes(
     Path(collection): Path<String>,
     Query(query): Query<GhostQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
 
     let ghosts = if let Some(seeds_str) = query.seeds {
         let seed_ids: Vec<String> = seeds_str.split(',').map(|s| s.trim().to_string()).collect();
@@ -966,7 +1026,7 @@ async fn expand_with_history(
     Path(collection): Path<String>,
     Json(body): Json<ExpandWithHistoryBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let options = ExpandWithHistoryOptions {
         depth: body.depth.unwrap_or(1),
         edge_types: body.edge_types,
@@ -991,7 +1051,7 @@ async fn set_snapshot_report(
     Path((collection, snapshot_id)): Path<(String, String)>,
     Json(body): Json<SetReportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.set_snapshot_report(&collection, &snapshot_id, &body.report_type, &body.content)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -1000,7 +1060,7 @@ async fn get_snapshot_report(
     State(state): State<AppState>,
     Path((collection, snapshot_id, report_type)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let report = db.get_snapshot_report(&collection, &snapshot_id, &report_type)?;
     match report {
         Some(r) => Ok(Json(json!(r))),
@@ -1015,7 +1075,7 @@ async fn list_snapshot_reports(
     State(state): State<AppState>,
     Path((collection, snapshot_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let reports = db.list_snapshot_reports(&collection, &snapshot_id)?;
     Ok(Json(json!(reports)))
 }
@@ -1026,7 +1086,7 @@ async fn set_delta_report(
     Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
     Json(body): Json<SetReportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     db.set_delta_report(
         &collection,
         &from_snapshot,
@@ -1046,7 +1106,7 @@ async fn get_delta_report(
         String,
     )>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let report = db.get_delta_report(&collection, &from_snapshot, &to_snapshot, &report_type)?;
     match report {
         Some(r) => Ok(Json(json!(r))),
@@ -1061,7 +1121,7 @@ async fn list_delta_reports(
     State(state): State<AppState>,
     Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock().unwrap();
+    let db = state.db.lock();
     let reports = db.list_delta_reports(&collection, &from_snapshot, &to_snapshot)?;
     Ok(Json(json!(reports)))
 }

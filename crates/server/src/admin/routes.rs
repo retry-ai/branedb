@@ -1710,6 +1710,8 @@ struct TypeDefRequest {
     #[serde(default = "default_true_fn")]
     allow_extra_fields: bool,
     description: Option<String>,
+    #[serde(default)]
+    search_document_id: bool,
 }
 
 fn default_true_fn() -> bool { true }
@@ -1747,6 +1749,7 @@ async fn create_collection(
             strict: t.strict,
             allow_extra_fields: t.allow_extra_fields,
             description: t.description,
+            search_document_id: t.search_document_id,
         };
         (name, type_def)
     }).collect();

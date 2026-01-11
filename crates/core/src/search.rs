@@ -110,17 +110,32 @@ impl Storage {
     /// Uses schema-aware indexing: only indexes fields marked as `searchable: true`.
     /// If no schema exists or no fields are marked searchable, indexes all text fields
     /// for backwards compatibility.
+    ///
+    /// If the document type has `search_document_id: true`, the document ID is also
+    /// included in the searchable content.
     pub fn index_document(&self, collection: &str, doc: &Document) -> Result<()> {
         // Get searchable fields from schema
         let searchable_fields = self.get_searchable_fields(collection);
 
-        let content = if searchable_fields.is_empty() {
+        let mut content = if searchable_fields.is_empty() {
             // No schema or no searchable fields defined - index everything (backwards compatible)
             self.extract_text_content(&doc.data)
         } else {
             // Schema-aware indexing - only index searchable fields
             self.extract_searchable_content(&doc.data, &searchable_fields)
         };
+
+        // Check if this document type has search_document_id enabled
+        if self.should_search_document_id(collection, doc) {
+            // Append document ID to searchable content
+            // Extract just the name part after the type prefix (e.g., "file:test.js" -> "test.js")
+            let id_part = doc.id.split(':').skip(1).collect::<Vec<_>>().join(":");
+            let id_to_index = if id_part.is_empty() { &doc.id } else { &id_part };
+            if !content.is_empty() {
+                content.push(' ');
+            }
+            content.push_str(id_to_index);
+        }
 
         self.conn().execute(
             "DELETE FROM _fts WHERE collection = ?1 AND doc_id = ?2",
@@ -133,6 +148,25 @@ impl Storage {
         )?;
 
         Ok(())
+    }
+
+    /// Check if a document's type has search_document_id enabled
+    fn should_search_document_id(&self, collection: &str, doc: &Document) -> bool {
+        let schema = match self.get_collection_schema(collection) {
+            Ok(s) => s,
+            Err(_) => return false,
+        };
+
+        // Get document type from _type field or ID prefix
+        let doc_type = doc.data.get("type")
+            .or_else(|| doc.data.get("_type"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_else(|| doc.id.split(':').next().unwrap_or(""));
+
+        // Check if type definition has search_document_id enabled
+        schema.types.get(doc_type)
+            .map(|t| t.search_document_id)
+            .unwrap_or(false)
     }
 
     /// Get all searchable field names from the collection schema

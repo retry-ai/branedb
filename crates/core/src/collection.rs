@@ -74,6 +74,9 @@ pub struct TypeDef {
     pub allow_extra_fields: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// If true, include document ID in full-text search index
+    #[serde(default)]
+    pub search_document_id: bool,
 }
 
 fn default_true() -> bool {
@@ -88,6 +91,7 @@ impl Default for TypeDef {
             strict: false,
             allow_extra_fields: true,
             description: None,
+            search_document_id: false,
         }
     }
 }
@@ -286,6 +290,7 @@ impl CollectionSchema {
                 strict: false,
                 allow_extra_fields: true,
                 description: Some("Migrated from legacy schema".to_string()),
+                search_document_id: false,
             };
             self.types.insert("_default".to_string(), default_type);
             self.default_type = Some("_default".to_string());
@@ -551,6 +556,7 @@ impl Storage {
                 strict: false,
                 allow_extra_fields: true,
                 description: Some("Auto-generated from document analysis".to_string()),
+                search_document_id: false,
             });
         }
 

@@ -556,12 +556,21 @@
                                             <div class="flex items-center gap-2">
                                                 <span class="font-mono text-sm text-white" x-text="typeName"></span>
                                                 <span x-show="typeDef.strict" class="text-xs bg-yellow-900/50 text-yellow-400 px-1.5 py-0.5 rounded">strict</span>
+                                                <span x-show="typeDef.search_document_id" class="text-xs bg-blue-900/50 text-blue-400 px-1.5 py-0.5 rounded">search ID</span>
                                             </div>
-                                            <button @click="toggleTypeStrict(typeName)"
-                                                    class="text-xs px-2 py-0.5 rounded"
-                                                    :class="typeDef.strict ? 'bg-yellow-900/30 text-yellow-400' : 'bg-gray-700 text-gray-400'">
-                                                <span x-text="typeDef.strict ? 'Disable Strict' : 'Enable Strict'"></span>
-                                            </button>
+                                            <div class="flex items-center gap-2">
+                                                <button @click="toggleTypeSearchId(typeName)"
+                                                        class="text-xs px-2 py-0.5 rounded"
+                                                        :class="typeDef.search_document_id ? 'bg-blue-900/30 text-blue-400' : 'bg-gray-700 text-gray-400'"
+                                                        title="Include document ID (filename/path) in search index">
+                                                    <span x-text="typeDef.search_document_id ? 'Disable Search ID' : 'Enable Search ID'"></span>
+                                                </button>
+                                                <button @click="toggleTypeStrict(typeName)"
+                                                        class="text-xs px-2 py-0.5 rounded"
+                                                        :class="typeDef.strict ? 'bg-yellow-900/30 text-yellow-400' : 'bg-gray-700 text-gray-400'">
+                                                    <span x-text="typeDef.strict ? 'Disable Strict' : 'Enable Strict'"></span>
+                                                </button>
+                                            </div>
                                         </div>
                                         <template x-if="typeDef.fields && typeDef.fields.length > 0">
                                             <div class="space-y-1">
@@ -1014,6 +1023,21 @@ function collectionDetail() {
             await this.saveSchema();
             this.settings.hasChanges = true;
             this.settings.success = `Type "${typeName}" strict mode ${this.settings.schema.types[typeName].strict ? 'enabled' : 'disabled'}`;
+        },
+
+        async toggleTypeSearchId(typeName) {
+            if (!this.settings.schema || !this.settings.schema.types || !this.settings.schema.types[typeName]) {
+                return;
+            }
+
+            // Toggle search_document_id
+            this.settings.schema.types[typeName].search_document_id = !this.settings.schema.types[typeName].search_document_id;
+
+            // Save schema
+            await this.saveSchema();
+            this.settings.hasChanges = true;
+            this.settings.success = `Type "${typeName}" search ID ${this.settings.schema.types[typeName].search_document_id ? 'enabled' : 'disabled'}. Reindex required.`;
+            this.settings.reindexRecommended = true;
         },
 
         async toggleFieldProp(typeName, fieldIdx, prop) {

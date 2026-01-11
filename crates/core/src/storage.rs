@@ -121,10 +121,10 @@ impl Storage {
                 PRIMARY KEY (collection, id)
             );
 
-            -- Full-text search
+            -- Full-text search (only content column is searchable)
             CREATE VIRTUAL TABLE IF NOT EXISTS _fts USING fts5(
-                collection,
-                doc_id,
+                collection UNINDEXED,
+                doc_id UNINDEXED,
                 content,
                 tokenize='unicode61'
             );

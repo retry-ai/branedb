@@ -608,6 +608,7 @@ async fn visualizer_search(
     Query(query): Query<VisualizerSearchQuery>,
 ) -> Response {
     use branedb_core::SearchOptions;
+    use std::collections::HashSet;
 
     let db = state.db.lock();
 
@@ -616,48 +617,91 @@ async fn visualizer_search(
         return Json(json!({ "error": "Collection not found" })).into_response();
     }
 
-    // Search using FTS5 (handles special characters like dots, hyphens)
+    let start = std::time::Instant::now();
+
+    // 1. Search by document ID (case-insensitive substring match)
+    //    This allows finding documents by path/name even when content isn't indexed
+    let id_matches = db.search_documents_by_id(&collection, &query.q, 500)
+        .unwrap_or_default();
+
+    // Track IDs we've already added to avoid duplicates
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut all_hits: Vec<serde_json::Value> = Vec::new();
+
+    // Add ID matches first (they're more relevant when searching by name)
+    for doc in &id_matches {
+        // Apply type filter if specified
+        if let Some(ref filter_str) = query.filter_by {
+            if filter_str.starts_with("type:") {
+                let filter_type = &filter_str[5..];
+                let doc_type = doc.data.get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_else(|| doc.id.split(':').next().unwrap_or(""));
+                if doc_type != filter_type {
+                    continue;
+                }
+            }
+        }
+
+        seen_ids.insert(doc.id.clone());
+        all_hits.push(json!({
+            "id": doc.id,
+            "score": 100.0, // High score for ID matches
+            "document": doc.data,
+            "first_appearance": null
+        }));
+    }
+
+    // 2. Search using FTS5 for content matches
     let options = SearchOptions {
-        limit: Some(1000), // Return up to 1000 matching IDs
+        limit: Some(1000),
         filter_by: query.filter_by.clone(),
         ..Default::default()
     };
 
-    match db.search(&collection, &query.q, options) {
-        Ok(result) => {
-            // Get first appearance dates for all matched docs
-            let doc_ids: Vec<String> = result.hits.iter().map(|h| h.id.clone()).collect();
-            let first_dates = db
-                .get_first_appearance_dates(&collection, &doc_ids)
-                .unwrap_or_default();
-
-            // Return IDs, docs, and first appearance timestamps
-            let hits: Vec<serde_json::Value> = result
-                .hits
-                .into_iter()
-                .map(|hit| {
-                    let first_appearance = first_dates.get(&hit.id).copied();
-                    json!({
-                        "id": hit.id,
-                        "score": hit.score,
-                        "document": hit.document,
-                        "first_appearance": first_appearance
-                    })
-                })
-                .collect();
-
-            Json(json!({
-                "found": result.found,
-                "hits": hits,
-                "search_time_ms": result.search_time_ms
-            }))
-            .into_response()
+    if let Ok(result) = db.search(&collection, &query.q, options) {
+        // Add FTS matches that weren't already found by ID search
+        for hit in result.hits {
+            if !seen_ids.contains(&hit.id) {
+                seen_ids.insert(hit.id.clone());
+                all_hits.push(json!({
+                    "id": hit.id,
+                    "score": hit.score,
+                    "document": hit.document,
+                    "first_appearance": null
+                }));
+            }
         }
-        Err(e) => Json(json!({
-            "error": format!("Search failed: {}", e)
-        }))
-        .into_response(),
     }
+
+    // Get first appearance dates for all matched docs
+    let doc_ids: Vec<String> = all_hits.iter()
+        .filter_map(|h| h.get("id").and_then(|v| v.as_str()).map(String::from))
+        .collect();
+    let first_dates = db
+        .get_first_appearance_dates(&collection, &doc_ids)
+        .unwrap_or_default();
+
+    // Update first appearance in hits
+    for hit in &mut all_hits {
+        if let Some(id) = hit.get("id").and_then(|v| v.as_str()) {
+            if let Some(&ts) = first_dates.get(id) {
+                hit.as_object_mut().unwrap().insert(
+                    "first_appearance".to_string(),
+                    json!(ts)
+                );
+            }
+        }
+    }
+
+    let search_time_ms = start.elapsed().as_millis() as u64;
+
+    Json(json!({
+        "found": all_hits.len(),
+        "hits": all_hits,
+        "search_time_ms": search_time_ms
+    }))
+    .into_response()
 }
 
 /// Request body for semantic search

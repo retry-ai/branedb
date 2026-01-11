@@ -528,6 +528,16 @@ impl Brane {
         self.storage.list_documents(collection, limit, offset)
     }
 
+    /// Search for documents by ID pattern (case-insensitive substring match)
+    pub fn search_documents_by_id(
+        &self,
+        collection: &str,
+        pattern: &str,
+        limit: usize,
+    ) -> Result<Vec<Document>> {
+        self.storage.search_documents_by_id(collection, pattern, limit)
+    }
+
     pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
         self.storage.delete_document(collection, id)
     }

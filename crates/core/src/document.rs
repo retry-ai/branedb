@@ -199,6 +199,33 @@ impl Storage {
         Ok(docs)
     }
 
+    /// Search for documents by ID pattern (case-insensitive substring match)
+    pub fn search_documents_by_id(
+        &self,
+        collection: &str,
+        pattern: &str,
+        limit: usize,
+    ) -> Result<Vec<Document>> {
+        // Use LIKE for case-insensitive substring match on document ID
+        let like_pattern = format!("%{}%", pattern.to_lowercase());
+
+        let mut stmt = self.conn().prepare(
+            "SELECT id, data FROM _documents WHERE collection = ?1 AND LOWER(id) LIKE ?2 LIMIT ?3"
+        )?;
+
+        let mut docs = Vec::new();
+        let mut rows = stmt.query(params![collection, like_pattern, limit as i64])?;
+
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let data_str: String = row.get(1)?;
+            let data: Value = serde_json::from_str(&data_str)?;
+            docs.push(Document { id, data });
+        }
+
+        Ok(docs)
+    }
+
     pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
         let changes = self.conn().execute(
             "DELETE FROM _documents WHERE collection = ?1 AND id = ?2",

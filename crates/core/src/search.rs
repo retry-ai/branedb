@@ -164,9 +164,22 @@ impl Storage {
             .unwrap_or_else(|| doc.id.split(':').next().unwrap_or(""));
 
         // Check if type definition has search_document_id enabled
-        schema.types.get(doc_type)
-            .map(|t| t.search_document_id)
-            .unwrap_or(false)
+        // First try exact type match, then fall back to _default or _untyped
+        if let Some(type_def) = schema.types.get(doc_type) {
+            return type_def.search_document_id;
+        }
+
+        // Fall back to _default type if it exists
+        if let Some(default_def) = schema.types.get("_default") {
+            return default_def.search_document_id;
+        }
+
+        // Fall back to _untyped type if it exists
+        if let Some(untyped_def) = schema.types.get("_untyped") {
+            return untyped_def.search_document_id;
+        }
+
+        false
     }
 
     /// Get all searchable field names from the collection schema

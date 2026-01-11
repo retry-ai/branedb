@@ -82,7 +82,7 @@ fn interactive_register(license_manager: &mut LicenseManager) -> Option<()> {
 
     println!("\nRegistering...");
 
-    match license_manager.register(email, password) {
+    match license_manager.register(email, password, "free") {
         Ok(response) => {
             println!("✓ Account created! Tier: {}", response.tier);
             if !response.email_verified {

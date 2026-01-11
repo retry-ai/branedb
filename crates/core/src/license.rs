@@ -328,7 +328,7 @@ impl LicenseManager {
     }
 
     /// Register a new account (blocking)
-    pub fn register(&mut self, email: &str, password: &str) -> Result<LicenseResponse> {
+    pub fn register(&mut self, email: &str, password: &str, plan: &str) -> Result<LicenseResponse> {
         let url = format!("{}/api/auth/register", license_server_url());
 
         let client = reqwest::blocking::Client::new();
@@ -336,7 +336,8 @@ impl LicenseManager {
             .post(&url)
             .json(&serde_json::json!({
                 "email": email,
-                "password": password
+                "password": password,
+                "plan": plan
             }))
             .timeout(Duration::from_secs(10))
             .send()
@@ -457,6 +458,21 @@ impl LicenseManager {
         let _ = self.save_cached_license(&cached);
 
         Ok(login_response.license)
+    }
+
+    /// Clear stored credentials and cached license
+    pub fn clear_credentials(&self) -> Result<()> {
+        let creds_path = self.config_dir.join("credentials");
+        if creds_path.exists() {
+            fs::remove_file(&creds_path)?;
+        }
+
+        let cache_path = self.config_dir.join("license_cache.json");
+        if cache_path.exists() {
+            fs::remove_file(&cache_path)?;
+        }
+
+        Ok(())
     }
 }
 

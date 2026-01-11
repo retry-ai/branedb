@@ -1,0 +1,17 @@
+[package]
+name = "branedb-cli"
+version = "0.4.1"
+edition = "2021"
+description = "Command-line interface for BraneDB"
+license = "Commercial"
+repository = "https://github.com/branedb/branedb"
+
+[[bin]]
+name = "branedb"
+path = "src/main.rs"
+
+[dependencies]
+branedb-core = { path = "../core" }
+clap = { version = "4", features = ["derive"] }
+dialoguer = "0.11"
+console = "0.15"

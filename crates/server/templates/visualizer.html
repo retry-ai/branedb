@@ -2748,6 +2748,29 @@
                       addChatMessage('assistant', 'Expanding graph...', true, 'expand');
                     } else if (event.name === 'get_document') {
                       addChatMessage('assistant', `Getting ${event.args?.id}...`, true, 'get');
+                    } else if (event.name === 'get_document_history') {
+                      const docId = event.args?.id || '';
+                      addChatMessage('assistant', `Getting history for ${docId}...`, true, 'history');
+                      // Trigger search to highlight the document in the graph
+                      if (docId) {
+                        lastSearchQuery = docId;
+                        llmSearchMode = true;
+                        document.getElementById('search').value = docId;
+                        performSearch();
+                      }
+                    } else if (event.name === 'compare_snapshots') {
+                      const docId = event.args?.id || '';
+                      addChatMessage('assistant', `Comparing snapshots for ${docId}...`, true, 'compare');
+                      // Trigger search to highlight the document
+                      if (docId) {
+                        lastSearchQuery = docId;
+                        llmSearchMode = true;
+                        document.getElementById('search').value = docId;
+                        performSearch();
+                      }
+                    } else if (event.name === 'get_documents') {
+                      const count = event.args?.ids?.length || 0;
+                      addChatMessage('assistant', `Getting ${count} documents...`, true, 'get');
                     }
                     addThinkingIndicator();
                     break;

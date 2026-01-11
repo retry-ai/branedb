@@ -1,14 +1,9 @@
 {
-  "name": "branedb-scripts",
+  "name": "branedb-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Demo and utility scripts for BraneDB",
+  "description": "BraneDB monorepo",
   "scripts": {
-    "import:targeted": "node scripts/import-targeted.cjs",
     "import:repo": "node scripts/import-repo-code.cjs"
-  },
-  "dependencies": {
-    "openai": "^4.0.0",
-    "typescript": "^5.0.0"
   }
 }

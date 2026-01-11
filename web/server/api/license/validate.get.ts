@@ -41,7 +41,8 @@ export default defineEventHandler(async (event) => {
   }
 
   // Check if blocked (unverified for > 7 days)
-  const createdAt = new Date(keyRow.created_at)
+  // Note: created_at is a Unix timestamp in seconds, need to convert to milliseconds
+  const createdAt = new Date(keyRow.created_at * 1000)
   const daysSinceCreation = Math.floor((Date.now() - createdAt.getTime()) / (1000 * 60 * 60 * 24))
   const emailVerified = !!keyRow.email_verified
 

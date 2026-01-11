@@ -7,8 +7,8 @@ use axum::{
     Router,
 };
 use branedb_core::{
-    Brane, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document, ExpandOptions,
-    ExpandWithHistoryOptions, SearchOptions,
+    Brane, BraneBuilder, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
+    Error as BraneError, ExpandOptions, ExpandWithHistoryOptions, SearchOptions,
 };
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -58,8 +58,61 @@ async fn main() {
         .unwrap_or_else(|_| "0.0.0.0".to_string());
     let localhost_only = bind_addr == "127.0.0.1" || bind_addr == "localhost";
 
+    // Check if license validation should be skipped (for development)
+    let skip_license = std::env::var("BRANEDB_SKIP_LICENSE")
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(false);
+
     println!("Opening database: {}", db_path);
-    let db = Brane::open(db_path).expect("Failed to open database");
+
+    // Build database with license handling
+    let mut builder = BraneBuilder::new().path(db_path);
+    if skip_license {
+        builder = builder.skip_license();
+        println!("License validation: Skipped (BRANEDB_SKIP_LICENSE=true)");
+    }
+
+    let db = builder.build().expect("Failed to open database");
+
+    // Display license info
+    let tier = db.license_tier();
+    let limits = db.license_limits();
+
+    if tier == "unknown" || tier == "free" {
+        println!("\n╔══════════════════════════════════════════════════════════════════╗");
+        println!("║                    BraneDB License Notice                        ║");
+        println!("╠══════════════════════════════════════════════════════════════════╣");
+        if tier == "unknown" && !skip_license {
+            println!("║  No license configured. Running with FREE tier limits.          ║");
+            println!("║                                                                  ║");
+            println!("║  FREE tier limits:                                               ║");
+            println!("║    • {} documents                                               ║", limits.max_documents);
+            println!("║    • {} edges                                                  ║", limits.max_edges);
+            println!("║                                                                  ║");
+            println!("║  To register or upgrade:                                         ║");
+            println!("║    1. Visit https://branedb.com/register                         ║");
+            println!("║    2. Set BRANEDB_API_KEY environment variable                   ║");
+            println!("║                                                                  ║");
+            println!("║  For development without limits:                                 ║");
+            println!("║    Set BRANEDB_SKIP_LICENSE=true                                 ║");
+        } else if tier == "free" {
+            println!("║  License: FREE tier                                              ║");
+            println!("║  Limits: {} documents, {} edges                            ║", limits.max_documents, limits.max_edges);
+            println!("║                                                                  ║");
+            println!("║  Upgrade at https://branedb.com/pricing                          ║");
+        } else {
+            println!("║  License validation skipped (development mode)                   ║");
+            println!("║  Using FREE tier limits: {} docs, {} edges                 ║", limits.max_documents, limits.max_edges);
+        }
+        println!("╚══════════════════════════════════════════════════════════════════╝\n");
+    } else {
+        println!("License: {} tier", tier.to_uppercase());
+        if limits.max_documents < 0 {
+            println!("Limits: Unlimited");
+        } else {
+            println!("Limits: {} documents, {} edges", limits.max_documents, limits.max_edges);
+        }
+    }
 
     // Create app state
     let auth_state = AuthState::new(admin_token.clone(), localhost_only);
@@ -87,8 +140,9 @@ async fn main() {
 
     // Build API routes
     let api_routes = Router::new()
-        // Health
+        // Health & License
         .route("/health", get(health))
+        .route("/license", get(get_license_info))
         // Collections
         .route(
             "/collections",
@@ -311,18 +365,66 @@ impl From<branedb_core::Error> for AppError {
 
 impl axum::response::IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
-        let (status, message) = match &self.0 {
-            branedb_core::Error::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
-            branedb_core::Error::InvalidSchema(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
-            _ => (StatusCode::INTERNAL_SERVER_ERROR, self.0.to_string()),
+        let (status, code, message) = match &self.0 {
+            BraneError::NotFound(msg) => (StatusCode::NOT_FOUND, "NOT_FOUND", msg.clone()),
+            BraneError::InvalidSchema(msg) => (StatusCode::BAD_REQUEST, "INVALID_SCHEMA", msg.clone()),
+            // License errors - 402 Payment Required for limits, 403 for other license issues
+            BraneError::DocumentLimitExceeded { current, max } => (
+                StatusCode::PAYMENT_REQUIRED,
+                "DOCUMENT_LIMIT_EXCEEDED",
+                format!("Document limit exceeded: {}/{} documents. Upgrade at https://branedb.com/pricing", current, max),
+            ),
+            BraneError::EdgeLimitExceeded { current, max } => (
+                StatusCode::PAYMENT_REQUIRED,
+                "EDGE_LIMIT_EXCEEDED",
+                format!("Edge limit exceeded: {}/{} edges. Upgrade at https://branedb.com/pricing", current, max),
+            ),
+            BraneError::RegistrationRequired(msg) => (
+                StatusCode::PAYMENT_REQUIRED,
+                "REGISTRATION_REQUIRED",
+                msg.clone(),
+            ),
+            BraneError::LicenseValidation(msg) => (
+                StatusCode::FORBIDDEN,
+                "LICENSE_VALIDATION_FAILED",
+                msg.clone(),
+            ),
+            BraneError::EmailVerificationRequired(msg) => (
+                StatusCode::FORBIDDEN,
+                "EMAIL_VERIFICATION_REQUIRED",
+                msg.clone(),
+            ),
+            BraneError::LicenseExpired(msg) => (
+                StatusCode::PAYMENT_REQUIRED,
+                "LICENSE_EXPIRED",
+                msg.clone(),
+            ),
+            _ => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", self.0.to_string()),
         };
-        (status, Json(json!({ "error": true, "message": message }))).into_response()
+        (status, Json(json!({ "error": true, "code": code, "message": message }))).into_response()
     }
 }
 
 // Health
 async fn health() -> Json<Value> {
     Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
+}
+
+// License info
+async fn get_license_info(State(state): State<AppState>) -> Json<Value> {
+    let db = state.db.lock();
+    let tier = db.license_tier();
+    let limits = db.license_limits();
+
+    Json(json!({
+        "tier": tier,
+        "limits": {
+            "max_documents": limits.max_documents,
+            "max_edges": limits.max_edges,
+            "unlimited": limits.max_documents < 0
+        },
+        "upgrade_url": "https://branedb.com/pricing"
+    }))
 }
 
 // Collections

@@ -310,6 +310,75 @@ console.log('\nTop by PageRank:');
 top.forEach(([id, rank]) => console.log(`  ${id}: ${rank.toFixed(4)}`));
 ```
 
+## Schema Management
+
+Manage document types and optimize indexing:
+
+```javascript
+// Get collection schema
+const schema = db.getCollectionSchema('entities');
+
+// Analyze documents to detect types
+const types = db.analyzeTypes('entities', 100);
+console.log(`Found ${types.length} types`);
+
+// Update schema with type definitions
+db.updateCollectionSchema('entities', {
+  name: 'entities',
+  types: {
+    company: {
+      name: 'company',
+      fields: [
+        { name: 'name', field_type: 'String', searchable: true },
+        { name: 'status', field_type: 'String', searchable: true },
+        { name: 'employees', field_type: 'Number', searchable: false }
+      ],
+      strict: false,
+      allow_extra_fields: true
+    }
+  }
+});
+
+// Rebuild FTS index after changing searchable fields
+const count = db.reindexCollection('entities');
+console.log(`Reindexed ${count} documents`);
+
+// Validate a document before inserting
+const result = db.validateDocument('entities', 'company:test', {
+  _type: 'company',
+  name: 'Test Corp'
+});
+console.log(`Valid: ${result.valid}`);
+
+// Get type statistics
+const stats = db.getTypeStats('entities');
+console.log(stats); // { company: 50, domain: 120, _untyped: 5 }
+```
+
+### Schema-Aware Indexing
+
+For large datasets, mark only important fields as `searchable` to reduce index size:
+
+```javascript
+// Only index 'name' and 'description', not 'metadata' or 'internal_id'
+db.updateCollectionSchema('entities', {
+  name: 'entities',
+  types: {
+    company: {
+      fields: [
+        { name: 'name', field_type: 'String', searchable: true },
+        { name: 'description', field_type: 'String', searchable: true },
+        { name: 'metadata', field_type: 'Object', searchable: false },
+        { name: 'internal_id', field_type: 'String', searchable: false }
+      ]
+    }
+  }
+});
+
+// Rebuild index to apply changes
+db.reindexCollection('entities');
+```
+
 ## Temporal Features (Versioning)
 
 BraneDB supports tracking changes over time with snapshots:

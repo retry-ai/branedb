@@ -78,6 +78,107 @@ Or use a single collection for all entity types (recommended for graph queries):
 db.createCollection({ name: 'entities', fields: [] });
 ```
 
+## Types & Schema
+
+BraneDB supports optional type-based schemas for document validation and optimized indexing.
+
+### Document Types
+
+Documents can have a `_type` field to identify their type:
+
+```javascript
+db.insert('entities', 'company:acme', {
+  _type: 'company',
+  name: 'Acme Oy',
+  employees: 50
+});
+
+db.insert('entities', 'domain:acme.fi', {
+  _type: 'domain',
+  name: 'acme.fi',
+  registrar: 'Ficora'
+});
+```
+
+### Schema-Aware Indexing
+
+By default, BraneDB indexes all text fields for full-text search. For large datasets, you can optimize by marking only specific fields as `searchable`:
+
+```javascript
+// Analyze existing documents to detect types
+const types = db.analyzeTypes('entities');
+
+// Update schema with searchable fields
+db.updateCollectionSchema('entities', {
+  name: 'entities',
+  types: {
+    company: {
+      fields: [
+        { name: 'name', field_type: 'String', searchable: true },
+        { name: 'employees', field_type: 'Number', searchable: false }
+      ],
+      strict: false
+    }
+  }
+});
+
+// Rebuild index after schema changes
+db.reindexCollection('entities');
+```
+
+Only fields marked `searchable: true` are indexed for full-text search. This significantly reduces index size and improves performance for large datasets.
+
+### Strict Validation
+
+Enable strict mode per type to validate documents on insert/upsert:
+
+```javascript
+db.updateCollectionSchema('entities', {
+  name: 'entities',
+  types: {
+    company: {
+      fields: [
+        { name: 'name', field_type: 'String', optional: false },
+        { name: 'status', field_type: 'String', optional: true }
+      ],
+      strict: true,           // Validate documents of this type
+      allow_extra_fields: true // Allow fields not in schema
+    }
+  }
+});
+
+// This will fail validation (missing required 'name' field)
+db.insert('entities', 'company:bad', { _type: 'company', status: 'active' });
+// Error: Validation error: name: Missing required field
+```
+
+### Field Types
+
+| Type | Description |
+|------|-------------|
+| `String` | Text values |
+| `Number` | Numeric values (integers, floats) |
+| `Boolean` | true/false |
+| `Array` | JSON arrays |
+| `Object` | Nested JSON objects |
+| `Reference` | Document ID reference |
+| `Any` | Any JSON value |
+
+### Type Analysis
+
+Auto-detect types from existing documents:
+
+```javascript
+// Analyze 100 documents to infer types
+const types = db.analyzeTypes('entities', 100);
+
+// Returns array of TypeDef suggestions:
+// [
+//   { name: 'company', fields: [...], strict: false },
+//   { name: 'domain', fields: [...], strict: false }
+// ]
+```
+
 ## Search
 
 Full-text search with BM25 ranking:

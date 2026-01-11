@@ -92,6 +92,194 @@ Delete a collection.
 
 ---
 
+## Schema Management
+
+### GET /collections/:name/schema
+
+Get the full schema for a collection including type definitions.
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "schema": {
+    "name": "entities",
+    "types": {
+      "company": {
+        "name": "company",
+        "fields": [
+          {"name": "name", "field_type": "String", "searchable": true, "optional": false},
+          {"name": "employees", "field_type": "Number", "searchable": false, "optional": true}
+        ],
+        "strict": false,
+        "allow_extra_fields": true
+      }
+    },
+    "auto_extract_edges": true
+  }
+}
+```
+
+### PUT /collections/:name/schema
+
+Update a collection's schema.
+
+**Request:**
+
+```json
+{
+  "name": "entities",
+  "types": {
+    "company": {
+      "name": "company",
+      "fields": [
+        {"name": "name", "field_type": "String", "searchable": true},
+        {"name": "status", "field_type": "String", "searchable": true}
+      ],
+      "strict": true,
+      "allow_extra_fields": true
+    }
+  }
+}
+```
+
+**Response:**
+
+```json
+{
+  "ok": true
+}
+```
+
+### POST /collections/:name/validate
+
+Validate a document against the collection's schema.
+
+**Request:**
+
+```json
+{
+  "id": "company:test",
+  "_type": "company",
+  "name": "Test Corp"
+}
+```
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "valid": true,
+  "doc_type": "company",
+  "errors": []
+}
+```
+
+If validation fails:
+
+```json
+{
+  "ok": true,
+  "valid": false,
+  "doc_type": "company",
+  "errors": [
+    {"field": "name", "message": "Missing required field", "expected": "String", "actual": null}
+  ]
+}
+```
+
+### GET /collections/:name/types
+
+Get document count by type.
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "types": {
+    "company": 150,
+    "domain": 89,
+    "_untyped": 12
+  }
+}
+```
+
+### POST /collections/:name/analyze-types
+
+Analyze documents to suggest type definitions.
+
+**Query Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `sample_size` | number | 100 | Documents to analyze |
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "types": [
+    {
+      "name": "company",
+      "fields": [
+        {"name": "name", "field_type": "String", "searchable": true, "optional": false},
+        {"name": "employees", "field_type": "Number", "searchable": false, "optional": true}
+      ],
+      "strict": false,
+      "allow_extra_fields": true,
+      "description": "Auto-generated from document analysis"
+    }
+  ],
+  "sample_size": 100
+}
+```
+
+### POST /collections/:name/reindex
+
+Rebuild the full-text search index for a collection.
+
+Call this after changing which fields are marked as `searchable` in the schema.
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "reindexed": 1234,
+  "message": "Reindexed 1234 documents"
+}
+```
+
+**Schema-Aware Indexing:**
+
+By default, BraneDB indexes all text fields. After defining a schema with `searchable` flags, only those fields are indexed:
+
+```bash
+# 1. Update schema to mark specific fields as searchable
+curl -X PUT http://localhost:8108/collections/entities/schema \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "entities",
+    "types": {
+      "company": {
+        "fields": [
+          {"name": "name", "field_type": "String", "searchable": true},
+          {"name": "internal_id", "field_type": "String", "searchable": false}
+        ]
+      }
+    }
+  }'
+
+# 2. Rebuild index to apply changes
+curl -X POST http://localhost:8108/collections/entities/reindex
+```
+
+---
+
 ## Documents
 
 ### POST /collections/:collection/documents

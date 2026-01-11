@@ -14,24 +14,39 @@ BraneDB is transitioning from an open-source model to a commercial license with 
 
 ## Licensing Model
 
-### Tiers
+### Market Comparison
 
-| Tier | Documents | Edges | Price |
-|------|-----------|-------|-------|
-| Free | 25 | 300 | $0 |
-| Pro | 500 | 10,000 | TBD |
-| Enterprise | Unlimited | Unlimited | TBD |
+BraneDB combines features from multiple categories: search (like Algolia/Typesense), graph (like Neo4j), and embedded database (like SQLite). Pricing reflects this unique positioning.
+
+| Product | Category | Free Tier | Entry Paid | Notes |
+|---------|----------|-----------|------------|-------|
+| **Neo4j AuraDB** | Graph DB | Limited nodes/rels | ~$65/mo | 4GB instance ~$259/mo |
+| **TigerGraph** | Graph DB | 200GB | Contact sales | Enterprise focus |
+| **Algolia** | Search | 10k records | ~$35/mo | Per-record pricing |
+| **Typesense** | Search | Self-host (OSS) | Cloud ~$30/mo | |
+| **Supabase** | Database | 500MB | $25/mo | Postgres-based |
+| **PlanetScale** | Database | 1GB | $39/mo | MySQL-based |
+
+### BraneDB Tiers
+
+| Tier | Documents | Edges | Price | Target |
+|------|-----------|-------|-------|--------|
+| Free | 25 | 300 | $0 | Evaluation (7 days, must verify email) |
+| Pro | 500 | 10,000 | **$29/mo** | Indie devs, small teams |
+| Enterprise | Unlimited | Unlimited | **$99/mo** | Production workloads |
 
 **Notes:**
-- Limits are enforced in the Rust core (cannot be bypassed)
-- Limits are fetched from backend and cached locally
+- All features available on all tiers (no feature gating)
+- Semantic search is BYOK (bring your own API key) - no additional cost
+- Limits enforced in Rust core (cannot be bypassed)
+- Limits fetched from backend and cached locally (7-day TTL)
 - Backend can adjust limits per-user without client update
 
-### Additional Limits (Future Consideration)
+### Usage Tracking
 
-- Queries per month (prevents free tier abuse with small datasets)
-- Concurrent instances
-- Semantic search / embedding storage
+- **Global per-user** - total docs/edges across all databases
+- Simple to understand, simple to enforce
+- One user = one limit pool, regardless of how data is organized
 
 ---
 
@@ -587,7 +602,7 @@ const defaultTiers = [
 Registration is immediate (user can start using BraneDB right away), but:
 - Verification email sent via Resend
 - Dashboard shows "Please verify your email" reminder
-- After 7 days unverified: features restricted (e.g., no new API keys, rate limited)
+- **After 7 days unverified: ALL operations blocked** until email verified
 
 ```typescript
 // server/api/auth/register.post.ts
@@ -733,18 +748,17 @@ Upgrade at: https://branedb.com/upgrade
   - Enterprise: Unlimited - Contact sales
 ```
 
-### Unverified Account Warning (After 7 Days)
+### Unverified Account Block (After 7 Days)
 
 ```
-⚠ Warning: Email not verified
+✖ Error: Email verification required
 
 Your account was created 8 days ago but email is not verified.
-Some features are now restricted:
-  • Cannot create additional API keys
-  • Rate limited to 100 requests/hour
+All operations are blocked until you verify your email.
 
-Verify at: https://branedb.com/verify?token=xxx
-Or run: branedb verify
+Check your inbox for the verification email, or request a new one:
+  → https://branedb.com/resend-verification
+  → branedb verify --resend
 ```
 
 ---
@@ -804,14 +818,54 @@ The `branedb` npm wrapper itself serves as the reference project:
 | Database | SQLite + better-sqlite3 (no ORM) |
 | Payment processing | Stripe Subscriptions |
 | Email service | Resend |
-| Email verification | Immediate registration, soft enforcement after 7 days |
+| Email verification | Immediate registration, **hard block after 7 days unverified** |
 | Registration flow | In-client (interactive prompts in CLI/Node.js) |
 | Offline grace period | 7 days (cached license TTL) |
+| Pricing | Free $0, Pro $29/mo, Enterprise $99/mo |
+| Usage tracking | Global per-user (total across all databases) |
+| Feature gating | **None** - all features on all tiers |
+| Semantic search | BYOK (bring your own API key) - no cost to us |
+| Rate limiting | 100 req/min per-IP, 1000 req/hr per-API-key |
+| Unverified accounts | **Block all operations** after 7 days (must verify to continue) |
+
+## Rate Limiting (License Server)
+
+To prevent abuse of the license server:
+
+| Limit Type | Value | Notes |
+|------------|-------|-------|
+| Per-IP | 100 requests/minute | Prevents brute force |
+| Per-API-key | 1000 requests/hour | Normal use is ~1 req/startup |
+
+Normal usage pattern:
+- 1 validate call on app startup
+- Periodic revalidation every few hours
+- These limits are very generous for legitimate use
+
+## Unverified Account Behavior
+
+| Timeframe | Behavior |
+|-----------|----------|
+| 0-7 days | Full access, reminder to verify email |
+| After 7 days | **All operations blocked** until email verified |
+
+**Rationale:** We need confirmed users even on free tier. No "evaluate forever" without commitment. This is intentionally strict to:
+- Ensure valid contact info for all users
+- Prevent throwaway account abuse
+- Build a real user base we can communicate with
+
+**Error message after 7 days:**
+```
+BraneError: Email verification required
+
+Your account was created 8 days ago but email is not verified.
+All operations are blocked until you verify your email.
+
+Check your inbox for the verification email, or request a new one:
+  → https://branedb.com/resend-verification
+  → branedb verify --resend
+```
 
 ## Open Questions
 
-1. **Pricing for Pro/Enterprise** - TBD
-2. **Usage tracking granularity** - per-collection or global?
-3. **Feature gating** - should semantic search be Pro-only?
-4. **Rate limiting on license server** - prevent abuse?
-5. **Unverified account restrictions** - exactly which features to restrict?
+None - all major decisions resolved.

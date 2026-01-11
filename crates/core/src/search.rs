@@ -68,18 +68,40 @@ impl SortSpec {
     }
 }
 
-/// Escape a query string for FTS5 MATCH
+/// Escape and prepare a query string for FTS5 MATCH
 ///
-/// FTS5 has special syntax characters (-, ., *, ", (, ), etc.) that can cause
-/// query parsing errors. This function wraps the query in double quotes to
-/// make it a phrase search where all characters are treated literally.
+/// Converts a natural language query into an FTS5 query that:
+/// 1. Splits on whitespace into individual terms
+/// 2. Escapes each term by wrapping in quotes (handles special chars like -, ., etc.)
+/// 3. Joins terms with OR for flexible matching
+/// 4. Adds prefix matching (*) so "url" matches "urlFormat"
 ///
-/// Internal double quotes are escaped by doubling them.
+/// Examples:
+/// - "URL handling" -> "url"* OR "handling"*
+/// - "test-file" -> "test-file"*
 fn escape_fts5_query(query: &str) -> String {
-    // Escape internal double quotes by doubling them
-    let escaped = query.replace('"', "\"\"");
-    // Wrap in double quotes to make it a phrase search
-    format!("\"{}\"", escaped)
+    let query_lower = query.to_lowercase();
+    let terms: Vec<&str> = query_lower.split_whitespace().collect();
+
+    if terms.is_empty() {
+        return String::new();
+    }
+
+    // For single term, just wrap and add prefix match
+    if terms.len() == 1 {
+        let escaped = terms[0].replace('"', "\"\"");
+        return format!("\"{}\"*", escaped);
+    }
+
+    // Multiple terms: join with OR and add prefix matching to each
+    terms
+        .iter()
+        .map(|term| {
+            let escaped = term.replace('"', "\"\"");
+            format!("\"{}\"*", escaped)
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ")
 }
 
 impl Storage {
@@ -501,7 +523,16 @@ impl Storage {
     #[allow(clippy::only_used_in_recursion)]
     fn collect_text_values(&self, value: &Value, parts: &mut Vec<String>) {
         match value {
-            Value::String(s) => parts.push(s.clone()),
+            Value::String(s) => {
+                // Add original string
+                parts.push(s.clone());
+                // Also add camelCase/PascalCase split tokens for better searchability
+                // e.g., "urlFormat" -> "url format"
+                let tokens = tokenize_camel_case(s);
+                if tokens.len() > 1 {
+                    parts.push(tokens.join(" "));
+                }
+            }
             Value::Object(map) => {
                 for v in map.values() {
                     self.collect_text_values(v, parts);
@@ -517,9 +548,126 @@ impl Storage {
     }
 }
 
+/// Split camelCase and PascalCase strings into lowercase tokens
+///
+/// Examples:
+/// - "urlFormat" -> ["url", "format"]
+/// - "URLParser" -> ["url", "parser"]
+/// - "getHTTPResponse" -> ["get", "http", "response"]
+/// - "simple" -> ["simple"]
+fn tokenize_camel_case(s: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+
+    let chars: Vec<char> = s.chars().collect();
+    let len = chars.len();
+
+    for i in 0..len {
+        let ch = chars[i];
+        let next_ch = chars.get(i + 1);
+
+        if ch.is_alphabetic() || ch.is_ascii_digit() {
+            current.push(ch);
+
+            // Check if we should split here
+            let should_split = if let Some(&next) = next_ch {
+                if !next.is_alphabetic() && !next.is_ascii_digit() {
+                    // Next is non-alphanumeric - will be handled as boundary
+                    false
+                } else if ch.is_lowercase() && next.is_uppercase() {
+                    // camelCase boundary: lowercase followed by uppercase
+                    true
+                } else if ch.is_uppercase() && next.is_lowercase() && current.len() > 1 {
+                    // Acronym boundary: "URLParser" - split before the last uppercase
+                    // Push all but last char, keep last char for next token
+                    let last = current.pop().unwrap();
+                    if !current.is_empty() {
+                        tokens.push(current.to_lowercase());
+                    }
+                    current = last.to_string();
+                    false
+                } else if ch.is_ascii_digit() && next.is_alphabetic() {
+                    // Digit to letter boundary
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+
+            if should_split && !current.is_empty() {
+                tokens.push(current.to_lowercase());
+                current = String::new();
+            }
+        } else {
+            // Non-alphanumeric: word boundary
+            if !current.is_empty() {
+                tokens.push(current.to_lowercase());
+                current = String::new();
+            }
+        }
+    }
+
+    if !current.is_empty() {
+        tokens.push(current.to_lowercase());
+    }
+
+    tokens
+}
+
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
 enum SortValue {
     Null,
     Number(f64),
     String(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_tokenize_camel_case() {
+        assert_eq!(tokenize_camel_case("urlFormat"), vec!["url", "format"]);
+        assert_eq!(tokenize_camel_case("URLParser"), vec!["url", "parser"]);
+        assert_eq!(
+            tokenize_camel_case("getHTTPResponse"),
+            vec!["get", "http", "response"]
+        );
+        assert_eq!(tokenize_camel_case("simple"), vec!["simple"]);
+        assert_eq!(tokenize_camel_case("PascalCase"), vec!["pascal", "case"]);
+        assert_eq!(
+            tokenize_camel_case("parseURL"),
+            vec!["parse", "url"]
+        );
+        assert_eq!(
+            tokenize_camel_case("test_with_underscores"),
+            vec!["test", "with", "underscores"]
+        );
+    }
+
+    #[test]
+    fn test_escape_fts5_query_single_term() {
+        let result = escape_fts5_query("url");
+        assert_eq!(result, "\"url\"*");
+    }
+
+    #[test]
+    fn test_escape_fts5_query_multiple_terms() {
+        let result = escape_fts5_query("url handling");
+        assert_eq!(result, "\"url\"* OR \"handling\"*");
+    }
+
+    #[test]
+    fn test_escape_fts5_query_special_chars() {
+        let result = escape_fts5_query("test-file");
+        assert_eq!(result, "\"test-file\"*");
+    }
+
+    #[test]
+    fn test_escape_fts5_query_case_insensitive() {
+        let result = escape_fts5_query("URL Handling");
+        assert_eq!(result, "\"url\"* OR \"handling\"*");
+    }
 }

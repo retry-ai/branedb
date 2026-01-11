@@ -116,16 +116,11 @@ impl Storage {
 
         let content = if searchable_fields.is_empty() {
             // No schema or no searchable fields defined - index everything (backwards compatible)
-            eprintln!("[FTS] Indexing {} with ALL fields (no searchable fields defined)", doc.id);
             self.extract_text_content(&doc.data)
         } else {
             // Schema-aware indexing - only index searchable fields
-            eprintln!("[FTS] Indexing {} with fields: {:?}", doc.id, searchable_fields);
             self.extract_searchable_content(&doc.data, &searchable_fields)
         };
-
-        // Debug: show first 100 chars of indexed content
-        eprintln!("[FTS] Content for {}: {}...", doc.id, &content.chars().take(100).collect::<String>());
 
         self.conn().execute(
             "DELETE FROM _fts WHERE collection = ?1 AND doc_id = ?2",

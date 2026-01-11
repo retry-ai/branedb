@@ -336,7 +336,7 @@ impl LicenseManager {
             )
         })?;
 
-        let url = format!("{}/api/license/usage", license_server_url());
+        let url = format!("{}/api/usage/report", license_server_url());
 
         let client = reqwest::blocking::Client::new();
         let response = client

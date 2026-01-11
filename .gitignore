@@ -1,19 +1,20 @@
 # Rust
 target/
-Cargo.lock
 
 # Node
 node_modules/
 *.node
-crates/node/index.js
-crates/node/index.d.ts
 
-# Generated
+# Generated/Build artifacts
 *.html
 !crates/server/templates/**/*.html
+
+# Database files
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
 data/*.db
-data/*.db-journal
-crates/node/graph.html
 
 # Extracted data (large files)
 examples/data/prh-data/
@@ -26,21 +27,13 @@ examples/data/prh-data/
 # OS
 .DS_Store
 Thumbs.db
-data.db
-crates/node/index.d.ts
-crates/node/index.d.ts
-crates/node/graph.html
-crates/node/graph.html
-crates/node/index.d.ts
-crates/node/index.d.ts
-crates/node/index.d.ts
-crates/node/index.d.ts
-examples/data/classificationItems-2025.json
-crates/node/index.d.ts
-crates/node/index.d.ts
-data-latest.db
-data-latest.db-shm
-data-latest.db-wal
-data.db-shm
-data.db-wal
-package-lock.json
+
+# Local config
+.env
+.env.local
+
+# Nuxt
+web/.nuxt/
+web/.output/
+web/node_modules/
+web/branedb-license.db

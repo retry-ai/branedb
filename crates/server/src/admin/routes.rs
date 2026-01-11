@@ -293,17 +293,32 @@ async fn visualizer_data(
     let mut branes_data: Vec<serde_json::Value> = Vec::new();
     let total_snapshots = snapshots.len();
 
+    // Get the actual HEAD snapshot ID for fallback logic
+    let head_snapshot_id = db.get_head_snapshot(&collection)
+        .ok()
+        .map(|s| s.id);
+
     for (idx, snapshot) in snapshots.iter().enumerate() {
         // Get documents at this snapshot
         let mut docs = db.list_documents_at(&collection, &snapshot.id, 100000, 0)
             .unwrap_or_default();
 
-        // Fallback for the last snapshot (by effective_at order) if empty
-        // This handles cases where chain resolution fails for the most recent snapshot
-        if docs.is_empty() && idx == total_snapshots - 1 {
+        // Fallback to live documents if:
+        // 1. This snapshot has no documents AND
+        // 2. It's either the last in display order OR the actual HEAD snapshot
+        let is_last = idx == total_snapshots - 1;
+        let is_head = head_snapshot_id.as_ref() == Some(&snapshot.id);
+        if docs.is_empty() && (is_last || is_head) {
             // Query live documents directly as fallback
             if let Ok(live_docs) = db.list_documents(&collection, 100000, 0) {
-                docs = live_docs.into_iter().map(|d| d.data).collect();
+                docs = live_docs.into_iter().map(|d| {
+                    // Inject the id into the data object
+                    let mut data = d.data;
+                    if let serde_json::Value::Object(ref mut obj) = data {
+                        obj.insert("id".to_string(), serde_json::Value::String(d.id));
+                    }
+                    data
+                }).collect();
             }
         }
 

@@ -3128,6 +3128,8 @@
           const settings = JSON.parse(saved);
           typeLabelConfig = settings.typeLabelConfig || {};
           defaultLabelField = settings.defaultLabelField || 'name';
+          // Sync nodeLabelField with loaded settings
+          nodeLabelField = defaultLabelField;
         }
       } catch (e) {
         console.warn('Could not load settings from localStorage:', e);

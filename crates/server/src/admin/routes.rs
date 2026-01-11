@@ -1158,14 +1158,19 @@ async fn chat_stream(
 - get_document: Get full document by ID (use for single document)
 - get_documents: Get multiple documents by ID in one call (use for batch fetching, max 20)
 - expand_graph: Find documents connected to a node via relationships
+- get_document_history: Get ALL versions of a document across snapshots - shows evolution over time
+- compare_snapshots: Compare a document between two snapshots - shows exactly what changed
 
 ## Workflow
-1. Always START with search_documents to find relevant documents
+1. START with search_documents to find relevant documents
 2. Search results include summaries - for commits you'll see the message, for files the path, etc.
-3. If you need MORE DETAIL about specific documents, use get_documents to fetch them
-4. Use expand_graph to explore relationships from documents
+3. For MORE DETAIL about specific documents, use get_documents to fetch them
+4. For TEMPORAL questions ("how did X evolve?"), use get_document_history
+5. To see SPECIFIC CHANGES between two points, use compare_snapshots
+6. Use expand_graph to explore relationships from documents
 
 ## Important
+- When asked about evolution/changes over time, USE the temporal tools (get_document_history, compare_snapshots)
 - When asked about what someone did/changed, EXAMINE the actual content (use get_documents if needed)
 - Don't just report counts - analyze the actual data to answer questions thoroughly
 - Search results are sorted by date - useful for temporal questions
@@ -1459,6 +1464,138 @@ Be thorough but concise."#,
                         id: call.id.clone(),
                         name: call.name.clone(),
                         result: json!({ "error": e.to_string() }),
+                    }),
+                }
+            }
+            "get_document_history" => {
+                let id = call.args["id"].as_str().unwrap_or("");
+
+                // Get all snapshots (up to 100)
+                let snapshots = db.list_snapshots(&coll, None, 100, 0).unwrap_or_default();
+
+                let mut history = Vec::new();
+                let mut first_seen: Option<i64> = None;
+                let mut last_data: Option<serde_json::Value> = None;
+
+                for snapshot in &snapshots {
+                    if let Ok(Some(doc_data)) = db.get_document_at(&coll, id, &snapshot.id) {
+                        let timestamp = snapshot.effective_at.unwrap_or(snapshot.created_at);
+                        let date = chrono::DateTime::from_timestamp(timestamp, 0)
+                            .map(|dt| dt.format("%Y-%m-%d").to_string())
+                            .unwrap_or_else(|| "unknown".to_string());
+
+                        if first_seen.is_none() {
+                            first_seen = Some(timestamp);
+                        }
+
+                        // Check if document changed from last snapshot
+                        let changed = match &last_data {
+                            Some(prev) => prev != &doc_data,
+                            None => true,
+                        };
+
+                        if changed {
+                            history.push(json!({
+                                "snapshot": snapshot.id,
+                                "date": date,
+                                "data": doc_data
+                            }));
+                            last_data = Some(doc_data);
+                        }
+                    }
+                }
+
+                if history.is_empty() {
+                    Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({ "error": format!("Document '{}' not found in any snapshot", id) }),
+                    })
+                } else {
+                    Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({
+                            "document_id": id,
+                            "versions": history.len(),
+                            "history": history
+                        }),
+                    })
+                }
+            }
+            "compare_snapshots" => {
+                let id = call.args["id"].as_str().unwrap_or("");
+                let snapshot1 = call.args["snapshot1"].as_str().unwrap_or("");
+                let snapshot2 = call.args["snapshot2"].as_str().unwrap_or("");
+
+                let doc1 = db.get_document_at(&coll, id, snapshot1).ok().flatten();
+                let doc2 = db.get_document_at(&coll, id, snapshot2).ok().flatten();
+
+                match (doc1, doc2) {
+                    (Some(d1), Some(d2)) => {
+                        // Find differences between the two versions
+                        let mut added: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
+                        let mut removed: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
+                        let mut changed: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
+
+                        if let (Some(obj1), Some(obj2)) = (d1.as_object(), d2.as_object()) {
+                            // Check for added/changed fields in snapshot2
+                            for (key, val2) in obj2 {
+                                match obj1.get(key) {
+                                    Some(val1) if val1 != val2 => {
+                                        changed.insert(key.clone(), json!({
+                                            "before": val1,
+                                            "after": val2
+                                        }));
+                                    }
+                                    None => {
+                                        added.insert(key.clone(), val2.clone());
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            // Check for removed fields
+                            for (key, val1) in obj1 {
+                                if !obj2.contains_key(key) {
+                                    removed.insert(key.clone(), val1.clone());
+                                }
+                            }
+                        }
+
+                        Some(ToolResult {
+                            id: call.id.clone(),
+                            name: call.name.clone(),
+                            result: json!({
+                                "document_id": id,
+                                "snapshot1": snapshot1,
+                                "snapshot2": snapshot2,
+                                "added_fields": added,
+                                "removed_fields": removed,
+                                "changed_fields": changed,
+                                "has_changes": !added.is_empty() || !removed.is_empty() || !changed.is_empty()
+                            }),
+                        })
+                    }
+                    (None, Some(_)) => Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({
+                            "note": format!("Document '{}' didn't exist in snapshot {}, but exists in {}", id, snapshot1, snapshot2),
+                            "appeared_in": snapshot2
+                        }),
+                    }),
+                    (Some(_), None) => Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({
+                            "note": format!("Document '{}' existed in snapshot {} but was deleted by {}", id, snapshot1, snapshot2),
+                            "deleted_in": snapshot2
+                        }),
+                    }),
+                    (None, None) => Some(ToolResult {
+                        id: call.id.clone(),
+                        name: call.name.clone(),
+                        result: json!({ "error": format!("Document '{}' not found in either snapshot", id) }),
                     }),
                 }
             }

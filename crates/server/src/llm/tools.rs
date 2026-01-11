@@ -97,6 +97,42 @@ pub fn get_tools() -> Vec<Tool> {
                 "required": ["seeds"]
             }),
         },
+        Tool {
+            name: "get_document_history".to_string(),
+            description: "Get the history of a document across all snapshots. Shows when it first appeared and how it changed over time. Useful for understanding evolution.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "description": "Document ID to get history for"
+                    }
+                },
+                "required": ["id"]
+            }),
+        },
+        Tool {
+            name: "compare_snapshots".to_string(),
+            description: "Compare a document between two snapshots to see what changed. Returns the differences in fields.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "description": "Document ID to compare"
+                    },
+                    "snapshot1": {
+                        "type": "string",
+                        "description": "First snapshot ID (earlier)"
+                    },
+                    "snapshot2": {
+                        "type": "string",
+                        "description": "Second snapshot ID (later)"
+                    }
+                },
+                "required": ["id", "snapshot1", "snapshot2"]
+            }),
+        },
     ]
 }
 

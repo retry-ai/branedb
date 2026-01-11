@@ -111,6 +111,9 @@ pub struct CollectionSchema {
     /// Legacy field support for backwards compatibility
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldDef>,
+    /// Whether temporal features (snapshots) are enabled for this collection
+    #[serde(default)]
+    pub temporal_enabled: bool,
 }
 
 impl Default for CollectionSchema {
@@ -122,6 +125,7 @@ impl Default for CollectionSchema {
             auto_extract_edges: true,
             default_sorting_field: None,
             fields: vec![],
+            temporal_enabled: false,
         }
     }
 }

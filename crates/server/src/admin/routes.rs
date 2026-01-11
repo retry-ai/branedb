@@ -1708,6 +1708,7 @@ async fn create_collection(
         auto_extract_edges: true,
         default_sorting_field: req.default_sorting_field,
         fields: legacy_fields,
+        temporal_enabled: false,
     };
 
     let db = state.db.lock();

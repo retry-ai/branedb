@@ -48,6 +48,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/collections/:name/validate", post(validate_document))
         .route("/api/collections/:name/types", get(get_type_stats))
         .route("/api/collections/:name/analyze-types", post(analyze_types))
+        .route("/api/collections/:name/reindex", post(reindex_collection))
         // Document management API
         .route("/api/collections/:name/documents", post(create_document))
         .route("/api/collections/:name/documents/:id", delete(delete_document))
@@ -1727,6 +1728,27 @@ async fn analyze_types(
             "ok": true,
             "types": types,
             "sample_size": sample_size
+        })).into_response(),
+        Err(e) => Json(json!({
+            "ok": false,
+            "message": e.to_string()
+        })).into_response(),
+    }
+}
+
+/// Reindex all documents in a collection
+///
+/// Call this after changing schema searchable fields to rebuild the FTS index.
+async fn reindex_collection(
+    State(state): State<AppState>,
+    Path(collection): Path<String>,
+) -> Response {
+    let db = state.db.lock();
+    match db.reindex_collection(&collection) {
+        Ok(count) => Json(json!({
+            "ok": true,
+            "reindexed": count,
+            "message": format!("Reindexed {} documents", count)
         })).into_response(),
         Err(e) => Json(json!({
             "ok": false,

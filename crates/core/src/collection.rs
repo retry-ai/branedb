@@ -522,13 +522,18 @@ impl Storage {
             for (field_name, values) in fields {
                 let value_refs: Vec<&Value> = values.iter().collect();
                 let (field_type, optional) = infer_field_type(&value_refs);
+
+                // Only String and Array fields are searchable by default
+                // Number/Boolean fields are better for faceting/sorting
+                let searchable = matches!(field_type, FieldType::String | FieldType::Array);
+
                 field_defs.push(FieldDef {
                     name: field_name,
                     field_type,
                     optional,
                     facet: false,
                     sortable: false,
-                    searchable: true,
+                    searchable,
                     description: None,
                 });
             }

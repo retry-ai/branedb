@@ -304,6 +304,21 @@ impl Brane {
         serde_json::to_value(&types).map_err(|e| Error::from_reason(e.to_string()))
     }
 
+    /// Reindex all documents in a collection.
+    ///
+    /// Call this after changing schema searchable fields to rebuild the FTS index.
+    /// Only fields marked as `searchable: true` in the schema will be indexed.
+    ///
+    /// Returns the number of documents reindexed.
+    #[napi]
+    pub fn reindex_collection(&self, collection: String) -> Result<u32> {
+        let count = self
+            .inner
+            .reindex_collection(&collection)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(count as u32)
+    }
+
     // ==========================================
     // Document Operations
     // ==========================================

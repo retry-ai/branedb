@@ -84,8 +84,21 @@ fn escape_fts5_query(query: &str) -> String {
 
 impl Storage {
     /// Index a document for full-text search
+    ///
+    /// Uses schema-aware indexing: only indexes fields marked as `searchable: true`.
+    /// If no schema exists or no fields are marked searchable, indexes all text fields
+    /// for backwards compatibility.
     pub fn index_document(&self, collection: &str, doc: &Document) -> Result<()> {
-        let content = self.extract_text_content(&doc.data);
+        // Get searchable fields from schema
+        let searchable_fields = self.get_searchable_fields(collection);
+
+        let content = if searchable_fields.is_empty() {
+            // No schema or no searchable fields defined - index everything (backwards compatible)
+            self.extract_text_content(&doc.data)
+        } else {
+            // Schema-aware indexing - only index searchable fields
+            self.extract_searchable_content(&doc.data, &searchable_fields)
+        };
 
         self.conn().execute(
             "DELETE FROM _fts WHERE collection = ?1 AND doc_id = ?2",
@@ -100,6 +113,49 @@ impl Storage {
         Ok(())
     }
 
+    /// Get all searchable field names from the collection schema
+    fn get_searchable_fields(&self, collection: &str) -> Vec<String> {
+        let schema = match self.get_collection_schema(collection) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+
+        let mut searchable = Vec::new();
+
+        // Collect from legacy fields
+        for field in &schema.fields {
+            if field.searchable {
+                searchable.push(field.name.clone());
+            }
+        }
+
+        // Collect from type definitions
+        for type_def in schema.types.values() {
+            for field in &type_def.fields {
+                if field.searchable && !searchable.contains(&field.name) {
+                    searchable.push(field.name.clone());
+                }
+            }
+        }
+
+        searchable
+    }
+
+    /// Extract text content only from specified searchable fields
+    fn extract_searchable_content(&self, data: &Value, searchable_fields: &[String]) -> String {
+        let mut parts = Vec::new();
+
+        if let Value::Object(map) = data {
+            for field_name in searchable_fields {
+                if let Some(value) = map.get(field_name) {
+                    self.collect_text_values(value, &mut parts);
+                }
+            }
+        }
+
+        parts.join(" ")
+    }
+
     /// Remove document from FTS index
     pub fn unindex_document(&self, collection: &str, doc_id: &str) -> Result<()> {
         self.conn().execute(
@@ -107,6 +163,42 @@ impl Storage {
             params![collection, doc_id],
         )?;
         Ok(())
+    }
+
+    /// Reindex all documents in a collection
+    ///
+    /// Call this after changing schema searchable fields to rebuild the FTS index.
+    /// Returns the number of documents reindexed.
+    pub fn reindex_collection(&self, collection: &str) -> Result<usize> {
+        // Get all documents
+        let mut stmt = self.conn().prepare(
+            "SELECT id, data FROM _documents WHERE collection = ?1"
+        )?;
+        let mut rows = stmt.query(params![collection])?;
+
+        let mut docs = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let data_str: String = row.get(1)?;
+            let data: Value = serde_json::from_str(&data_str)?;
+            docs.push(Document { id, data });
+        }
+        drop(rows);
+        drop(stmt);
+
+        // Clear existing FTS entries for collection
+        self.conn().execute(
+            "DELETE FROM _fts WHERE collection = ?1",
+            params![collection],
+        )?;
+
+        // Reindex each document
+        let count = docs.len();
+        for doc in &docs {
+            self.index_document(collection, doc)?;
+        }
+
+        Ok(count)
     }
 
     /// Search documents using FTS5 with optional filters and sorting

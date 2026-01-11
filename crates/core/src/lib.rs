@@ -424,6 +424,14 @@ impl Brane {
         self.storage.analyze_types(collection, sample_size)
     }
 
+    /// Reindex all documents in a collection
+    ///
+    /// Call this after changing schema searchable fields to rebuild the FTS index.
+    /// Returns the number of documents reindexed.
+    pub fn reindex_collection(&self, collection: &str) -> Result<usize> {
+        self.storage.reindex_collection(collection)
+    }
+
     // Document operations
 
     pub fn insert_document(&self, collection: &str, doc: Document) -> Result<()> {

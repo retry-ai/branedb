@@ -634,6 +634,59 @@
       overflow-y: auto;
     }
 
+    /* LLM Explanation Styles */
+    .llm-explanation {
+      background: linear-gradient(135deg, #1a1f2e 0%, #161b22 100%);
+      border: 1px solid #30363d;
+      border-left: 3px solid #8b5cf6;
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #c9d1d9;
+    }
+
+    .llm-explanation .explanation-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #8b5cf6;
+      margin-bottom: 8px;
+    }
+
+    .llm-explanation .explanation-header svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .llm-explanation .explanation-text {
+      color: #e6edf3;
+    }
+
+    .entity-explanation {
+      background: #1a1f2e;
+      border-left: 2px solid #8b5cf6;
+      padding: 8px 10px;
+      margin-top: 8px;
+      font-size: 11px;
+      color: #c9d1d9;
+      border-radius: 0 4px 4px 0;
+    }
+
+    .entity-explanation .explanation-label {
+      font-size: 9px;
+      font-weight: 600;
+      color: #8b5cf6;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      margin-bottom: 4px;
+    }
+
     .change-item {
       display: flex;
       align-items: center;
@@ -6157,6 +6210,10 @@
       const prevVersion = prevBrane?.report?.content?.version || 'Previous';
       const currVersion = brane.report?.content?.version || 'Current';
 
+      // Get LLM explanations if available
+      const diffExplanation = brane.diff_explanation?.explanation;
+      const entityExplanations = brane.entity_explanations?.explanations || {};
+
       let html = `
         <div class="string-info">
           <div class="title">
@@ -6165,6 +6222,22 @@
             <span>${currVersion}</span>
           </div>
         </div>
+      `;
+
+      // Add LLM diff explanation if available
+      if (diffExplanation) {
+        html += `
+          <div class="llm-explanation">
+            <div class="explanation-header">
+              <svg fill="currentColor" viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0zM4.5 7.5a.5.5 0 0 0 0 1h7a.5.5 0 0 0 0-1h-7z"/><path d="M6.5 10a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3zM5.5 5a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5z"/></svg>
+              AI Summary
+            </div>
+            <div class="explanation-text">${escapeHtml(diffExplanation)}</div>
+          </div>
+        `;
+      }
+
+      html += `
         <div class="diff-format-toggle">
           <button class="diff-format-btn ${diffFormat === 'unified' ? 'active' : ''}" onclick="setDiffFormat('unified')">Unified</button>
           <button class="diff-format-btn ${diffFormat === 'side-by-side' ? 'active' : ''}" onclick="setDiffFormat('side-by-side')">Side by Side</button>
@@ -6175,6 +6248,17 @@
       changes.forEach(c => {
         const isSelected = selectedStringDocId === c.doc_id;
         const diffHtml = renderDiff(c);
+        const entityExplanation = entityExplanations[c.doc_id];
+
+        let entityExplanationHtml = '';
+        if (entityExplanation) {
+          entityExplanationHtml = `
+            <div class="entity-explanation">
+              <div class="explanation-label">AI Explanation</div>
+              ${escapeHtml(entityExplanation)}
+            </div>
+          `;
+        }
 
         html += `
           <div class="change-item ${isSelected ? 'expanded selected' : ''}" data-doc-id="${c.doc_id}" onclick="toggleStringItem(this, '${c.doc_id}', '${brane.id}')">
@@ -6182,6 +6266,7 @@
             <span class="doc-id">${c.doc_id}</span>
             <span class="expand-icon">▶</span>
             <div class="diff-view">
+              ${entityExplanationHtml}
               ${diffHtml}
             </div>
           </div>

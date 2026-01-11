@@ -637,6 +637,262 @@ Summary:`;
   return data.choices[0]?.message?.content?.trim() || null;
 }
 
+/**
+ * Generate LLM explanation for snapshot diffs
+ * Explains what changed between the previous and current snapshot
+ */
+async function generateDiffExplanation(commit, changedFiles, changedEntities, previousEntities) {
+  if (!OPENAI_API_KEY) return null;
+
+  // Build a summary of entity changes
+  const entityChanges = [];
+
+  for (const entity of changedEntities) {
+    const previous = previousEntities.find(p => p.id === entity.id);
+    if (!previous) {
+      entityChanges.push(`+ Created ${entity.type} "${entity.name}"`);
+    } else {
+      // Identify what changed
+      const changes = [];
+      if (entity.signature && entity.signature !== previous.signature) {
+        changes.push('signature changed');
+      }
+      if (entity.docstring && entity.docstring !== previous.docstring) {
+        changes.push('documentation updated');
+      }
+      if (entity.body_preview && entity.body_preview !== previous.body_preview) {
+        changes.push('implementation changed');
+      }
+      if (changes.length > 0) {
+        entityChanges.push(`~ Modified ${entity.type} "${entity.name}": ${changes.join(', ')}`);
+      }
+    }
+  }
+
+  // Check for deleted entities
+  for (const prev of previousEntities) {
+    if (!changedEntities.find(e => e.id === prev.id)) {
+      entityChanges.push(`- Deleted ${prev.type} "${prev.name}"`);
+    }
+  }
+
+  if (entityChanges.length === 0 && changedFiles.added.length === 0 && changedFiles.modified.length === 0) {
+    return null;
+  }
+
+  const prompt = `Explain the changes in this commit in a clear, developer-friendly way. Focus on the semantic meaning of the changes, not just listing files.
+
+Commit: ${commit.shortHash}
+Message: ${commit.message}
+
+Files changed:
+${[
+  ...changedFiles.added.map(f => `+ ${f}`),
+  ...changedFiles.modified.map(f => `~ ${f}`),
+  ...changedFiles.deleted.map(f => `- ${f}`)
+].slice(0, 15).join('\n') || 'No file changes'}
+
+Code entity changes:
+${entityChanges.slice(0, 20).join('\n') || 'No entity changes detected'}
+
+Provide a brief explanation (2-4 sentences) of what this commit does and why:`;
+
+  const response = await fetch(`${OPENAI_API_URL}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: llmModel,
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: 300,
+      temperature: 0.3
+    })
+  });
+
+  if (!response.ok) {
+    log(`  Warning: Diff explanation API error: ${response.status}`);
+    return null;
+  }
+
+  const data = await response.json();
+  return data.choices[0]?.message?.content?.trim() || null;
+}
+
+/**
+ * Generate LLM explanation for a specific entity change
+ * Explains what changed in a single function/class/etc
+ */
+async function generateEntityChangeExplanation(entity, previousEntity) {
+  if (!OPENAI_API_KEY) return null;
+  if (!previousEntity) {
+    return `New ${entity.type} "${entity.name}" was created.`;
+  }
+
+  // Build context of what changed
+  const changes = [];
+
+  if (entity.signature !== previousEntity.signature) {
+    changes.push({
+      field: 'signature',
+      old: previousEntity.signature,
+      new: entity.signature
+    });
+  }
+
+  if (entity.docstring !== previousEntity.docstring) {
+    changes.push({
+      field: 'documentation',
+      old: previousEntity.docstring?.slice(0, 200),
+      new: entity.docstring?.slice(0, 200)
+    });
+  }
+
+  if (entity.body_preview !== previousEntity.body_preview) {
+    changes.push({
+      field: 'implementation',
+      old: previousEntity.body_preview?.slice(0, 300),
+      new: entity.body_preview?.slice(0, 300)
+    });
+  }
+
+  if (changes.length === 0) {
+    return null; // No meaningful changes
+  }
+
+  const prompt = `Explain what changed in this ${entity.type} in one clear sentence.
+
+${entity.type}: ${entity.name}
+File: ${entity.file}
+
+Changes:
+${changes.map(c => `${c.field}:
+  Before: ${c.old || '(none)'}
+  After: ${c.new || '(none)'}`).join('\n\n')}
+
+Explain the change concisely (1-2 sentences):`;
+
+  const response = await fetch(`${OPENAI_API_URL}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: llmModel,
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: 150,
+      temperature: 0.3
+    })
+  });
+
+  if (!response.ok) {
+    log(`  Warning: Entity change explanation API error: ${response.status}`);
+    return null;
+  }
+
+  const data = await response.json();
+  return data.choices[0]?.message?.content?.trim() || null;
+}
+
+/**
+ * Generate explanations for multiple entity changes in batch
+ * More efficient than calling generateEntityChangeExplanation for each
+ */
+async function generateBatchEntityExplanations(changedEntities, previousEntities) {
+  if (!OPENAI_API_KEY || changedEntities.length === 0) return {};
+
+  const explanations = {};
+
+  // Group changes to explain
+  const changesToExplain = [];
+  for (const entity of changedEntities) {
+    const previous = previousEntities.find(p => p.id === entity.id);
+    if (previous) {
+      // Check if there are meaningful changes
+      const hasChanges =
+        entity.signature !== previous.signature ||
+        entity.docstring !== previous.docstring ||
+        entity.body_preview !== previous.body_preview;
+
+      if (hasChanges) {
+        changesToExplain.push({
+          id: entity.id,
+          type: entity.type,
+          name: entity.name,
+          signatureChanged: entity.signature !== previous.signature,
+          docChanged: entity.docstring !== previous.docstring,
+          bodyChanged: entity.body_preview !== previous.body_preview,
+          oldSig: previous.signature,
+          newSig: entity.signature
+        });
+      }
+    } else {
+      // New entity
+      explanations[entity.id] = `New ${entity.type} "${entity.name}" created.`;
+    }
+  }
+
+  if (changesToExplain.length === 0) return explanations;
+
+  // Batch request for up to 10 entities at a time
+  const batchSize = 10;
+  for (let i = 0; i < changesToExplain.length; i += batchSize) {
+    const batch = changesToExplain.slice(i, i + batchSize);
+
+    const prompt = `For each code entity below, provide a brief (1 sentence) explanation of what changed. Format your response as JSON with entity IDs as keys.
+
+Entities:
+${batch.map(e => `- ${e.id}: ${e.type} "${e.name}"
+  Changes: ${[
+    e.signatureChanged ? 'signature changed' : null,
+    e.docChanged ? 'docs updated' : null,
+    e.bodyChanged ? 'implementation changed' : null
+  ].filter(Boolean).join(', ')}
+  ${e.signatureChanged ? `Old sig: ${e.oldSig || '(none)'}\n  New sig: ${e.newSig || '(none)'}` : ''}`).join('\n\n')}
+
+Respond with JSON only, like: {"entity_id": "explanation", ...}`;
+
+    try {
+      const response = await fetch(`${OPENAI_API_URL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${OPENAI_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: llmModel,
+          messages: [{ role: 'user', content: prompt }],
+          max_tokens: 500,
+          temperature: 0.3
+        })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const content = data.choices[0]?.message?.content?.trim();
+        if (content) {
+          try {
+            // Try to parse JSON response
+            const jsonMatch = content.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+              const parsed = JSON.parse(jsonMatch[0]);
+              Object.assign(explanations, parsed);
+            }
+          } catch (parseErr) {
+            log(`  Warning: Failed to parse batch explanations: ${parseErr.message}`);
+          }
+        }
+      }
+    } catch (err) {
+      log(`  Warning: Batch explanation request failed: ${err.message}`);
+    }
+  }
+
+  return explanations;
+}
+
 // ============================================
 // BraneDB Client
 // ============================================
@@ -733,6 +989,16 @@ class BraneDBClient {
     });
   }
 
+  async setDeltaReport(fromSnapshotId, toSnapshotId, reportType, content) {
+    return this.request(`/collections/${this.collection}/delta/${fromSnapshotId}/${toSnapshotId}/reports`, {
+      method: 'POST',
+      body: JSON.stringify({
+        report_type: reportType,
+        content
+      })
+    });
+  }
+
   async syncUsage() {
     try {
       return await this.request('/admin/api/usage/sync', { method: 'POST' });
@@ -794,8 +1060,14 @@ async function main() {
       functions: 0,
       interfaces: 0,
       embeddings: 0,
-      summaries: 0
+      summaries: 0,
+      diffExplanations: 0,
+      entityExplanations: 0
     };
+
+    // Track entities from previous commit for diff explanations
+    let previousEntities = [];
+    let previousSnapshotId = null;
 
     // Process each commit
     console.log('\n=== Processing Commits ===');
@@ -981,6 +1253,60 @@ async function main() {
             log(`  Warning: Failed to attach report: ${e.message}`);
           }
         }
+
+        // Generate LLM diff explanation (comparing to previous commit)
+        if (!skipLlm && previousSnapshotId && previousEntities.length > 0) {
+          log(`  Generating diff explanation...`);
+          try {
+            const diffExplanation = await generateDiffExplanation(
+              commit,
+              changedFiles,
+              allEntities,
+              previousEntities
+            );
+
+            if (diffExplanation) {
+              // Store as a delta report between previous and current snapshot
+              await db.setDeltaReport(previousSnapshotId, snapshotId, 'diff_explanation', {
+                explanation: diffExplanation,
+                commit: commit.shortHash,
+                files_added: changedFiles.added.length,
+                files_modified: changedFiles.modified.length,
+                files_deleted: changedFiles.deleted.length
+              });
+              stats.diffExplanations++;
+              log(`  Diff explanation: ${diffExplanation.slice(0, 100)}...`);
+            }
+          } catch (e) {
+            log(`  Warning: Diff explanation generation failed: ${e.message}`);
+          }
+
+          // Generate entity-level change explanations (batch)
+          log(`  Generating entity change explanations...`);
+          try {
+            const entityExplanations = await generateBatchEntityExplanations(
+              allEntities.filter(e => ['function', 'method', 'class', 'interface'].includes(e.type)),
+              previousEntities.filter(e => ['function', 'method', 'class', 'interface'].includes(e.type))
+            );
+
+            if (Object.keys(entityExplanations).length > 0) {
+              // Store entity explanations as snapshot report
+              await db.setSnapshotReport(snapshotId, 'entity_changes', {
+                explanations: entityExplanations,
+                commit: commit.shortHash,
+                count: Object.keys(entityExplanations).length
+              });
+              stats.entityExplanations += Object.keys(entityExplanations).length;
+              log(`  Generated ${Object.keys(entityExplanations).length} entity explanations`);
+            }
+          } catch (e) {
+            log(`  Warning: Entity explanation generation failed: ${e.message}`);
+          }
+        }
+
+        // Update previous tracking for next iteration
+        previousEntities = allEntities;
+        previousSnapshotId = snapshotId;
       }
 
       stats.commits++;
@@ -1000,6 +1326,8 @@ async function main() {
     console.log(`Interfaces extracted: ${stats.interfaces}`);
     console.log(`Embeddings generated: ${stats.embeddings}`);
     console.log(`Summaries generated: ${stats.summaries}`);
+    console.log(`Diff explanations: ${stats.diffExplanations}`);
+    console.log(`Entity explanations: ${stats.entityExplanations}`);
 
     if (!dryRun) {
       console.log(`\nBraneDB collection: ${collectionName}`);

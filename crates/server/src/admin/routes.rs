@@ -354,9 +354,9 @@ async fn visualizer_data(
         }
 
         // Get delta/string changes from previous snapshot
-        let string_data = if idx > 0 {
+        let (string_data, diff_explanation) = if idx > 0 {
             let prev_snapshot = &snapshots[idx - 1];
-            match db.get_delta(&collection, &prev_snapshot.id, &snapshot.id) {
+            let delta_result = match db.get_delta(&collection, &prev_snapshot.id, &snapshot.id) {
                 Ok(delta) => {
                     use branedb_core::DeltaOperation;
                     let changes: Vec<serde_json::Value> = delta.changes.iter().map(|change| {
@@ -377,10 +377,24 @@ async fn visualizer_data(
                     json!({ "changes": changes })
                 }
                 Err(_) => serde_json::Value::Null,
-            }
+            };
+
+            // Get LLM diff explanation if available
+            let explanation = db.get_delta_report(&collection, &prev_snapshot.id, &snapshot.id, "diff_explanation")
+                .ok()
+                .flatten()
+                .map(|report| report.content);
+
+            (delta_result, explanation)
         } else {
-            serde_json::Value::Null
+            (serde_json::Value::Null, None)
         };
+
+        // Get entity change explanations if available
+        let entity_explanations = db.get_snapshot_report(&collection, &snapshot.id, "entity_changes")
+            .ok()
+            .flatten()
+            .map(|report| report.content);
 
         // Build report from snapshot report or metadata
         let report = match db.get_snapshot_report(&collection, &snapshot.id, "summary").ok().flatten() {
@@ -410,6 +424,8 @@ async fn visualizer_data(
             "metadata": snapshot.metadata,
             "report": report,
             "string": string_data,
+            "diff_explanation": diff_explanation,
+            "entity_explanations": entity_explanations,
             "index": idx,
             "docs": docs,
             "edges": edges

@@ -1,0 +1,7 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* Custom styles for BraneDB */
+:root {
+  --color-brand: #6366f1; /* Indigo */
+}

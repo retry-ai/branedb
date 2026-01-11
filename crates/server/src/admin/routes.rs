@@ -57,6 +57,9 @@ pub fn router() -> Router<AppState> {
         // Token management API
         .route("/api/tokens", get(list_tokens).post(create_token))
         .route("/api/tokens/:id", delete(revoke_token))
+        // Usage API
+        .route("/api/usage", get(get_usage))
+        .route("/api/usage/sync", post(sync_usage))
         // Visualizer data API
         .route("/api/visualizer/:collection", get(visualizer_data))
         .route("/api/visualizer/:collection/commit", post(visualizer_commit))
@@ -1529,6 +1532,53 @@ async fn revoke_token(
         Json(json!({ "ok": true }))
     } else {
         Json(json!({ "ok": false, "message": "Token not found" }))
+    }
+}
+
+// === Usage API ===
+
+async fn get_usage(State(state): State<AppState>) -> impl IntoResponse {
+    let db = state.db.lock();
+    let (documents, edges) = db.get_usage();
+    let limits = db.license_limits();
+    let tier = db.license_tier();
+
+    Json(json!({
+        "ok": true,
+        "usage": {
+            "documents": documents,
+            "edges": edges,
+        },
+        "limits": {
+            "max_documents": limits.max_documents,
+            "max_edges": limits.max_edges,
+        },
+        "tier": tier
+    }))
+}
+
+async fn sync_usage(State(state): State<AppState>) -> impl IntoResponse {
+    let mut db = state.db.lock();
+
+    match db.sync_usage() {
+        Ok(_) => {
+            let (documents, edges) = db.get_usage();
+            Json(json!({
+                "ok": true,
+                "synced": true,
+                "usage": {
+                    "documents": documents,
+                    "edges": edges,
+                }
+            }))
+        }
+        Err(e) => {
+            Json(json!({
+                "ok": false,
+                "synced": false,
+                "error": e.to_string()
+            }))
+        }
     }
 }
 

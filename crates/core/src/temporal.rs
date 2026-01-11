@@ -1102,7 +1102,8 @@ impl Storage {
 
     /// List all documents at a specific snapshot point in time
     ///
-    /// This walks the snapshot chain to reconstruct the full state.
+    /// This uses the optimized resolve_all_documents_at_snapshot which properly
+    /// handles delta-only storage by walking the snapshot chain to materialization points.
     pub fn list_documents_at_snapshot(
         &self,
         collection: &str,
@@ -1110,53 +1111,29 @@ impl Storage {
         limit: u32,
         offset: u32,
     ) -> Result<Vec<Value>> {
-        // First, get all unique document IDs that have ever existed
-        // (from document_states across all snapshots in the chain)
-        let mut all_doc_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Use the optimized resolver that properly handles snapshot chains
+        let all_docs = self.resolve_all_documents_at_snapshot(collection, snapshot_id)?;
 
-        // Walk up the snapshot chain collecting all doc_ids
-        let mut current_snapshot = Some(snapshot_id.to_string());
-        while let Some(ref snapshot) = current_snapshot {
-            let mut stmt = self.conn().prepare(
-                "SELECT DISTINCT doc_id FROM _document_states
-                 WHERE collection = ?1 AND snapshot_id = ?2",
-            )?;
-            let mut rows = stmt.query(params![collection, snapshot])?;
-            while let Some(row) = rows.next()? {
-                let doc_id: String = row.get(0)?;
-                all_doc_ids.insert(doc_id);
-            }
-
-            // Get parent snapshot
-            current_snapshot = self
-                .conn()
-                .query_row(
-                    "SELECT parent_id FROM _snapshots WHERE collection = ?1 AND snapshot_id = ?2",
-                    params![collection, snapshot],
-                    |row| row.get(0),
-                )
-                .ok()
-                .flatten();
-        }
-
-        // For each doc_id, get its state at the target snapshot
-        let mut documents: Vec<Value> = Vec::new();
-        let mut sorted_ids: Vec<_> = all_doc_ids.into_iter().collect();
+        // Sort by document ID for consistent ordering and pagination
+        let mut sorted_ids: Vec<_> = all_docs.keys().cloned().collect();
         sorted_ids.sort();
 
-        for doc_id in sorted_ids
+        // Apply pagination and build result
+        let documents: Vec<Value> = sorted_ids
             .into_iter()
             .skip(offset as usize)
             .take(limit as usize)
-        {
-            // Add the id back to the document
-            if let Some(Value::Object(mut obj)) =
-                self.get_document_at_snapshot(collection, &doc_id, snapshot_id)?
-            {
-                obj.insert("id".to_string(), Value::String(doc_id));
-                documents.push(Value::Object(obj));
-            }
-        }
+            .filter_map(|doc_id| {
+                all_docs.get(&doc_id).map(|doc| {
+                    if let Value::Object(mut obj) = doc.clone() {
+                        obj.insert("id".to_string(), Value::String(doc_id));
+                        Value::Object(obj)
+                    } else {
+                        doc.clone()
+                    }
+                })
+            })
+            .collect();
 
         Ok(documents)
     }

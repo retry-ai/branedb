@@ -327,6 +327,46 @@ impl LicenseManager {
             .unwrap_or_else(|| "unknown".to_string())
     }
 
+    /// Report current usage to the license server
+    /// This syncs local document/edge counts to the backend for billing/monitoring
+    pub fn report_usage(&mut self, documents: u64, edges: u64) -> Result<()> {
+        let api_key = self.api_key.clone().ok_or_else(|| {
+            Error::RegistrationRequired(
+                "No API key found. Cannot report usage.".into(),
+            )
+        })?;
+
+        let url = format!("{}/api/license/usage", license_server_url());
+
+        let client = reqwest::blocking::Client::new();
+        let response = client
+            .post(&url)
+            .header("Authorization", format!("Bearer {}", api_key))
+            .json(&serde_json::json!({
+                "documents": documents,
+                "edges": edges,
+            }))
+            .timeout(Duration::from_secs(10))
+            .send();
+
+        // Usage reporting is best-effort, don't fail on network errors
+        if let Ok(resp) = response {
+            if resp.status().is_success() {
+                // Update cached usage if we have a cached license
+                if let Some(ref mut cached) = self.cached_license {
+                    cached.response.usage.documents = documents;
+                    cached.response.usage.edges = edges;
+                }
+                // Save cache after releasing mutable borrow
+                if let Some(cached) = &self.cached_license {
+                    let _ = self.save_cached_license(cached);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     /// Register a new account (blocking)
     pub fn register(&mut self, email: &str, password: &str, plan: &str) -> Result<LicenseResponse> {
         let url = format!("{}/api/auth/register", license_server_url());

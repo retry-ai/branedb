@@ -309,6 +309,34 @@ impl Brane {
             .unwrap_or_else(|| "free".to_string())
     }
 
+    /// Sync current usage to the license server
+    ///
+    /// Reports the total document and edge counts across all collections
+    /// to the backend for billing and monitoring purposes.
+    pub fn sync_usage(&mut self) -> Result<()> {
+        // Get usage first before borrowing license_manager mutably
+        let (total_docs, total_edges) = self.get_usage();
+
+        if let Some(ref mut manager) = self.license_manager {
+            manager.report_usage(total_docs, total_edges)?;
+        }
+        Ok(())
+    }
+
+    /// Get total usage across all collections
+    pub fn get_usage(&self) -> (u64, u64) {
+        let collections = self.storage.list_collections().unwrap_or_default();
+        let mut total_docs: u64 = 0;
+        let mut total_edges: u64 = 0;
+
+        for info in &collections {
+            total_docs += info.num_documents;
+            total_edges += self.storage.count_edges(&info.name).unwrap_or(0) as u64;
+        }
+
+        (total_docs, total_edges)
+    }
+
     /// Check if license allows adding more documents
     fn check_document_limit(&self, collection: &str) -> Result<()> {
         if let Some(ref manager) = self.license_manager {
@@ -319,6 +347,25 @@ impl Brane {
                 if info.num_documents as i64 >= limits.max_documents {
                     return Err(Error::DocumentLimitExceeded {
                         current: info.num_documents as u64,
+                        max: limits.max_documents as u64,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check if bulk import would exceed document limits
+    fn check_bulk_document_limit(&self, collection: &str, new_count: usize) -> Result<()> {
+        if let Some(ref manager) = self.license_manager {
+            let limits = manager.limits();
+            // -1 means unlimited
+            if limits.max_documents >= 0 {
+                let info = self.storage.get_collection(collection)?;
+                let total_after = info.num_documents + new_count as u64;
+                if total_after as i64 > limits.max_documents {
+                    return Err(Error::DocumentLimitExceeded {
+                        current: info.num_documents,
                         max: limits.max_documents as u64,
                     });
                 }
@@ -505,8 +552,14 @@ impl Brane {
     where
         I: IntoIterator<Item = Document>,
     {
+        // Collect documents to check count against license limits
+        let docs: Vec<Document> = documents.into_iter().collect();
+
+        // Check license limits before bulk insert
+        self.check_bulk_document_limit(collection, docs.len())?;
+
         self.storage
-            .bulk_insert_documents(collection, documents, options)
+            .bulk_insert_documents(collection, docs, options)
     }
 
     /// Bulk upsert documents with optimized transaction batching.
@@ -532,8 +585,32 @@ impl Brane {
     where
         I: IntoIterator<Item = Document>,
     {
+        // Collect documents to check count against license limits
+        let docs: Vec<Document> = documents.into_iter().collect();
+
+        // For upsert, count only new documents (not updates)
+        if let Some(ref manager) = self.license_manager {
+            let limits = manager.limits();
+            if limits.max_documents >= 0 {
+                let info = self.storage.get_collection(collection)?;
+                // Count how many documents are new (don't exist yet)
+                let new_count = docs
+                    .iter()
+                    .filter(|doc| self.storage.get_document(collection, &doc.id).is_err())
+                    .count();
+
+                let total_after = info.num_documents + new_count as u64;
+                if total_after as i64 > limits.max_documents {
+                    return Err(Error::DocumentLimitExceeded {
+                        current: info.num_documents,
+                        max: limits.max_documents as u64,
+                    });
+                }
+            }
+        }
+
         self.storage
-            .bulk_upsert_documents(collection, documents, options)
+            .bulk_upsert_documents(collection, docs, options)
     }
 
     // Search operations

@@ -22,6 +22,8 @@ function getDb(): DatabaseType {
 
   // Initialize schema if needed
   const schemaPath = join(process.cwd(), 'server', 'database', 'schema.sql')
+  const seedPath = join(process.cwd(), 'server', 'database', 'seed.sql')
+
   if (existsSync(schemaPath)) {
     const tableCheck = _db.prepare(`
       SELECT name FROM sqlite_master
@@ -32,16 +34,13 @@ function getDb(): DatabaseType {
       const schema = readFileSync(schemaPath, 'utf-8')
       _db.exec(schema)
       console.log('Database schema initialized')
+    }
 
-      // Seed default tier limits
-      const seedTiers = _db.prepare(`
-        INSERT OR REPLACE INTO tier_limits (tier, max_documents, max_edges, features) VALUES (?, ?, ?, ?)
-      `)
-
-      seedTiers.run('free', 100, 500, JSON.stringify({ temporal: true, semantic_search: true }))
-      seedTiers.run('pro', -1, -1, JSON.stringify({ temporal: true, semantic_search: true }))
-      seedTiers.run('enterprise', -1, -1, JSON.stringify({ temporal: true, semantic_search: true }))
-      console.log('Default tier limits seeded')
+    // Always run seed to ensure tier_limits are up to date
+    if (existsSync(seedPath)) {
+      const seed = readFileSync(seedPath, 'utf-8')
+      _db.exec(seed)
+      console.log('Tier limits synced from seed.sql')
     }
   }
 

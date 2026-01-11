@@ -37,3 +37,4 @@ web/.nuxt/
 web/.output/
 web/node_modules/
 web/branedb-license.db
+package-lock.json

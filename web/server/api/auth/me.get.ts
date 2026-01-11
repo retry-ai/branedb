@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
 
   // Get user
   const user = db.prepare(`
-    SELECT id, email, tier, email_verified, email_verified_at, created_at
+    SELECT id, email, tier, email_verified, email_verified_at, is_admin, created_at
     FROM users WHERE id = ?
   `).get(payload.userId) as any
 
@@ -55,6 +55,10 @@ export default defineEventHandler(async (event) => {
     validUntil.setTime(createdAt.getTime() + 7 * 24 * 60 * 60 * 1000)
   }
 
+  // Check admin status (also check env var for admin emails)
+  const adminEmails = (process.env.BRANEDB_ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean)
+  const isAdmin = user.is_admin === 1 || adminEmails.includes(user.email.toLowerCase())
+
   return {
     user: {
       id: user.id,
@@ -62,6 +66,7 @@ export default defineEventHandler(async (event) => {
       tier: user.tier,
       email_verified: emailVerified,
       email_verified_at: user.email_verified_at,
+      is_admin: isAdmin,
       created_at: user.created_at,
       api_key: apiKeyRow?.key,
     },

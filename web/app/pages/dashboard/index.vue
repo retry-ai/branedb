@@ -4,7 +4,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { user, license } = useAuth()
+const { user, license, isAdmin } = useAuth()
 
 const usagePercent = computed(() => {
   if (!license.value) return { docs: 0, edges: 0 }
@@ -33,7 +33,18 @@ const daysUntilBlock = computed(() => {
 
 <template>
   <div>
-    <h1 class="text-2xl font-bold mb-8">Dashboard</h1>
+    <div class="flex justify-between items-center mb-8">
+      <h1 class="text-2xl font-bold">Dashboard</h1>
+      <UButton
+        v-if="isAdmin"
+        to="/admin"
+        color="primary"
+        variant="soft"
+        icon="i-heroicons-cog-6-tooth"
+      >
+        Admin Panel
+      </UButton>
+    </div>
 
     <!-- Email verification warning -->
     <UAlert

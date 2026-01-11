@@ -6,11 +6,12 @@ CREATE TABLE users (
     password_hash TEXT NOT NULL,
     tier TEXT DEFAULT 'free',
     email_verified INTEGER DEFAULT 0,
-    email_verified_at TEXT,
+    email_verified_at INTEGER,
     verification_token TEXT,
-    verification_sent_at TEXT,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now'))
+    verification_sent_at INTEGER,
+    is_admin INTEGER DEFAULT 0,
+    created_at INTEGER DEFAULT (strftime('%s', 'now')),
+    updated_at INTEGER DEFAULT (strftime('%s', 'now'))
 );
 
 CREATE TABLE api_keys (

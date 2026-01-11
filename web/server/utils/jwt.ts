@@ -89,3 +89,17 @@ export function getTokenFromHeader(event: any): string | null {
 
   return token
 }
+
+// Admin check - uses environment variable for admin emails
+const ADMIN_EMAILS = (process.env.BRANEDB_ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean)
+
+export function isAdmin(userId: string): boolean {
+  // Import db lazily to avoid circular deps
+  const { db } = require('./db')
+  const user = db.prepare('SELECT email, is_admin FROM users WHERE id = ?').get(userId) as { email: string; is_admin: number } | undefined
+
+  if (!user) return false
+
+  // Check if user has is_admin flag or email is in admin list
+  return user.is_admin === 1 || ADMIN_EMAILS.includes(user.email.toLowerCase())
+}

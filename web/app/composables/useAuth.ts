@@ -106,11 +106,16 @@ export function useAuth() {
     }
   }
 
+  const isAdmin = computed(() => {
+    return user.value?.is_admin === true
+  })
+
   return {
     user: readonly(user),
     license: readonly(license),
     loading: readonly(loading),
     error: readonly(error),
+    isAdmin,
     register,
     login,
     logout,

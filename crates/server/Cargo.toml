@@ -28,3 +28,4 @@ reqwest.workspace = true
 tokio-stream.workspace = true
 futures.workspace = true
 parking_lot = "0.12"
+inquire = "0.7"

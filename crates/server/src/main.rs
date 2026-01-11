@@ -10,8 +10,9 @@ use branedb_core::{
     Brane, BraneBuilder, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
     Error as BraneError, ExpandOptions, ExpandWithHistoryOptions, LicenseManager, SearchOptions,
 };
-use std::io::{self, Write};
+use inquire::{Password, PasswordDisplayMode, Text};
 use parking_lot::Mutex;
+use std::io::{self, Write};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -45,44 +46,41 @@ fn interactive_register(license_manager: &mut LicenseManager) -> Option<()> {
     println!("\n─── Register New Account ───\n");
 
     // Get email
-    print!("Email: ");
-    io::stdout().flush().unwrap();
-    let mut email = String::new();
-    io::stdin().read_line(&mut email).unwrap();
-    let email = email.trim();
+    let email = match Text::new("Email:").prompt() {
+        Ok(e) => e,
+        Err(_) => {
+            println!("✗ Failed to read email.");
+            return None;
+        }
+    };
 
     if email.is_empty() || !email.contains('@') {
         println!("✗ Invalid email address.");
         return None;
     }
 
-    // Get password
-    print!("Password (min 8 chars): ");
-    io::stdout().flush().unwrap();
-    let mut password = String::new();
-    io::stdin().read_line(&mut password).unwrap();
-    let password = password.trim();
+    // Get password with confirmation
+    let password = match Password::new("Password (min 8 chars):")
+        .with_display_mode(PasswordDisplayMode::Masked)
+        .with_custom_confirmation_message("Confirm password:")
+        .with_custom_confirmation_error_message("Passwords don't match")
+        .prompt()
+    {
+        Ok(p) => p,
+        Err(_) => {
+            println!("✗ Failed to read password.");
+            return None;
+        }
+    };
 
     if password.len() < 8 {
         println!("✗ Password must be at least 8 characters.");
         return None;
     }
 
-    // Confirm password
-    print!("Confirm password: ");
-    io::stdout().flush().unwrap();
-    let mut confirm = String::new();
-    io::stdin().read_line(&mut confirm).unwrap();
-    let confirm = confirm.trim();
-
-    if password != confirm {
-        println!("✗ Passwords do not match.");
-        return None;
-    }
-
     println!("\nRegistering...");
 
-    match license_manager.register(email, password, "free") {
+    match license_manager.register(&email, &password, "free") {
         Ok(response) => {
             println!("✓ Account created! Tier: {}", response.tier);
             if !response.email_verified {
@@ -103,11 +101,13 @@ fn interactive_login(license_manager: &mut LicenseManager) -> Option<()> {
     println!("\n─── Login to Existing Account ───\n");
 
     // Get email
-    print!("Email: ");
-    io::stdout().flush().unwrap();
-    let mut email = String::new();
-    io::stdin().read_line(&mut email).unwrap();
-    let email = email.trim();
+    let email = match Text::new("Email:").prompt() {
+        Ok(e) => e,
+        Err(_) => {
+            println!("✗ Failed to read email.");
+            return None;
+        }
+    };
 
     if email.is_empty() {
         println!("✗ Email cannot be empty.");
@@ -115,11 +115,17 @@ fn interactive_login(license_manager: &mut LicenseManager) -> Option<()> {
     }
 
     // Get password
-    print!("Password: ");
-    io::stdout().flush().unwrap();
-    let mut password = String::new();
-    io::stdin().read_line(&mut password).unwrap();
-    let password = password.trim();
+    let password = match Password::new("Password:")
+        .with_display_mode(PasswordDisplayMode::Masked)
+        .without_confirmation()
+        .prompt()
+    {
+        Ok(p) => p,
+        Err(_) => {
+            println!("✗ Failed to read password.");
+            return None;
+        }
+    };
 
     if password.is_empty() {
         println!("✗ Password cannot be empty.");
@@ -128,7 +134,7 @@ fn interactive_login(license_manager: &mut LicenseManager) -> Option<()> {
 
     println!("\nLogging in...");
 
-    match license_manager.login(email, password) {
+    match license_manager.login(&email, &password) {
         Ok(response) => {
             println!("✓ Logged in! Tier: {}", response.tier);
             if response.limits.max_documents < 0 {

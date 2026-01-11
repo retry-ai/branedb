@@ -717,26 +717,29 @@ impl Storage {
             )?;
         }
 
-        // Modified documents
+        // Modified documents - only record if there are meaningful (non-metadata) changes
         for doc_id in from_ids.intersection(&to_ids) {
             let old_data = from_docs.get(doc_id);
             let new_data = to_docs.get(doc_id);
 
             if old_data != new_data {
                 let field_changes = self.compute_field_changes(old_data, new_data);
-                self.conn().execute(
-                    "INSERT INTO _deltas (collection, from_snapshot, to_snapshot, doc_id, operation, old_data, new_data, field_changes)
-                     VALUES (?1, ?2, ?3, ?4, 'modified', ?5, ?6, ?7)",
-                    params![
-                        collection,
-                        from_snapshot,
-                        to_snapshot,
-                        doc_id,
-                        old_data.map(|v| v.to_string()),
-                        new_data.map(|v| v.to_string()),
-                        field_changes.map(|v| v.to_string())
-                    ],
-                )?;
+                // Skip if only metadata fields changed (field_changes will be None)
+                if field_changes.is_some() {
+                    self.conn().execute(
+                        "INSERT INTO _deltas (collection, from_snapshot, to_snapshot, doc_id, operation, old_data, new_data, field_changes)
+                         VALUES (?1, ?2, ?3, ?4, 'modified', ?5, ?6, ?7)",
+                        params![
+                            collection,
+                            from_snapshot,
+                            to_snapshot,
+                            doc_id,
+                            old_data.map(|v| v.to_string()),
+                            new_data.map(|v| v.to_string()),
+                            field_changes.map(|v| v.to_string())
+                        ],
+                    )?;
+                }
             }
         }
 
@@ -744,6 +747,7 @@ impl Storage {
     }
 
     /// Compute field-level changes between two documents
+    /// Ignores metadata fields that don't represent meaningful content changes
     fn compute_field_changes(
         &self,
         old_data: Option<&Value>,
@@ -755,10 +759,21 @@ impl Storage {
         let old_obj = old.as_object()?;
         let new_obj = new.as_object()?;
 
+        // Metadata fields to ignore when computing meaningful changes
+        let metadata_fields = [
+            "line_start", "line_end", "lines",
+            "updated_at", "created_at",
+            "_updated_at", "_created_at"
+        ];
+
         let mut changes = serde_json::Map::new();
 
         // Check all fields in old
         for (key, old_val) in old_obj {
+            // Skip metadata fields
+            if metadata_fields.contains(&key.as_str()) {
+                continue;
+            }
             if let Some(new_val) = new_obj.get(key) {
                 if old_val != new_val {
                     changes.insert(key.clone(), json!({"old": old_val, "new": new_val}));
@@ -770,6 +785,10 @@ impl Storage {
 
         // Check for new fields
         for (key, new_val) in new_obj {
+            // Skip metadata fields
+            if metadata_fields.contains(&key.as_str()) {
+                continue;
+            }
             if !old_obj.contains_key(key) {
                 changes.insert(key.clone(), json!({"old": null, "new": new_val}));
             }

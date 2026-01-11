@@ -239,7 +239,15 @@ async fn main() {
         println!("License validation: Skipped (BRANEDB_SKIP_LICENSE=true)");
     }
 
-    let db = builder.build().expect("Failed to open database");
+    let mut db = builder.build().expect("Failed to open database");
+
+    // Sync usage to backend on startup
+    let (doc_count, edge_count) = db.get_usage();
+    if doc_count > 0 || edge_count > 0 {
+        if let Err(e) = db.sync_usage() {
+            eprintln!("Warning: Failed to sync usage on startup: {}", e);
+        }
+    }
 
     // Display license info
     let tier = db.license_tier();
@@ -715,7 +723,7 @@ async fn import_documents(
     Path(collection): Path<String>,
     Json(body): Json<ImportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let db = state.db.lock();
+    let mut db = state.db.lock();
 
     // Convert documents to the internal format
     let documents: Vec<Document> = body
@@ -740,6 +748,9 @@ async fn import_documents(
         // Default to upsert for backwards compatibility
         db.bulk_upsert_documents(&collection, documents, &options)?
     };
+
+    // Sync usage to backend after bulk operations (best-effort)
+    let _ = db.sync_usage();
 
     // Convert errors to JSON format
     let errors: Vec<Value> = result

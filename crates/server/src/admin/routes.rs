@@ -627,11 +627,34 @@ async fn visualizer_search(
     let mut seen_ids: HashSet<String> = HashSet::new();
     let mut all_hits: Vec<serde_json::Value> = Vec::new();
 
-    // Only search by document ID if NO searchable fields are defined
-    // (backwards compatible mode - search everything including IDs)
-    if !has_searchable_schema {
-        let id_matches = db.search_documents_by_id(&collection, &query.q, 500)
+    // Check if query looks like a document ID (starts with known prefixes)
+    let query_looks_like_id = query.q.contains(':') && (
+        query.q.starts_with("file:") ||
+        query.q.starts_with("commit:") ||
+        query.q.starts_with("author:") ||
+        query.q.starts_with("branch:") ||
+        query.q.starts_with("tag:") ||
+        query.q.starts_with("issue:") ||
+        query.q.starts_with("pr:") ||
+        // Generic pattern: lowercase_word:something
+        query.q.chars().take_while(|c| *c != ':').all(|c| c.is_ascii_lowercase() || c == '_')
+    );
+
+    // Search by document ID if: no searchable schema, OR query looks like a document ID
+    if !has_searchable_schema || query_looks_like_id {
+        let mut id_matches = db.search_documents_by_id(&collection, &query.q, 500)
             .unwrap_or_default();
+
+        // If query looks like "prefix:filename" but no matches, also try just the filename part
+        // e.g., "file:url.js" should also search for "url.js" to match "file:lib/url.js"
+        if id_matches.is_empty() && query.q.contains(':') {
+            if let Some(suffix) = query.q.split(':').last() {
+                if !suffix.is_empty() {
+                    id_matches = db.search_documents_by_id(&collection, suffix, 500)
+                        .unwrap_or_default();
+                }
+            }
+        }
 
         // Add ID matches first (they're more relevant when searching by name)
         for doc in &id_matches {

@@ -30,7 +30,7 @@ pub struct RateLimitConfig {
 impl Default for RateLimitConfig {
     fn default() -> Self {
         Self {
-            max_requests: 100,
+            max_requests: 1000,
             window_secs: 60,
             enabled: true,
         }
@@ -46,7 +46,7 @@ impl RateLimitConfig {
         let max_requests = std::env::var("BRANEDB_RATE_LIMIT_MAX")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(100);
+            .unwrap_or(1000);
 
         let window_secs = std::env::var("BRANEDB_RATE_LIMIT_WINDOW")
             .ok()

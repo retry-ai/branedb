@@ -1114,6 +1114,32 @@ impl Storage {
         // Use the optimized resolver that properly handles snapshot chains
         let all_docs = self.resolve_all_documents_at_snapshot(collection, snapshot_id)?;
 
+        // If chain resolution returns empty, check if this is HEAD and fall back to live documents
+        // This handles edge cases where the snapshot chain might not have all document states
+        if all_docs.is_empty() {
+            if let Ok(head) = self.get_head_snapshot(collection) {
+                if head.id == snapshot_id {
+                    // This is HEAD but chain resolution returned empty - use live documents
+                    let mut stmt = self.conn().prepare(
+                        "SELECT id, data FROM _documents WHERE collection = ?1 ORDER BY id LIMIT ?2 OFFSET ?3"
+                    )?;
+                    let mut rows = stmt.query(params![collection, limit, offset])?;
+                    let mut documents = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        let id: String = row.get(0)?;
+                        let data: String = row.get(1)?;
+                        if let Ok(mut doc) = serde_json::from_str::<Value>(&data) {
+                            if let Value::Object(ref mut obj) = doc {
+                                obj.insert("id".to_string(), Value::String(id));
+                            }
+                            documents.push(doc);
+                        }
+                    }
+                    return Ok(documents);
+                }
+            }
+        }
+
         // Sort by document ID for consistent ordering and pagination
         let mut sorted_ids: Vec<_> = all_docs.keys().cloned().collect();
         sorted_ids.sort();

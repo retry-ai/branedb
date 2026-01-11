@@ -55,7 +55,7 @@ const features = [
           </UButton>
         </div>
         <p class="mt-4 text-sm text-gray-500">
-          Free tier: 25 documents, 300 edges. No credit card required.
+          Free tier: 100 documents, 500 edges. No credit card required.
         </p>
       </div>
     </section>

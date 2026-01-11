@@ -54,8 +54,8 @@ export default defineEventHandler(async (event) => {
 
   // Check if approaching limit
   let warning = null
-  const maxDocs = tierLimits?.max_documents ?? 25
-  const maxEdges = tierLimits?.max_edges ?? 300
+  const maxDocs = tierLimits?.max_documents ?? 100
+  const maxEdges = tierLimits?.max_edges ?? 500
 
   if (maxDocs > 0 && documents > maxDocs * 0.8) {
     warning = 'approaching_document_limit'

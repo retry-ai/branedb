@@ -943,7 +943,7 @@ async function main() {
             console.error(`\n╔══════════════════════════════════════════════════════════════════╗`);
             console.error(`║  DOCUMENT LIMIT REACHED                                          ║`);
             console.error(`╠══════════════════════════════════════════════════════════════════╣`);
-            console.error(`║  Your FREE tier limit of 25 documents has been reached.          ║`);
+            console.error(`║  Your FREE tier limit of 100 documents has been reached.         ║`);
             console.error(`║  Upgrade to Pro at https://branedb.com/pricing for unlimited     ║`);
             console.error(`║  documents and additional features.                              ║`);
             console.error(`╚══════════════════════════════════════════════════════════════════╝\n`);

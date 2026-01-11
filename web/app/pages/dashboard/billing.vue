@@ -150,11 +150,11 @@ const isEnterprise = computed(() => user.value?.tier === 'enterprise')
           <ul class="space-y-2 text-sm">
             <li class="flex items-center gap-2">
               <UIcon name="i-heroicons-check" class="text-green-500" />
-              25 documents
+              100 documents
             </li>
             <li class="flex items-center gap-2">
               <UIcon name="i-heroicons-check" class="text-green-500" />
-              300 edges
+              500 edges
             </li>
             <li class="flex items-center gap-2">
               <UIcon name="i-heroicons-check" class="text-green-500" />

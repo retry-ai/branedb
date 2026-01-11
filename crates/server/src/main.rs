@@ -219,7 +219,7 @@ async fn main() {
                         }
                     }
                     "3" => {
-                        println!("\nContinuing with free tier limits (25 documents, 300 edges).\n");
+                        println!("\nContinuing with free tier limits (100 documents, 500 edges).\n");
                         break;
                     }
                     _ => {

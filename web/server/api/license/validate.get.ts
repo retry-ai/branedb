@@ -86,8 +86,8 @@ export default defineEventHandler(async (event) => {
     valid: true,
     tier: keyRow.tier,
     limits: {
-      max_documents: tierLimits?.max_documents ?? 25,
-      max_edges: tierLimits?.max_edges ?? 300,
+      max_documents: tierLimits?.max_documents ?? 100,
+      max_edges: tierLimits?.max_edges ?? 500,
     },
     features: tierLimits?.features ? JSON.parse(tierLimits.features) : { temporal: true, semantic_search: true },
     valid_until: validUntil.toISOString(),

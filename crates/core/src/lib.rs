@@ -144,7 +144,7 @@ impl BraneBuilder {
     /// Skip license validation (for testing or offline development)
     ///
     /// When license validation is skipped, write operations are limited to
-    /// free tier limits (25 documents, 300 edges).
+    /// free tier limits (100 documents, 500 edges).
     pub fn skip_license(mut self) -> Self {
         self.skip_license = true;
         self

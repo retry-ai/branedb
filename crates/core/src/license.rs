@@ -24,8 +24,8 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_documents: 25,
-            max_edges: 300,
+            max_documents: 100,
+            max_edges: 500,
         }
     }
 }

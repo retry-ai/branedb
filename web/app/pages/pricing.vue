@@ -6,8 +6,8 @@ const tiers = [
     period: 'forever',
     description: 'Perfect for evaluation and small projects',
     features: [
-      '25 documents',
-      '300 edges',
+      '100 documents',
+      '500 edges',
       'All features included',
       'Full-text search',
       'Graph traversal',

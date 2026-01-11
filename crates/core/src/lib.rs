@@ -479,6 +479,11 @@ impl Brane {
         self.storage.reindex_collection(collection)
     }
 
+    /// Get the list of searchable fields for a collection based on schema
+    pub fn get_searchable_fields(&self, collection: &str) -> Vec<String> {
+        self.storage.get_searchable_fields(collection)
+    }
+
     // Document operations
 
     pub fn insert_document(&self, collection: &str, doc: Document) -> Result<()> {

@@ -1836,11 +1836,17 @@ async fn reindex_collection(
     Path(collection): Path<String>,
 ) -> Response {
     let db = state.db.lock();
+
+    // Get searchable fields for debugging
+    let searchable_fields = db.get_searchable_fields(&collection);
+
     match db.reindex_collection(&collection) {
         Ok(count) => Json(json!({
             "ok": true,
             "reindexed": count,
-            "message": format!("Reindexed {} documents", count)
+            "searchable_fields": searchable_fields,
+            "message": format!("Reindexed {} documents using {} searchable fields", count,
+                if searchable_fields.is_empty() { "all".to_string() } else { searchable_fields.len().to_string() })
         })).into_response(),
         Err(e) => Json(json!({
             "ok": false,

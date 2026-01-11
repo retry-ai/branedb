@@ -136,7 +136,7 @@ impl Storage {
     }
 
     /// Get all searchable field names from the collection schema
-    fn get_searchable_fields(&self, collection: &str) -> Vec<String> {
+    pub fn get_searchable_fields(&self, collection: &str) -> Vec<String> {
         let schema = match self.get_collection_schema(collection) {
             Ok(s) => s,
             Err(_) => return Vec::new(),

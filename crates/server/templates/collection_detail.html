@@ -1052,7 +1052,9 @@ function collectionDetail() {
                 const data = await response.json();
 
                 if (data.ok) {
-                    this.settings.success = `Reindexed ${data.reindexed} documents`;
+                    const fields = data.searchable_fields || [];
+                    const fieldInfo = fields.length > 0 ? ` (searchable: ${fields.join(', ')})` : ' (all fields)';
+                    this.settings.success = `Reindexed ${data.reindexed} documents${fieldInfo}`;
                 } else {
                     this.settings.error = data.message || 'Reindex failed';
                 }

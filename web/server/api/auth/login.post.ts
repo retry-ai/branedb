@@ -37,8 +37,9 @@ export default defineEventHandler(async (event) => {
   }
 
   // Check if blocked (unverified for > 7 days)
+  // Note: created_at is a Unix timestamp in seconds, need to convert to milliseconds
   if (!user.email_verified) {
-    const createdAt = new Date(user.created_at)
+    const createdAt = new Date(user.created_at * 1000)
     const daysSinceCreation = Math.floor((Date.now() - createdAt.getTime()) / (1000 * 60 * 60 * 24))
     if (daysSinceCreation > 7) {
       throw createError({
@@ -70,7 +71,7 @@ export default defineEventHandler(async (event) => {
   if (user.email_verified) {
     validUntil.setDate(validUntil.getDate() + 7) // 7-day cache for verified
   } else {
-    const createdAt = new Date(user.created_at)
+    const createdAt = new Date(user.created_at * 1000)
     validUntil.setTime(createdAt.getTime() + 7 * 24 * 60 * 60 * 1000) // Until 7 days after creation
   }
 

@@ -1,6 +1,5 @@
 //! Gemini API client with streaming and tool-use support
 
-use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,8 +17,6 @@ pub struct ChatMessage {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
-    #[serde(default)]
-    pub system_prompt: Option<String>,
 }
 
 /// SSE event types sent to the frontend

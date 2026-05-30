@@ -121,19 +121,3 @@ pub struct SearchResultsPartial {
     pub query: String,
     pub found: usize,
 }
-
-/// Graph data partial (JSON for visualizer)
-#[derive(Template)]
-#[template(path = "partials/graph_data.html")]
-pub struct GraphDataPartial {
-    pub nodes_json: String,
-    pub edges_json: String,
-}
-
-/// Token row partial (for after creation)
-#[derive(Template)]
-#[template(path = "partials/token_row.html")]
-pub struct TokenRowPartial {
-    pub token: TokenDisplay,
-    pub secret: Option<String>,
-}

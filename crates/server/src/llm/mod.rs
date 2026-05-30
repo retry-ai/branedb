@@ -8,5 +8,5 @@ mod gemini;
 mod tools;
 
 pub use config::LlmConfig;
-pub use gemini::{ChatEvent, ChatMessage, ChatRequest, GeminiClient};
-pub use tools::{Tool, ToolCall, ToolResult};
+pub use gemini::{ChatRequest, GeminiClient};
+pub use tools::{ToolCall, ToolResult};

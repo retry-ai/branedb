@@ -9,4 +9,4 @@ mod middleware;
 mod tokens;
 
 pub use middleware::{auth_layer, AdminAuth, AuthState};
-pub use tokens::{Operation, ScopedToken, TokenManager, TokenScope};
+pub use tokens::{Operation, ScopedToken, TokenScope};

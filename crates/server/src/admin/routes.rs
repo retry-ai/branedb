@@ -6,21 +6,19 @@ use axum::{
         sse::{Event, Sse},
         Html, IntoResponse, Redirect, Response,
     },
-    routing::{delete, get, post, put},
+    routing::{delete, get, post},
     Json, Router,
 };
 use chrono::Utc;
-use futures::stream::Stream;
 use serde::Deserialize;
 use serde_json::json;
 use std::convert::Infallible;
-use tokio_stream::StreamExt as _;
 use tower_http::services::ServeDir;
 
 use super::templates::*;
 use crate::auth::{Operation, ScopedToken, TokenScope};
 use crate::embeddings::{EmbeddingConfig, EmbeddingProvider, EmbeddingService};
-use crate::llm::{ChatMessage, ChatRequest, ChatEvent, GeminiClient, ToolCall, ToolResult};
+use crate::llm::{ChatRequest, GeminiClient, ToolCall, ToolResult};
 use crate::AppState;
 
 /// Create the admin router

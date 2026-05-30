@@ -2,7 +2,7 @@
 
 use axum::{
     extract::{ConnectInfo, Request, State},
-    http::{header, StatusCode},
+    http::{header, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -98,6 +98,62 @@ impl AdminAuth {
             AdminAuth::Scoped(token) => token.get_filter(),
         }
     }
+
+    /// Combine the caller's `filter_by` with any filter baked into a scoped
+    /// token. Used to enforce multi-tenant / row-level scoping on read queries.
+    pub fn apply_filter(&self, user_filter: Option<String>) -> Option<String> {
+        match self.get_filter() {
+            Some(scoped) => match user_filter {
+                Some(u) if !u.trim().is_empty() => Some(format!("({}) && ({})", scoped, u)),
+                _ => Some(scoped.to_string()),
+            },
+            None => user_filter,
+        }
+    }
+}
+
+/// Map an API request to the scoped-token [`Operation`] and collection it
+/// represents. Returns `None` for mutations and unrecognized routes, which
+/// read-only scoped tokens are never permitted to perform.
+fn scoped_operation(method: &Method, path: &str) -> Option<(Operation, String)> {
+    // Only `/collections/{collection}/...` routes are reachable by scoped tokens.
+    let rest = path.strip_prefix("/collections/")?;
+    let mut segs = rest.splitn(2, '/');
+    let collection = segs.next()?.to_string();
+    let tail = segs.next().unwrap_or("");
+
+    let op = match (method, tail) {
+        (&Method::POST, "documents/search") => Operation::Search,
+        (&Method::POST, "search/semantic") => Operation::Search,
+        (&Method::POST, "graph/expand") => Operation::GraphExpand,
+        (&Method::POST, "graph/expand-with-history") => Operation::GraphExpand,
+        (&Method::POST, "graph/traverse") => Operation::GraphTraverse,
+        (&Method::GET, "facets") => Operation::GetFacets,
+        (&Method::GET, "documents") => Operation::ListDocuments,
+        (&Method::GET, "") => Operation::Read,
+        // Single-document and read-only temporal endpoints.
+        (&Method::GET, t) if t.starts_with("documents/") => Operation::Read,
+        (&Method::GET, t)
+            if t.starts_with("snapshots")
+                || t.starts_with("timeline")
+                || t.starts_with("delta")
+                || t.starts_with("temporal")
+                || t == "ghosts" =>
+        {
+            // Point-in-time search is still a Search; other temporal reads are Read.
+            if t.contains("/search") {
+                Operation::Search
+            } else {
+                Operation::Read
+            }
+        }
+        // Point-in-time graph expansion.
+        (&Method::POST, t) if t.contains("/graph/expand") => Operation::GraphExpand,
+        // Anything else (writes, admin, unknown) is not a read-only operation.
+        _ => return None,
+    };
+
+    Some((op, collection))
 }
 
 /// Middleware layer for authentication
@@ -145,6 +201,23 @@ pub async fn auth_layer(
                     })),
                 )
                     .into_response();
+            }
+
+            // Enforce scoped-token permissions: a read-only scoped token may only
+            // reach recognized read operations on collections it is allowed to access.
+            if matches!(auth_level, AdminAuth::Scoped(_)) {
+                let permitted = scoped_operation(req.method(), path)
+                    .is_some_and(|(op, collection)| auth_level.can_perform(op, &collection));
+                if !permitted {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({
+                            "error": true,
+                            "message": "Scoped token is not permitted for this operation or collection"
+                        })),
+                    )
+                        .into_response();
+                }
             }
 
             // Store auth level in request extensions
@@ -214,13 +287,84 @@ fn determine_auth(
     }
 }
 
-/// Extension trait for extracting auth from request
-pub trait AuthExt {
-    fn auth(&self) -> Option<&AdminAuth>;
-}
+#[cfg(test)]
+mod tests {
+    use super::super::tokens::{Operation, ScopedToken, TokenScope};
+    use super::{scoped_operation, AdminAuth};
+    use axum::http::Method;
+    use chrono::Utc;
 
-impl AuthExt for axum::extract::Request {
-    fn auth(&self) -> Option<&AdminAuth> {
-        self.extensions().get::<AdminAuth>()
+    fn scoped(scope: TokenScope) -> AdminAuth {
+        AdminAuth::Scoped(ScopedToken {
+            id: "t".into(),
+            prefix: "brn_t".into(),
+            token_hash: "h".into(),
+            description: "test".into(),
+            scope,
+            expires_at: None,
+            created_at: Utc::now(),
+            last_used_at: None,
+        })
+    }
+
+    #[test]
+    fn maps_read_operations() {
+        assert_eq!(
+            scoped_operation(&Method::POST, "/collections/products/documents/search"),
+            Some((Operation::Search, "products".to_string()))
+        );
+        assert_eq!(
+            scoped_operation(&Method::POST, "/collections/products/graph/expand"),
+            Some((Operation::GraphExpand, "products".to_string()))
+        );
+        assert_eq!(
+            scoped_operation(&Method::GET, "/collections/products/documents"),
+            Some((Operation::ListDocuments, "products".to_string()))
+        );
+        assert_eq!(
+            scoped_operation(&Method::GET, "/collections/products/documents/abc"),
+            Some((Operation::Read, "products".to_string()))
+        );
+        assert_eq!(
+            scoped_operation(&Method::GET, "/collections/products/timeline/abc"),
+            Some((Operation::Read, "products".to_string()))
+        );
+    }
+
+    #[test]
+    fn rejects_writes_and_unknown_routes() {
+        // Mutations are not read-only operations.
+        assert_eq!(scoped_operation(&Method::POST, "/collections/products/documents"), None);
+        assert_eq!(scoped_operation(&Method::DELETE, "/collections/products/documents/abc"), None);
+        assert_eq!(scoped_operation(&Method::POST, "/collections/products/snapshots"), None);
+        // Non-collection routes are never reachable by scoped tokens.
+        assert_eq!(scoped_operation(&Method::GET, "/admin"), None);
+        assert_eq!(scoped_operation(&Method::GET, "/collections"), None);
+    }
+
+    #[test]
+    fn apply_filter_combines_scoped_and_user_filters() {
+        let auth = scoped(TokenScope {
+            filter_by: Some("tenant:acme".into()),
+            ..TokenScope::default()
+        });
+        // Scoped filter alone when caller supplies none.
+        assert_eq!(auth.apply_filter(None).as_deref(), Some("tenant:acme"));
+        // AND-combined when caller supplies their own.
+        assert_eq!(
+            auth.apply_filter(Some("status:active".into())).as_deref(),
+            Some("(tenant:acme) && (status:active)")
+        );
+    }
+
+    #[test]
+    fn apply_filter_is_passthrough_without_scope() {
+        // Admin / localhost impose no filter.
+        assert_eq!(AdminAuth::Admin.apply_filter(None), None);
+        assert_eq!(
+            AdminAuth::Admin.apply_filter(Some("status:active".into())).as_deref(),
+            Some("status:active")
+        );
     }
 }
+

@@ -801,37 +801,6 @@ impl Storage {
         }
     }
 
-    /// Get documents at a specific snapshot (internal helper)
-    /// NOTE: This only returns documents explicitly stored in _document_states for this snapshot.
-    /// For delta-only storage, use resolve_all_documents_at_snapshot instead.
-    fn get_snapshot_documents_internal(
-        &self,
-        collection: &str,
-        snapshot_id: &str,
-    ) -> Result<HashMap<String, Value>> {
-        let mut docs: HashMap<String, Value> = HashMap::new();
-
-        let mut stmt = self.conn().prepare(
-            "SELECT doc_id, state, data FROM _document_states
-             WHERE collection = ?1 AND snapshot_id = ?2",
-        )?;
-        let mut rows = stmt.query(params![collection, snapshot_id])?;
-
-        while let Some(row) = rows.next()? {
-            let doc_id: String = row.get(0)?;
-            let state: String = row.get(1)?;
-            let data_str: Option<String> = row.get(2)?;
-
-            if state == "active" {
-                if let Some(data_s) = data_str {
-                    docs.insert(doc_id, serde_json::from_str(&data_s)?);
-                }
-            }
-        }
-
-        Ok(docs)
-    }
-
     /// Resolve all documents at a specific snapshot by walking the snapshot chain.
     /// This properly handles delta-only storage where unchanged documents
     /// aren't stored per-snapshot.

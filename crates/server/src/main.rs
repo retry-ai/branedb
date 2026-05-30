@@ -4,7 +4,7 @@ use axum::{
     middleware,
     response::Json,
     routing::{get, post},
-    Router,
+    Extension, Router,
 };
 use branedb_core::{
     Brane, BraneBuilder, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
@@ -24,7 +24,7 @@ mod embeddings;
 mod llm;
 mod rate_limit;
 
-use auth::AuthState;
+use auth::{AdminAuth, AuthState};
 use csrf::csrf_protection_layer;
 use embeddings::EmbeddingService;
 use llm::LlmConfig;
@@ -501,8 +501,6 @@ struct StoreEmbeddingBody {
     text: Option<String>,
     /// Model name for tracking (used with raw embeddings)
     model_name: Option<String>,
-    /// Model to use for generation (used with text, default: text-embedding-3-small)
-    model: Option<String>,
 }
 
 async fn store_embedding(
@@ -597,13 +595,15 @@ struct SemanticSearchBody {
 async fn semantic_search(
     State(state): State<AppState>,
     Path(collection): Path<String>,
+    Extension(auth): Extension<AdminAuth>,
     Json(body): Json<SemanticSearchBody>,
 ) -> Result<Json<Value>, AppError> {
     let db = state.db.lock();
     let start = std::time::Instant::now();
 
     let k = body.k.unwrap_or(10);
-    let results = db.search_semantic(&collection, &body.embedding, k, body.filter_by.as_deref())?;
+    let filter = auth.apply_filter(body.filter_by);
+    let results = db.search_semantic(&collection, &body.embedding, k, filter.as_deref())?;
 
     let search_time_ms = start.elapsed().as_millis() as u64;
 
@@ -640,6 +640,7 @@ async fn search_documents(
     State(state): State<AppState>,
     Path(collection): Path<String>,
     Query(query): Query<SearchQuery>,
+    Extension(auth): Extension<AdminAuth>,
 ) -> Result<Json<Value>, AppError> {
     let db = state.db.lock();
 
@@ -652,7 +653,7 @@ async fn search_documents(
             .query_by
             .map(|s| s.split(',').map(|s| s.trim().to_string()).collect())
             .unwrap_or_default(),
-        filter_by: query.filter_by,
+        filter_by: auth.apply_filter(query.filter_by),
         sort_by: query.sort_by,
         limit: Some(limit),
         offset: Some(offset),

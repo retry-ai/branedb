@@ -2,6 +2,10 @@
 //!
 //! Handles license validation, caching, and enforcement.
 
+// This is the license *client* library shared by the CLI (and, in future, the
+// commercial server). The CLI binary only exercises a subset of its API.
+#![allow(dead_code)]
+
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;

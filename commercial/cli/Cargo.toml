@@ -1,8 +1,13 @@
+# Standalone workspace: this commercial crate is intentionally NOT part of the
+# OSS root workspace. It builds on its own (`cargo build` from this directory)
+# and is staged here until extraction into the commercial repository.
+[workspace]
+
 [package]
 name = "branedb-cli"
 version = "0.4.1"
 edition = "2021"
-description = "Command-line interface for BraneDB"
+description = "Command-line interface for BraneDB license management"
 license = "Commercial"
 repository = "https://github.com/branedb/branedb"
 
@@ -11,7 +16,12 @@ name = "branedb"
 path = "src/main.rs"
 
 [dependencies]
-branedb-core = { path = "../core" }
 clap = { version = "4", features = ["derive"] }
 inquire = "0.7"
 console = "0.15"
+reqwest = { version = "0.12", features = ["blocking", "json"] }
+dirs = "5.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+thiserror = "1"

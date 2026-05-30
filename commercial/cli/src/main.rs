@@ -1,4 +1,7 @@
-use branedb_core::LicenseManager;
+mod error;
+mod license;
+
+use crate::license::{LicenseManager, LicenseResponse};
 use clap::{Parser, Subcommand};
 use console::style;
 use inquire::{Confirm, Password, PasswordDisplayMode, Text};
@@ -183,7 +186,7 @@ fn handle_logout() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn print_license_info(license: &branedb_core::LicenseResponse) {
+fn print_license_info(license: &LicenseResponse) {
     let tier_color = match license.tier.as_str() {
         "pro" => style(&license.tier).magenta().bold(),
         "enterprise" => style(&license.tier).blue().bold(),

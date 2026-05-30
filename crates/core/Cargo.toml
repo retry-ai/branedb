@@ -13,9 +13,6 @@ thiserror.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 uuid = { version = "1.6", features = ["v4"] }
 hnsw_rs.workspace = true
-anyhow.workspace = true
-reqwest = { version = "0.12", features = ["json", "blocking"] }
-dirs = "5.0"
 
 [dev-dependencies]
 tempfile.workspace = true

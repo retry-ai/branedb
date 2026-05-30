@@ -998,24 +998,6 @@ class BraneDBClient {
       })
     });
   }
-
-  async syncUsage() {
-    try {
-      return await this.request('/admin/api/usage/sync', { method: 'POST' });
-    } catch (e) {
-      // Usage sync is best-effort, don't fail on errors
-      log(`  Warning: Usage sync failed: ${e.message}`);
-      return null;
-    }
-  }
-
-  async getUsage() {
-    try {
-      return await this.request('/admin/api/usage');
-    } catch (e) {
-      return null;
-    }
-  }
 }
 
 // ============================================
@@ -1206,25 +1188,8 @@ async function main() {
 
       // Upsert to BraneDB
       if (!dryRun && allDocuments.length > 0) {
-        let result;
-        try {
-          result = await db.bulkUpsert(allDocuments);
-          log(`  Upserted: ${result.imported} documents`);
-        } catch (e) {
-          if (e.message.includes('document limit') || e.message.includes('DocumentLimitExceeded')) {
-            console.error(`\n╔══════════════════════════════════════════════════════════════════╗`);
-            console.error(`║  DOCUMENT LIMIT REACHED                                          ║`);
-            console.error(`╠══════════════════════════════════════════════════════════════════╣`);
-            console.error(`║  Your FREE tier limit of 100 documents has been reached.         ║`);
-            console.error(`║  Upgrade to Pro at https://branedb.com/pricing for unlimited     ║`);
-            console.error(`║  documents and additional features.                              ║`);
-            console.error(`╚══════════════════════════════════════════════════════════════════╝\n`);
-            // Sync usage before exiting
-            await db.syncUsage();
-            throw e;
-          }
-          throw e;
-        }
+        const result = await db.bulkUpsert(allDocuments);
+        log(`  Upserted: ${result.imported} documents`);
 
         // Commit snapshot
         const snapshot = await db.commitSnapshot({
@@ -1332,14 +1297,6 @@ async function main() {
     if (!dryRun) {
       console.log(`\nBraneDB collection: ${collectionName}`);
       console.log(`Visualizer: ${BRANEDB_URL}/admin/visualizer/${collectionName}`);
-
-      // Sync usage to backend
-      console.log(`\nSyncing usage to backend...`);
-      const usageResult = await db.syncUsage();
-      if (usageResult && usageResult.ok) {
-        console.log(`  Documents: ${usageResult.usage?.documents || 0}`);
-        console.log(`  Edges: ${usageResult.usage?.edges || 0}`);
-      }
     }
 
     // Example queries

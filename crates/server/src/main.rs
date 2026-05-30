@@ -8,11 +8,9 @@ use axum::{
 };
 use branedb_core::{
     Brane, BraneBuilder, BulkImportOptions, CollectionSchema, CommitSnapshotOptions, Document,
-    Error as BraneError, ExpandOptions, ExpandWithHistoryOptions, LicenseManager, SearchOptions,
+    Error as BraneError, ExpandOptions, ExpandWithHistoryOptions, SearchOptions,
 };
-use inquire::{Password, PasswordDisplayMode, Text};
 use parking_lot::Mutex;
-use std::io::{self, Write};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -41,119 +39,6 @@ pub struct AppState {
     pub embeddings: Option<EmbeddingService>,
 }
 
-/// Interactive registration flow
-fn interactive_register(license_manager: &mut LicenseManager) -> Option<()> {
-    println!("\n─── Register New Account ───\n");
-
-    // Get email
-    let email = match Text::new("Email:").prompt() {
-        Ok(e) => e,
-        Err(_) => {
-            println!("✗ Failed to read email.");
-            return None;
-        }
-    };
-
-    if email.is_empty() || !email.contains('@') {
-        println!("✗ Invalid email address.");
-        return None;
-    }
-
-    // Get password with confirmation
-    let password = match Password::new("Password (min 8 chars):")
-        .with_display_mode(PasswordDisplayMode::Masked)
-        .with_custom_confirmation_message("Confirm password:")
-        .with_custom_confirmation_error_message("Passwords don't match")
-        .prompt()
-    {
-        Ok(p) => p,
-        Err(_) => {
-            println!("✗ Failed to read password.");
-            return None;
-        }
-    };
-
-    if password.len() < 8 {
-        println!("✗ Password must be at least 8 characters.");
-        return None;
-    }
-
-    println!("\nRegistering...");
-
-    match license_manager.register(&email, &password, "free") {
-        Ok(response) => {
-            println!("✓ Account created! Tier: {}", response.tier);
-            if !response.email_verified {
-                println!("\n⚠ Please check your email to verify your account.");
-                println!("  You have 7 days to verify before access is restricted.");
-            }
-            Some(())
-        }
-        Err(e) => {
-            println!("✗ Registration failed: {}", e);
-            None
-        }
-    }
-}
-
-/// Interactive login flow
-fn interactive_login(license_manager: &mut LicenseManager) -> Option<()> {
-    println!("\n─── Login to Existing Account ───\n");
-
-    // Get email
-    let email = match Text::new("Email:").prompt() {
-        Ok(e) => e,
-        Err(_) => {
-            println!("✗ Failed to read email.");
-            return None;
-        }
-    };
-
-    if email.is_empty() {
-        println!("✗ Email cannot be empty.");
-        return None;
-    }
-
-    // Get password
-    let password = match Password::new("Password:")
-        .with_display_mode(PasswordDisplayMode::Masked)
-        .without_confirmation()
-        .prompt()
-    {
-        Ok(p) => p,
-        Err(_) => {
-            println!("✗ Failed to read password.");
-            return None;
-        }
-    };
-
-    if password.is_empty() {
-        println!("✗ Password cannot be empty.");
-        return None;
-    }
-
-    println!("\nLogging in...");
-
-    match license_manager.login(&email, &password) {
-        Ok(response) => {
-            println!("✓ Logged in! Tier: {}", response.tier);
-            if response.limits.max_documents < 0 {
-                println!("  Limits: Unlimited");
-            } else {
-                println!(
-                    "  Limits: {} documents, {} edges",
-                    response.limits.max_documents, response.limits.max_edges
-                );
-            }
-            Some(())
-        }
-        Err(e) => {
-            println!("✗ Login failed: {}", e);
-            None
-        }
-    }
-}
-
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -173,121 +58,12 @@ async fn main() {
         .unwrap_or_else(|_| "0.0.0.0".to_string());
     let localhost_only = bind_addr == "127.0.0.1" || bind_addr == "localhost";
 
-    // Check if license validation should be skipped (for development)
-    let skip_license = std::env::var("BRANEDB_SKIP_LICENSE")
-        .map(|v| v == "true" || v == "1")
-        .unwrap_or(false);
-
-    // Check for existing credentials or run interactive registration
-    if !skip_license {
-        let mut license_manager = LicenseManager::default();
-        if !license_manager.has_credentials() && std::env::var("BRANEDB_API_KEY").is_err() {
-            // No credentials found - run interactive registration
-            println!("\n╔══════════════════════════════════════════════════════════════════╗");
-            println!("║                    BraneDB License Setup                         ║");
-            println!("╠══════════════════════════════════════════════════════════════════╣");
-            println!("║  No license credentials found.                                   ║");
-            println!("║                                                                  ║");
-            println!("║  Options:                                                        ║");
-            println!("║    1. Register a new account (free tier included)                ║");
-            println!("║    2. Login with existing account                                ║");
-            println!("║    3. Continue without license (limited to 25 docs, 300 edges)   ║");
-            println!("║    4. Skip license (set BRANEDB_SKIP_LICENSE=true)               ║");
-            println!("╚══════════════════════════════════════════════════════════════════╝\n");
-
-            loop {
-                print!("Choose an option [1/2/3]: ");
-                io::stdout().flush().unwrap();
-
-                let mut choice = String::new();
-                io::stdin().read_line(&mut choice).unwrap();
-                let choice = choice.trim();
-
-                match choice {
-                    "1" => {
-                        // Register new account
-                        if let Some(_) = interactive_register(&mut license_manager) {
-                            println!("\n✓ Registration successful! Credentials saved.\n");
-                            break;
-                        }
-                    }
-                    "2" => {
-                        // Login to existing account
-                        if let Some(_) = interactive_login(&mut license_manager) {
-                            println!("\n✓ Login successful! Credentials saved.\n");
-                            break;
-                        }
-                    }
-                    "3" => {
-                        println!("\nContinuing with free tier limits (100 documents, 500 edges).\n");
-                        break;
-                    }
-                    _ => {
-                        println!("Invalid option. Please enter 1, 2, or 3.");
-                    }
-                }
-            }
-        }
-    }
-
     println!("Opening database: {}", db_path);
 
-    // Build database with license handling
-    let mut builder = BraneBuilder::new().path(db_path);
-    if skip_license {
-        builder = builder.skip_license();
-        println!("License validation: Skipped (BRANEDB_SKIP_LICENSE=true)");
-    }
-
-    let mut db = builder.build().expect("Failed to open database");
-
-    // Sync usage to backend on startup
-    let (doc_count, edge_count) = db.get_usage();
-    if doc_count > 0 || edge_count > 0 {
-        if let Err(e) = db.sync_usage() {
-            eprintln!("Warning: Failed to sync usage on startup: {}", e);
-        }
-    }
-
-    // Display license info
-    let tier = db.license_tier();
-    let limits = db.license_limits();
-
-    if tier == "unknown" || tier == "free" {
-        println!("\n╔══════════════════════════════════════════════════════════════════╗");
-        println!("║                    BraneDB License Notice                        ║");
-        println!("╠══════════════════════════════════════════════════════════════════╣");
-        if tier == "unknown" && !skip_license {
-            println!("║  No license configured. Running with FREE tier limits.          ║");
-            println!("║                                                                  ║");
-            println!("║  FREE tier limits:                                               ║");
-            println!("║    • {} documents                                               ║", limits.max_documents);
-            println!("║    • {} edges                                                  ║", limits.max_edges);
-            println!("║                                                                  ║");
-            println!("║  To register or upgrade:                                         ║");
-            println!("║    1. Visit https://branedb.com/register                         ║");
-            println!("║    2. Set BRANEDB_API_KEY environment variable                   ║");
-            println!("║                                                                  ║");
-            println!("║  For development without limits:                                 ║");
-            println!("║    Set BRANEDB_SKIP_LICENSE=true                                 ║");
-        } else if tier == "free" {
-            println!("║  License: FREE tier                                              ║");
-            println!("║  Limits: {} documents, {} edges                            ║", limits.max_documents, limits.max_edges);
-            println!("║                                                                  ║");
-            println!("║  Upgrade at https://branedb.com/pricing                          ║");
-        } else {
-            println!("║  License validation skipped (development mode)                   ║");
-            println!("║  Using FREE tier limits: {} docs, {} edges                 ║", limits.max_documents, limits.max_edges);
-        }
-        println!("╚══════════════════════════════════════════════════════════════════╝\n");
-    } else {
-        println!("License: {} tier", tier.to_uppercase());
-        if limits.max_documents < 0 {
-            println!("Limits: Unlimited");
-        } else {
-            println!("Limits: {} documents, {} edges", limits.max_documents, limits.max_edges);
-        }
-    }
+    let db = BraneBuilder::new()
+        .path(db_path)
+        .build()
+        .expect("Failed to open database");
 
     // Create app state
     let auth_state = AuthState::new(admin_token.clone(), localhost_only);
@@ -315,9 +91,8 @@ async fn main() {
 
     // Build API routes
     let api_routes = Router::new()
-        // Health & License
+        // Health
         .route("/health", get(health))
-        .route("/license", get(get_license_info))
         // Collections
         .route(
             "/collections",
@@ -543,37 +318,6 @@ impl axum::response::IntoResponse for AppError {
         let (status, code, message) = match &self.0 {
             BraneError::NotFound(msg) => (StatusCode::NOT_FOUND, "NOT_FOUND", msg.clone()),
             BraneError::InvalidSchema(msg) => (StatusCode::BAD_REQUEST, "INVALID_SCHEMA", msg.clone()),
-            // License errors - 402 Payment Required for limits, 403 for other license issues
-            BraneError::DocumentLimitExceeded { current, max } => (
-                StatusCode::PAYMENT_REQUIRED,
-                "DOCUMENT_LIMIT_EXCEEDED",
-                format!("Document limit exceeded: {}/{} documents. Upgrade at https://branedb.com/pricing", current, max),
-            ),
-            BraneError::EdgeLimitExceeded { current, max } => (
-                StatusCode::PAYMENT_REQUIRED,
-                "EDGE_LIMIT_EXCEEDED",
-                format!("Edge limit exceeded: {}/{} edges. Upgrade at https://branedb.com/pricing", current, max),
-            ),
-            BraneError::RegistrationRequired(msg) => (
-                StatusCode::PAYMENT_REQUIRED,
-                "REGISTRATION_REQUIRED",
-                msg.clone(),
-            ),
-            BraneError::LicenseValidation(msg) => (
-                StatusCode::FORBIDDEN,
-                "LICENSE_VALIDATION_FAILED",
-                msg.clone(),
-            ),
-            BraneError::EmailVerificationRequired(msg) => (
-                StatusCode::FORBIDDEN,
-                "EMAIL_VERIFICATION_REQUIRED",
-                msg.clone(),
-            ),
-            BraneError::LicenseExpired(msg) => (
-                StatusCode::PAYMENT_REQUIRED,
-                "LICENSE_EXPIRED",
-                msg.clone(),
-            ),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", self.0.to_string()),
         };
         (status, Json(json!({ "error": true, "code": code, "message": message }))).into_response()
@@ -583,23 +327,6 @@ impl axum::response::IntoResponse for AppError {
 // Health
 async fn health() -> Json<Value> {
     Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
-}
-
-// License info
-async fn get_license_info(State(state): State<AppState>) -> Json<Value> {
-    let db = state.db.lock();
-    let tier = db.license_tier();
-    let limits = db.license_limits();
-
-    Json(json!({
-        "tier": tier,
-        "limits": {
-            "max_documents": limits.max_documents,
-            "max_edges": limits.max_edges,
-            "unlimited": limits.max_documents < 0
-        },
-        "upgrade_url": "https://branedb.com/pricing"
-    }))
 }
 
 // Collections
@@ -723,7 +450,7 @@ async fn import_documents(
     Path(collection): Path<String>,
     Json(body): Json<ImportBody>,
 ) -> Result<Json<Value>, AppError> {
-    let mut db = state.db.lock();
+    let db = state.db.lock();
 
     // Convert documents to the internal format
     let documents: Vec<Document> = body
@@ -748,9 +475,6 @@ async fn import_documents(
         // Default to upsert for backwards compatibility
         db.bulk_upsert_documents(&collection, documents, &options)?
     };
-
-    // Sync usage to backend after bulk operations (best-effort)
-    let _ = db.sync_usage();
 
     // Convert errors to JSON format
     let errors: Vec<Value> = result

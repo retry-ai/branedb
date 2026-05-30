@@ -11,7 +11,6 @@ pub mod facet;
 pub mod filter;
 pub mod graph;
 pub mod hnsw;
-pub mod license;
 pub mod pagerank;
 pub mod path;
 pub mod search;
@@ -44,13 +43,9 @@ pub use temporal::{
 pub use hnsw::{EmbeddingIndex, HnswConfig};
 pub use semantic::{SemanticHit, SemanticSearchOptions, SemanticSearchResult};
 
-// License management
-pub use license::{LicenseManager, LicenseResponse, Limits as LicenseLimits};
-
 /// BraneDB database instance
 pub struct Brane {
     storage: storage::Storage,
-    license_manager: Option<license::LicenseManager>,
 }
 
 /// Fluent builder for configuring a Brane database instance
@@ -68,7 +63,6 @@ pub struct Brane {
 pub struct BraneBuilder {
     path: Option<String>,
     config: StorageConfig,
-    skip_license: bool,
 }
 
 impl Default for BraneBuilder {
@@ -83,7 +77,6 @@ impl BraneBuilder {
         Self {
             path: None,
             config: StorageConfig::default(),
-            skip_license: false,
         }
     }
 
@@ -141,15 +134,6 @@ impl BraneBuilder {
         self
     }
 
-    /// Skip license validation (for testing or offline development)
-    ///
-    /// When license validation is skipped, write operations are limited to
-    /// free tier limits (100 documents, 500 edges).
-    pub fn skip_license(mut self) -> Self {
-        self.skip_license = true;
-        self
-    }
-
     /// Build the Brane database instance
     pub fn build(self) -> Result<Brane> {
         let path = self.path.unwrap_or_else(|| ":memory:".to_string());
@@ -160,58 +144,12 @@ impl BraneBuilder {
             storage::Storage::open_with_config(&path, &self.config)?
         };
 
-        // Initialize license manager unless skipped
-        let license_manager = if self.skip_license {
-            None
-        } else {
-            match license::LicenseManager::new() {
-                Ok(mut manager) => {
-                    // Try to validate, but don't fail if offline/no credentials
-                    // Just log a warning and continue with default limits
-                    if manager.has_credentials() {
-                        if let Err(e) = manager.validate() {
-                            eprintln!("Warning: License validation failed: {}. Using default limits.", e);
-                        }
-                    }
-                    Some(manager)
-                }
-                Err(e) => {
-                    eprintln!("Warning: Could not initialize license manager: {}. Using default limits.", e);
-                    None
-                }
-            }
-        };
-
-        Ok(Brane { storage, license_manager })
+        Ok(Brane { storage })
     }
-}
-
-/// Count the number of edges in a document
-///
-/// Edges are stored as array fields with string values that look like entity references
-/// (e.g., "owns": ["domain:1", "domain:2"])
-fn count_edges_in_document(doc: &Document) -> usize {
-    let mut count = 0;
-    if let Some(obj) = doc.data.as_object() {
-        for (_, value) in obj {
-            if let Some(arr) = value.as_array() {
-                // Count array elements that are strings (potential edges)
-                for item in arr {
-                    if item.is_string() {
-                        count += 1;
-                    }
-                }
-            }
-        }
-    }
-    count
 }
 
 impl Brane {
     /// Open a database at the given path with default configuration
-    ///
-    /// Note: For in-memory databases (":memory:"), license checking is skipped.
-    /// Use `Brane::builder()` for more control over license behavior.
     pub fn open(path: &str) -> Result<Self> {
         let storage = if path == ":memory:" {
             storage::Storage::memory()?
@@ -219,27 +157,7 @@ impl Brane {
             storage::Storage::open(path)?
         };
 
-        // Skip license for in-memory databases (typically tests)
-        let license_manager = if path == ":memory:" {
-            None
-        } else {
-            match license::LicenseManager::new() {
-                Ok(mut manager) => {
-                    if manager.has_credentials() {
-                        if let Err(e) = manager.validate() {
-                            eprintln!("Warning: License validation failed: {}. Using default limits.", e);
-                        }
-                    }
-                    Some(manager)
-                }
-                Err(e) => {
-                    eprintln!("Warning: Could not initialize license manager: {}. Using default limits.", e);
-                    None
-                }
-            }
-        };
-
-        Ok(Self { storage, license_manager })
+        Ok(Self { storage })
     }
 
     /// Open a database with custom configuration using the builder pattern
@@ -256,9 +174,6 @@ impl Brane {
     }
 
     /// Open a database with a specific storage configuration
-    ///
-    /// Note: For in-memory databases (":memory:"), license checking is skipped.
-    /// Use `Brane::builder()` for more control over license behavior.
     pub fn open_with_config(path: &str, config: &StorageConfig) -> Result<Self> {
         let storage = if path == ":memory:" {
             storage::Storage::memory_with_config(config)?
@@ -266,130 +181,7 @@ impl Brane {
             storage::Storage::open_with_config(path, config)?
         };
 
-        // Skip license for in-memory databases (typically tests)
-        let license_manager = if path == ":memory:" {
-            None
-        } else {
-            match license::LicenseManager::new() {
-                Ok(mut manager) => {
-                    if manager.has_credentials() {
-                        if let Err(e) = manager.validate() {
-                            eprintln!("Warning: License validation failed: {}. Using default limits.", e);
-                        }
-                    }
-                    Some(manager)
-                }
-                Err(e) => {
-                    eprintln!("Warning: Could not initialize license manager: {}. Using default limits.", e);
-                    None
-                }
-            }
-        };
-
-        Ok(Self { storage, license_manager })
-    }
-
-    // ==========================================
-    // License Management
-    // ==========================================
-
-    /// Get current license limits
-    pub fn license_limits(&self) -> license::Limits {
-        self.license_manager
-            .as_ref()
-            .map(|m| m.limits())
-            .unwrap_or_default()
-    }
-
-    /// Get current license tier
-    pub fn license_tier(&self) -> String {
-        self.license_manager
-            .as_ref()
-            .map(|m| m.tier())
-            .unwrap_or_else(|| "free".to_string())
-    }
-
-    /// Sync current usage to the license server
-    ///
-    /// Reports the total document and edge counts across all collections
-    /// to the backend for billing and monitoring purposes.
-    pub fn sync_usage(&mut self) -> Result<()> {
-        // Get usage first before borrowing license_manager mutably
-        let (total_docs, total_edges) = self.get_usage();
-
-        if let Some(ref mut manager) = self.license_manager {
-            manager.report_usage(total_docs, total_edges)?;
-        }
-        Ok(())
-    }
-
-    /// Get total usage across all collections
-    pub fn get_usage(&self) -> (u64, u64) {
-        let collections = self.storage.list_collections().unwrap_or_default();
-        let mut total_docs: u64 = 0;
-        let mut total_edges: u64 = 0;
-
-        for info in &collections {
-            total_docs += info.num_documents;
-            total_edges += self.storage.count_edges(&info.name).unwrap_or(0) as u64;
-        }
-
-        (total_docs, total_edges)
-    }
-
-    /// Check if license allows adding more documents
-    fn check_document_limit(&self, collection: &str) -> Result<()> {
-        if let Some(ref manager) = self.license_manager {
-            let limits = manager.limits();
-            // -1 means unlimited
-            if limits.max_documents >= 0 {
-                let info = self.storage.get_collection(collection)?;
-                if info.num_documents as i64 >= limits.max_documents {
-                    return Err(Error::DocumentLimitExceeded {
-                        current: info.num_documents as u64,
-                        max: limits.max_documents as u64,
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Check if bulk import would exceed document limits
-    fn check_bulk_document_limit(&self, collection: &str, new_count: usize) -> Result<()> {
-        if let Some(ref manager) = self.license_manager {
-            let limits = manager.limits();
-            // -1 means unlimited
-            if limits.max_documents >= 0 {
-                let info = self.storage.get_collection(collection)?;
-                let total_after = info.num_documents + new_count as u64;
-                if total_after as i64 > limits.max_documents {
-                    return Err(Error::DocumentLimitExceeded {
-                        current: info.num_documents,
-                        max: limits.max_documents as u64,
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Check if license allows adding more edges
-    fn check_edge_limit(&self, collection: &str, new_edges: usize) -> Result<()> {
-        if let Some(ref manager) = self.license_manager {
-            let limits = manager.limits();
-            // -1 means unlimited
-            if limits.max_edges >= 0 {
-                let current_edges = self.storage.count_edges(collection).unwrap_or(0);
-                if (current_edges + new_edges) as i64 > limits.max_edges {
-                    return Err(Error::EdgeLimitExceeded {
-                        current: current_edges as u64,
-                        max: limits.max_edges as u64,
-                    });
-                }
-            }
-        }
-        Ok(())
+        Ok(Self { storage })
     }
 
     // ==========================================
@@ -487,31 +279,10 @@ impl Brane {
     // Document operations
 
     pub fn insert_document(&self, collection: &str, doc: Document) -> Result<()> {
-        // Check license limits before inserting
-        self.check_document_limit(collection)?;
-
-        // Count edges in the document
-        let edge_count = count_edges_in_document(&doc);
-        if edge_count > 0 {
-            self.check_edge_limit(collection, edge_count)?;
-        }
-
         self.storage.insert_document(collection, &doc)
     }
 
     pub fn upsert_document(&self, collection: &str, doc: Document) -> Result<()> {
-        // For upsert, check document limit only if it's a new document
-        let is_new = self.storage.get_document(collection, &doc.id).is_err();
-        if is_new {
-            self.check_document_limit(collection)?;
-        }
-
-        // Count edges in the new document
-        let edge_count = count_edges_in_document(&doc);
-        if edge_count > 0 {
-            self.check_edge_limit(collection, edge_count)?;
-        }
-
         self.storage.upsert_document(collection, &doc)
     }
 
@@ -567,11 +338,7 @@ impl Brane {
     where
         I: IntoIterator<Item = Document>,
     {
-        // Collect documents to check count against license limits
         let docs: Vec<Document> = documents.into_iter().collect();
-
-        // Check license limits before bulk insert
-        self.check_bulk_document_limit(collection, docs.len())?;
 
         self.storage
             .bulk_insert_documents(collection, docs, options)
@@ -600,29 +367,7 @@ impl Brane {
     where
         I: IntoIterator<Item = Document>,
     {
-        // Collect documents to check count against license limits
         let docs: Vec<Document> = documents.into_iter().collect();
-
-        // For upsert, count only new documents (not updates)
-        if let Some(ref manager) = self.license_manager {
-            let limits = manager.limits();
-            if limits.max_documents >= 0 {
-                let info = self.storage.get_collection(collection)?;
-                // Count how many documents are new (don't exist yet)
-                let new_count = docs
-                    .iter()
-                    .filter(|doc| self.storage.get_document(collection, &doc.id).is_err())
-                    .count();
-
-                let total_after = info.num_documents + new_count as u64;
-                if total_after as i64 > limits.max_documents {
-                    return Err(Error::DocumentLimitExceeded {
-                        current: info.num_documents,
-                        max: limits.max_documents as u64,
-                    });
-                }
-            }
-        }
 
         self.storage
             .bulk_upsert_documents(collection, docs, options)

@@ -9,19 +9,6 @@ use napi_derive::napi;
 /// Convert BraneDB errors to NAPI errors with structured information
 fn convert_error(e: BraneError) -> Error {
     let (code, message) = match &e {
-        BraneError::RegistrationRequired(msg) => ("REGISTRATION_REQUIRED", msg.clone()),
-        BraneError::LicenseValidation(msg) => ("LICENSE_VALIDATION_FAILED", msg.clone()),
-        BraneError::DocumentLimitExceeded { current, max } => (
-            "DOCUMENT_LIMIT_EXCEEDED",
-            format!("Document limit exceeded: {}/{} documents", current, max),
-        ),
-        BraneError::EdgeLimitExceeded { current, max } => (
-            "EDGE_LIMIT_EXCEEDED",
-            format!("Edge limit exceeded: {}/{} edges", current, max),
-        ),
-        BraneError::EmailVerificationRequired(msg) => ("EMAIL_VERIFICATION_REQUIRED", msg.clone()),
-        BraneError::LicenseExpired(msg) => ("LICENSE_EXPIRED", msg.clone()),
-        BraneError::Network(msg) => ("NETWORK_ERROR", msg.clone()),
         BraneError::Validation(msg) => ("VALIDATION_ERROR", msg.clone()),
         _ => ("BRANEDB_ERROR", e.to_string()),
     };
@@ -54,14 +41,12 @@ impl Brane {
     /// - `snapshot_chain_cache_size`: Number of snapshot chains to cache (default: 1,000)
     /// - `caching_enabled`: Whether to enable caching (default: true)
     /// - `wal_mode`: Whether to enable WAL mode (default: true for file-based)
-    /// - `skip_license`: Skip license validation (for testing/offline development)
     ///
     /// Example:
     /// ```js
     /// const db = Brane.withOptions("./my.db", { preset: "performance_optimized" });
     /// const db = Brane.withOptions("./my.db", { cache_size: 50000 });
     /// const db = Brane.withOptions(":memory:", { caching_enabled: false });
-    /// const db = Brane.withOptions("./my.db", { skip_license: true }); // For testing
     /// ```
     #[napi(factory)]
     pub fn with_options(path: String, options: serde_json::Value) -> Result<Self> {
@@ -92,16 +77,7 @@ impl Brane {
             config.wal_mode = wal;
         }
 
-        let skip_license = options
-            .get("skip_license")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-
-        let mut builder = BraneBuilder::new().path(&path).with_config(config);
-
-        if skip_license {
-            builder = builder.skip_license();
-        }
+        let builder = BraneBuilder::new().path(&path).with_config(config);
 
         let inner = builder.build().map_err(convert_error)?;
         Ok(Self { inner })
@@ -150,32 +126,6 @@ impl Brane {
     #[napi]
     pub fn invalidate_snapshot_chains(&self, collection: String) {
         self.inner.invalidate_snapshot_chains(&collection);
-    }
-
-    // ==========================================
-    // License Management
-    // ==========================================
-
-    /// Get current license tier.
-    ///
-    /// Returns: "free" | "pro" | "enterprise" | "unknown"
-    #[napi]
-    pub fn license_tier(&self) -> String {
-        self.inner.license_tier()
-    }
-
-    /// Get current license limits.
-    ///
-    /// Returns:
-    /// - `max_documents`: Maximum documents allowed (-1 for unlimited)
-    /// - `max_edges`: Maximum edges allowed (-1 for unlimited)
-    #[napi]
-    pub fn license_limits(&self) -> serde_json::Value {
-        let limits = self.inner.license_limits();
-        serde_json::json!({
-            "max_documents": limits.max_documents,
-            "max_edges": limits.max_edges
-        })
     }
 
     #[napi]

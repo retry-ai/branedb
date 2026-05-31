@@ -1196,6 +1196,46 @@
       color: #8b949e;
     }
 
+    /* Topic report (surface) in the inspector */
+    .topic-report {
+      margin-top: 12px;
+      border-top: 1px solid #21262d;
+      padding-top: 10px;
+    }
+    .topic-report-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #3fb950;
+      margin-bottom: 6px;
+    }
+    .topic-summary-text {
+      font-size: 12px;
+      line-height: 1.5;
+      color: #c9d1d9;
+      margin-bottom: 8px;
+    }
+    .topic-regen {
+      font-size: 11px;
+      padding: 3px 10px;
+      background: #21262d;
+      color: #c9d1d9;
+      border: 1px solid #30363d;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .topic-regen:hover { background: #30363d; }
+    .topic-regen:disabled { opacity: 0.5; cursor: default; }
+
+    .session-summary-box {
+      background: #0d1117;
+      border: 1px solid #21262d;
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+
     /* Empty state */
     .empty-state {
       text-align: center;
@@ -2430,6 +2470,7 @@
             <div class="toggle-switch active" id="string-toggle" onclick="toggleStrings()" title="Toggle string visibility"></div>
           </div>
         </div>
+        <div id="session-summary"></div>
         <div id="strings-content">
           <div class="empty-state">Click a node to see its changes</div>
         </div>
@@ -6296,6 +6337,10 @@
         <pre>${JSON.stringify(d.document, null, 2)}</pre>
       `;
 
+      // If this looks like a tag/topic node (no document payload, bare id), try
+      // to surface its consolidated topic report — the "surface" over the bulk.
+      maybeShowTopicReport(d, el);
+
       // Also select this brane (but don't navigate carousel - just update side panel)
       activeBraneId = braneId;
 
@@ -6306,8 +6351,88 @@
       }
     }
 
+    // For a tag/topic node, surface its consolidated topic report (the "surface")
+    // in the inspector, with a button to (re)generate it on demand.
+    async function maybeShowTopicReport(d, el) {
+      // Heuristic: tag nodes are bare ids (no "type:id" colon) with no real doc.
+      const isTag = d && d.id && !d.id.includes(':') &&
+        (!d.document || Object.keys(d.document).length === 0);
+      if (!isTag) return;
+      const topic = d.id;
+      const brane = filteredBranes[activeIndex];
+      const snap = brane && brane.id;
+      if (!snap) return;
+
+      const box = document.createElement('div');
+      box.className = 'topic-report';
+      box.innerHTML = `<div class="topic-report-title">Topic summary</div><div class="topic-report-body">Loading…</div>`;
+      el.appendChild(box);
+      const body = box.querySelector('.topic-report-body');
+
+      const regenBtn = `<button class="topic-regen" onclick="generateTopicReport('${snap}','${topic.replace(/'/g, "")}', this)">Regenerate</button>`;
+
+      try {
+        const resp = await fetch(`/collections/${COLLECTION}/snapshots/${snap}/reports/${encodeURIComponent('topic:' + topic)}`);
+        if (resp.ok) {
+          const rep = await resp.json();
+          const summary = rep && rep.content && rep.content.summary;
+          body.innerHTML = summary
+            ? `<div class="topic-summary-text">${summary.replace(/</g,'&lt;')}</div>${regenBtn}`
+            : `<div class="empty-state">No summary yet.</div>${regenBtn}`;
+        } else {
+          body.innerHTML = `<div class="empty-state">No topic summary yet.</div>${regenBtn}`;
+        }
+      } catch (e) {
+        body.innerHTML = `<div class="empty-state">Could not load summary.</div>${regenBtn}`;
+      }
+    }
+
+    // Generate (or regenerate) a topic report for a tag at a snapshot.
+    async function generateTopicReport(snap, topic, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Generating…'; }
+      try {
+        const resp = await fetch(`/collections/${COLLECTION}/snapshots/${snap}/generate-topic-report`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic })
+        });
+        const out = await resp.json();
+        const container = btn ? btn.closest('.topic-report-body') : null;
+        if (resp.ok && out.summary && container) {
+          container.innerHTML = `<div class="topic-summary-text">${out.summary.replace(/</g,'&lt;')}</div>`
+            + `<button class="topic-regen" onclick="generateTopicReport('${snap}','${topic.replace(/'/g,"")}', this)">Regenerate</button>`;
+        } else if (container) {
+          container.innerHTML = `<div class="empty-state">${(out.message || out.error || 'Generation unavailable')}</div>`
+            + `<button class="topic-regen" onclick="generateTopicReport('${snap}','${topic.replace(/'/g,"")}', this)">Retry</button>`;
+        }
+      } catch (e) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Retry'; }
+      }
+    }
+
+    // Fetch + render the session (delta) summary for a snapshot at the top of the
+    // changes panel — the prose "surface" over the raw field-level diff below.
+    async function showSessionSummary(brane) {
+      const host = document.getElementById('session-summary');
+      if (!host) return;
+      if (!brane || !brane.parent_id || !brane.id) { host.innerHTML = ''; return; }
+      try {
+        const resp = await fetch(`/collections/${COLLECTION}/delta/${brane.parent_id}/${brane.id}/reports/summary`);
+        if (!resp.ok) { host.innerHTML = ''; return; }
+        const rep = await resp.json();
+        const summary = rep && rep.content && rep.content.summary;
+        host.innerHTML = summary
+          ? `<div class="session-summary-box"><div class="topic-report-title">Session summary</div>`
+            + `<div class="topic-summary-text">${summary.replace(/</g,'&lt;')}</div></div>`
+          : '';
+      } catch (_) { host.innerHTML = ''; }
+    }
+
     function updateStringsPanel(brane) {
       const el = document.getElementById('strings-content');
+
+      // Surface the generated session summary above the raw diff (best-effort).
+      showSessionSummary(brane);
 
       if (!brane || !brane.string || brane.string.changes.length === 0) {
         el.innerHTML = '<div class="empty-state">No changes in this snapshot</div>';

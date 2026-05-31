@@ -164,6 +164,66 @@ function formatHits(query, hits) {
   return `Recalled ${hits.length} memor${hits.length === 1 ? "y" : "ies"} for "${query}":\n${lines.join("\n")}`;
 }
 
+// --- surface (reports) ---------------------------------------------------
+
+// Most recent snapshot id (where the freshest reports live), or null.
+async function latestSnapshotId() {
+  try {
+    const snaps = await api(`/collections/${COLLECTION}/snapshots`);
+    if (Array.isArray(snaps) && snaps.length) {
+      return snaps.reduce((a, b) => ((b.created_at ?? 0) > (a.created_at ?? 0) ? b : a)).id;
+    }
+  } catch {
+    /* none */
+  }
+  return null;
+}
+
+// Given the recall hits, fetch the topic reports for the tags they carry — the
+// cheap "surface" the agent should read before drilling into raw memories.
+// Returns an array of { topic, summary }.
+async function surfaceForHits(hits) {
+  const snap = await latestSnapshotId();
+  if (!snap) return [];
+
+  // Collect distinct tags across the hits, in order of first appearance.
+  const tags = [];
+  const seen = new Set();
+  for (const h of hits) {
+    for (const t of (h.document && h.document.tags) || []) {
+      if (!seen.has(t)) {
+        seen.add(t);
+        tags.push(t);
+      }
+    }
+  }
+  if (tags.length === 0) return [];
+
+  const reports = [];
+  for (const topic of tags.slice(0, 4)) {
+    // cap to avoid spamming
+    try {
+      const r = await api(
+        `/collections/${COLLECTION}/snapshots/${snap}/reports/${encodeURIComponent("topic:" + topic)}`
+      );
+      const summary = r && r.content && r.content.summary;
+      if (summary) reports.push({ topic, summary });
+    } catch {
+      /* no report for this topic yet */
+    }
+  }
+  return reports;
+}
+
+// Compose the recall response: surface (topic summaries) first, then bulk
+// (the ranked raw memories).
+function formatRecall(query, hits, surface) {
+  const bulk = formatHits(query, hits);
+  if (!surface || surface.length === 0) return bulk;
+  const surfaceText = surface.map((s) => `• ${s.topic}: ${s.summary}`).join("\n");
+  return `Relevant topic summaries:\n${surfaceText}\n\n${bulk}`;
+}
+
 const server = new McpServer({ name: "branedb-memory", version: "0.1.0" });
 
 server.tool(
@@ -234,8 +294,9 @@ server.tool(
 server.tool(
   "recall",
   "Retrieve memories relevant to a query. Defaults to semantic search (matches by " +
-    "meaning, not just shared words). Use this to surface what you've previously " +
-    "learned before answering or acting.",
+    "meaning, not just shared words). Leads with consolidated topic summaries (the " +
+    "'surface') when available, followed by the specific memories. Use this to surface " +
+    "what you've previously learned before answering or acting.",
   {
     query: z.string().describe("What to recall, e.g. 'what language does the user like'."),
     limit: z.number().int().min(1).max(50).optional().describe("Max memories to return (default 8)."),
@@ -243,17 +304,23 @@ server.tool(
       .enum(["semantic", "text", "hybrid"])
       .optional()
       .describe("semantic (default, by meaning), text (full-text/keyword), or hybrid (both)."),
+    include_summaries: z
+      .boolean()
+      .optional()
+      .describe("Lead with consolidated topic summaries when available (default true)."),
   },
-  async ({ query, limit, mode }) => {
+  async ({ query, limit, mode, include_summaries }) => {
     try {
       const n = limit || 8;
       const how = mode || "semantic";
+      const wantSurface = include_summaries !== false;
 
+      // Resolve the ranked memories (bulk) per the chosen mode.
+      let hits;
+      let prefix = "";
       if (how === "text") {
-        return ok(formatHits(query, await withReady(() => textSearch(query, n))));
-      }
-
-      if (how === "hybrid") {
+        hits = await withReady(() => textSearch(query, n));
+      } else if (how === "hybrid") {
         let semantic = [];
         try {
           semantic = await withReady(() => semanticSearch(query, n));
@@ -262,20 +329,21 @@ server.tool(
         }
         const text = await withReady(() => textSearch(query, n));
         const seen = new Set(semantic.map((h) => h.id));
-        const merged = [...semantic, ...text.filter((h) => !seen.has(h.id))].slice(0, n);
-        return ok(formatHits(query, merged));
+        hits = [...semantic, ...text.filter((h) => !seen.has(h.id))].slice(0, n);
+      } else {
+        // semantic (default), graceful fallback to full-text.
+        try {
+          hits = await withReady(() => semanticSearch(query, n));
+        } catch (e) {
+          log(`semantic recall unavailable, falling back to full-text: ${e.message}`);
+          hits = await withReady(() => textSearch(query, n));
+          prefix = "(semantic model unavailable — used full-text)\n";
+        }
       }
 
-      // semantic (default), with graceful fallback to full-text if the local
-      // embedding model is unavailable.
-      try {
-        return ok(formatHits(query, await withReady(() => semanticSearch(query, n))));
-      } catch (e) {
-        log(`semantic recall unavailable, falling back to full-text: ${e.message}`);
-        const hits = await withReady(() => textSearch(query, n));
-        const text = formatHits(query, hits);
-        return ok(`(semantic model unavailable — used full-text)\n${text}`);
-      }
+      // Lead with the surface (topic summaries) when available, then the bulk.
+      const surface = wantSurface ? await surfaceForHits(hits).catch(() => []) : [];
+      return ok(prefix + formatRecall(query, hits, surface));
     } catch (e) {
       return fail(`Could not recall memories: ${e.message}`);
     }

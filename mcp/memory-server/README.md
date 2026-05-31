@@ -12,7 +12,7 @@ This is the v1 "prove the loop" surface. It's backed by a running
 | Tool | What it does |
 |---|---|
 | `remember(content, tags?)` | Store a distilled fact / decision / preference (and embed it). |
-| `recall(query, limit?, mode?)` | Retrieve relevant memories. `mode`: `semantic` (default, by meaning), `text` (keyword), or `hybrid`. |
+| `recall(query, limit?, mode?, include_summaries?)` | Retrieve relevant memories. Leads with consolidated **topic summaries** (the "surface") for the matched memories' tags, then the specific memories. `mode`: `semantic` (default), `text`, or `hybrid`. `include_summaries` (default true) toggles the surface. |
 | `checkpoint(label?)` | Commit a session snapshot **and** generate a summary of what changed since the previous checkpoint (when a generation model is configured). |
 
 ## Reports (the recallable "surface")

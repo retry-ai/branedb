@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Query, State},
     response::{
         sse::{Event, Sse},
-        Html, IntoResponse, Redirect, Response,
+        IntoResponse, Redirect, Response,
     },
     routing::{delete, get, post},
     Json, Router,
@@ -13,31 +13,37 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::json;
 use std::convert::Infallible;
-use tower_http::services::ServeDir;
 
-use super::templates::*;
+use super::templates::TokenDisplay;
 use crate::auth::{Operation, ScopedToken, TokenScope};
 use crate::embeddings::EmbedKind;
 use crate::llm::{ChatRequest, GeminiClient, ToolCall, ToolResult};
 use crate::AppState;
 
 /// Create the admin router
+///
+/// The HTML admin pages have been replaced by the Vue SPA served at `/ui`.
+/// The page routes now redirect there; the `/admin/api/*` data endpoints remain
+/// (the SPA and the visualizer call them).
 pub fn router() -> Router<AppState> {
     Router::new()
-        // Pages
-        .route("/", get(dashboard))
-        .route("/collections", get(collections_page))
-        .route("/collections/:name", get(collection_detail))
-        .route("/visualize", get(visualizer_page))
-        .route("/visualize/:collection", get(visualizer_with_collection))
-        .route("/tokens", get(tokens_page))
-        // HTMX partials
-        .route("/partials/documents/:collection", get(partial_documents))
+        // Pages -> redirect to the SPA (kept so old /admin links still work)
+        .route("/", get(|| async { Redirect::permanent("/ui/") }))
+        .route("/collections", get(|| async { Redirect::permanent("/ui/collections") }))
         .route(
-            "/partials/documents/:collection/:id",
-            get(partial_document_detail),
+            "/collections/:name",
+            get(|Path(name): Path<String>| async move {
+                Redirect::permanent(&format!("/ui/collections/{}", name))
+            }),
         )
-        .route("/partials/search/:collection", get(partial_search))
+        .route("/visualize", get(|| async { Redirect::permanent("/ui/visualizer.html") }))
+        .route(
+            "/visualize/:collection",
+            get(|Path(c): Path<String>| async move {
+                Redirect::permanent(&format!("/ui/visualizer.html?collection={}", c))
+            }),
+        )
+        .route("/tokens", get(|| async { Redirect::permanent("/ui/tokens") }))
         // Collection management API
         .route("/api/collections", post(create_collection))
         .route("/api/collections/:name", delete(delete_collection))
@@ -64,188 +70,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
         // LLM Chat API
         .route("/api/chat/:collection", post(chat_stream))
-        // Static files
-        .nest_service("/static", ServeDir::new("static"))
-}
-
-// === Page Handlers ===
-
-async fn dashboard(State(state): State<AppState>) -> impl IntoResponse {
-    let db = state.db.lock();
-    let collection_names = db.list_collections().unwrap_or_default();
-
-    let mut collections = Vec::new();
-    let mut total_documents = 0;
-    let mut temporal_count = 0;
-
-    for info in collection_names {
-        let doc_count = info.num_documents as usize;
-
-        let has_temporal = db.has_temporal(&info.name).unwrap_or(false);
-        let snapshot_count = if has_temporal {
-            temporal_count += 1;
-            db.list_snapshots(&info.name, None, 1000, 0)
-                .map(|s| s.len())
-                .unwrap_or(0)
-        } else {
-            0
-        };
-
-        total_documents += doc_count;
-
-        collections.push(CollectionInfo {
-            name: info.name,
-            document_count: doc_count,
-            has_temporal,
-            snapshot_count,
-        });
-    }
-
-    DashboardTemplate {
-        base: BaseContext::default(),
-        collections,
-        total_documents,
-        temporal_count,
-    }
-}
-
-async fn collections_page(State(state): State<AppState>) -> impl IntoResponse {
-    let db = state.db.lock();
-    let collection_names = db.list_collections().unwrap_or_default();
-
-    let collections: Vec<CollectionInfo> = collection_names
-        .into_iter()
-        .map(|info| {
-            let doc_count = info.num_documents as usize;
-            let has_temporal = db.has_temporal(&info.name).unwrap_or(false);
-            let snapshot_count = if has_temporal {
-                db.list_snapshots(&info.name, None, 1000, 0)
-                    .map(|s| s.len())
-                    .unwrap_or(0)
-            } else {
-                0
-            };
-
-            CollectionInfo {
-                name: info.name,
-                document_count: doc_count,
-                has_temporal,
-                snapshot_count,
-            }
-        })
-        .collect();
-
-    CollectionsTemplate {
-        base: BaseContext::default(),
-        collections,
-    }
-}
-
-#[derive(Deserialize)]
-struct PaginationQuery {
-    page: Option<usize>,
-    per_page: Option<usize>,
-}
-
-async fn collection_detail(
-    State(state): State<AppState>,
-    Path(name): Path<String>,
-    Query(query): Query<PaginationQuery>,
-) -> Response {
-    let db = state.db.lock();
-
-    let coll_info = match db.get_collection(&name) {
-        Ok(c) => c,
-        Err(_) => return Redirect::to("/admin/collections").into_response(),
-    };
-
-    let page = query.page.unwrap_or(1);
-    let per_page = query.per_page.unwrap_or(50);
-    let offset = (page - 1) * per_page;
-
-    let total_count = coll_info.num_documents as usize;
-    let total_pages = (total_count + per_page - 1) / per_page;
-
-    let docs = db
-        .list_documents(&name, per_page, offset)
-        .unwrap_or_default();
-
-    let documents: Vec<DocumentSummary> = docs
-        .into_iter()
-        .map(|doc| {
-            let label = doc
-                .data
-                .get("name")
-                .or_else(|| doc.data.get("label"))
-                .or_else(|| doc.data.get("title"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(&doc.id)
-                .to_string();
-
-            let doc_type = doc
-                .data
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown")
-                .to_string();
-
-            DocumentSummary {
-                id: doc.id,
-                label,
-                doc_type,
-            }
-        })
-        .collect();
-
-    let has_temporal = db.has_temporal(&name).unwrap_or(false);
-    let snapshot_count = if has_temporal {
-        db.list_snapshots(&name, None, 1000, 0)
-            .map(|s| s.len())
-            .unwrap_or(0)
-    } else {
-        0
-    };
-
-    CollectionDetailTemplate {
-        base: BaseContext::default(),
-        collection: CollectionInfo {
-            name,
-            document_count: total_count,
-            has_temporal,
-            snapshot_count,
-        },
-        documents,
-        page,
-        total_pages,
-    }
-    .into_response()
-}
-
-async fn visualizer_page(State(state): State<AppState>) -> impl IntoResponse {
-    // Get first available collection with temporal data
-    let db = state.db.lock();
-    let collection = db
-        .list_collections()
-        .unwrap_or_default()
-        .into_iter()
-        .find(|c| db.has_temporal(&c.name).unwrap_or(false))
-        .map(|c| c.name)
-        .unwrap_or_default();
-
-    VisualizerTemplate {
-        collection,
-        llm_enabled: state.llm.is_ready(),
-    }
-}
-
-async fn visualizer_with_collection(
-    State(state): State<AppState>,
-    Path(collection): Path<String>,
-) -> impl IntoResponse {
-    VisualizerTemplate {
-        collection,
-        llm_enabled: state.llm.is_ready(),
-    }
 }
 
 /// API endpoint that returns visualizer data as JSON
@@ -1636,161 +1460,6 @@ Be thorough but concise."#,
     }));
 
     Sse::new(stream).into_response()
-}
-
-async fn tokens_page(State(state): State<AppState>) -> impl IntoResponse {
-    let tokens: Vec<TokenDisplay> = state
-        .auth
-        .token_manager
-        .list()
-        .into_iter()
-        .map(token_to_display)
-        .collect();
-
-    TokensTemplate {
-        base: BaseContext::default(),
-        tokens,
-    }
-}
-
-// === HTMX Partial Handlers ===
-
-async fn partial_documents(
-    State(state): State<AppState>,
-    Path(collection): Path<String>,
-    Query(query): Query<PaginationQuery>,
-) -> Response {
-    let db = state.db.lock();
-
-    // Verify collection exists
-    if db.get_collection(&collection).is_err() {
-        return Html("<div class=\"text-red-400\">Collection not found</div>".to_string()).into_response();
-    }
-
-    let per_page = query.per_page.unwrap_or(50);
-    let offset = (query.page.unwrap_or(1) - 1) * per_page;
-
-    let docs = db.list_documents(&collection, per_page, offset).unwrap_or_default();
-
-    let documents: Vec<DocumentSummary> = docs
-        .into_iter()
-        .map(|doc| {
-            let label = doc
-                .data
-                .get("name")
-                .or_else(|| doc.data.get("label"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(&doc.id)
-                .to_string();
-
-            let doc_type = doc
-                .data
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown")
-                .to_string();
-
-            DocumentSummary {
-                id: doc.id,
-                label,
-                doc_type,
-            }
-        })
-        .collect();
-
-    DocumentListPartial {
-        documents,
-        collection,
-    }.into_response()
-}
-
-async fn partial_document_detail(
-    State(state): State<AppState>,
-    Path((collection, id)): Path<(String, String)>,
-) -> impl IntoResponse {
-    let db = state.db.lock();
-
-    let doc = match db.get_document(&collection, &id) {
-        Ok(d) => d,
-        Err(_) => return Html("<div class=\"text-red-400\">Document not found</div>".to_string()),
-    };
-
-    let doc_type = doc
-        .data
-        .get("type")
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown")
-        .to_string();
-
-    let json = serde_json::to_string_pretty(&doc.data).unwrap_or_default();
-
-    DocumentDetailPartial {
-        id,
-        doc_type,
-        json,
-        collection,
-    }
-    .to_string()
-    .into()
-}
-
-#[derive(Deserialize)]
-struct SearchQuery {
-    q: String,
-}
-
-async fn partial_search(
-    State(state): State<AppState>,
-    Path(collection): Path<String>,
-    Query(query): Query<SearchQuery>,
-) -> Response {
-    let db = state.db.lock();
-
-    let options = branedb_core::SearchOptions {
-        limit: Some(50),
-        ..Default::default()
-    };
-
-    let result = match db.search(&collection, &query.q, options) {
-        Ok(r) => r,
-        Err(_) => {
-            return Html("<div class=\"text-red-400\">Search failed</div>".to_string()).into_response();
-        }
-    };
-
-    let documents: Vec<DocumentSummary> = result
-        .hits
-        .into_iter()
-        .map(|hit| {
-            let label = hit
-                .document
-                .get("name")
-                .or_else(|| hit.document.get("label"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(&hit.id)
-                .to_string();
-
-            let doc_type = hit
-                .document
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown")
-                .to_string();
-
-            DocumentSummary {
-                id: hit.id,
-                label,
-                doc_type,
-            }
-        })
-        .collect();
-
-    SearchResultsPartial {
-        documents,
-        collection,
-        query: query.q,
-        found: result.found,
-    }.into_response()
 }
 
 // === Token Management API ===

@@ -253,12 +253,13 @@ async fn main() {
     let mut app = api_routes;
 
     if admin_ui_enabled {
+        // The admin UI is the Vue SPA at /ui. The /admin router now only serves
+        // the JSON data API (/admin/api/*) and redirects its old page routes to
+        // /ui (its `/` route handles /admin/).
         app = app.nest("/admin", admin::router());
-        println!("Admin UI enabled at /admin");
 
-        // New Vue SPA (served from ui/dist), mounted in parallel at /ui during the
-        // migration from the server-rendered admin. SPA client-routing falls back
-        // to index.html. Replaces /admin once the SPA reaches parity.
+        // Serve the built Vue SPA from ui/dist at /ui, with index.html fallback
+        // for client-side routing. BRANEDB_UI_DIR overrides the path.
         let ui_dir = std::env::var("BRANEDB_UI_DIR").unwrap_or_else(|_| "ui/dist".to_string());
         if std::path::Path::new(&ui_dir).join("index.html").exists() {
             let index_path = format!("{}/index.html", ui_dir);
@@ -267,9 +268,9 @@ async fn main() {
                 tower_http::services::ServeDir::new(&ui_dir)
                     .fallback(tower_http::services::ServeFile::new(index_path)),
             );
-            println!("Vue SPA enabled at /ui (from {})", ui_dir);
+            println!("Admin UI (Vue SPA) enabled at /ui");
         } else {
-            println!("Vue SPA not built (run `npm run build` in ui/); /ui disabled");
+            println!("Admin UI not built (run `npm run build` in ui/); /ui disabled");
         }
     }
 

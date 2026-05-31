@@ -198,9 +198,10 @@
     /* Navigation arrows */
     .nav-arrow {
       position: absolute;
-      /* Sit higher than vertical-center so the left arrow clears the search panel. */
-      top: 38%;
-      transform: translateY(-50%);
+      /* Anchored near the top, out of the bottom-left search panel's growth zone
+         (the panel is fixed to the bottom and grows upward with results, so a
+         vertically-centered left arrow would get covered). */
+      top: 90px;
       width: 50px;
       height: 50px;
       background: rgba(48, 54, 61, 0.8);
@@ -1391,6 +1392,10 @@
       padding: 24px;
       width: 480px;
       z-index: 300;
+      /* Don't grow without bound as results accumulate — scroll instead, so the
+         panel can't expand up into the nav arrows. */
+      max-height: calc(100vh - 180px);
+      overflow-y: auto;
     }
 
     #search-panel label {

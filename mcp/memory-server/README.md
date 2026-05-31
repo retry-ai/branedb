@@ -11,9 +11,31 @@ This is the v1 "prove the loop" surface. It's backed by a running
 
 | Tool | What it does |
 |---|---|
-| `remember(content, tags?)` | Store a distilled fact / decision / preference. |
-| `recall(query, limit?)` | Retrieve relevant memories (full-text over content). |
+| `remember(content, tags?)` | Store a distilled fact / decision / preference (and embed it). |
+| `recall(query, limit?, mode?)` | Retrieve relevant memories. `mode`: `semantic` (default, by meaning), `text` (keyword), or `hybrid`. |
 | `checkpoint(label?)` | Commit a snapshot of the session (session = snapshot). |
+
+## Semantic recall (local, free)
+
+`recall` defaults to **semantic** search — it matches memories by *meaning*, not
+just shared words. Embeddings are generated **locally** via
+[Transformers.js](https://github.com/huggingface/transformers.js) (ONNX, CPU):
+no API key, no separate service. The default model
+(`Xenova/bge-small-en-v1.5`, 384-dim) is **downloaded once on first use**
+(~130 MB) then cached and run fully offline.
+
+- `remember` embeds each memory and stores the vector in BraneDB (BYOE).
+- `recall` embeds the query and vector-searches; `mode: "text"` forces keyword
+  search, `mode: "hybrid"` merges both.
+- **Graceful fallback:** if the model can't load (e.g. offline on the very first
+  run), memories are still stored and `recall` falls back to full-text — semantic
+  activates once the model is available.
+
+Swap the model with `BRANEDB_EMBED_MODEL` (bring-your-own). **Caveat:** all
+memories in a collection must share embedding dimension, so switching to a
+different-dim model (e.g. `EmbeddingGemma`, 768) means re-embedding existing
+memories. `bge-small-en-v1.5` and `all-MiniLM-L6-v2` are both 384-dim and
+interchangeable.
 
 ## Prerequisites
 
@@ -81,15 +103,19 @@ the results.
 |---|---|---|
 | `BRANEDB_URL` | `http://localhost:8108` | BraneDB REST base URL |
 | `BRANEDB_MEMORY_COLLECTION` | `memory` | Collection used for memories |
+| `BRANEDB_EMBED_MODEL` | `Xenova/bge-small-en-v1.5` | Local embedding model (Transformers.js) |
+| `BRANEDB_EMBED_QUERY_PREFIX` | bge retrieval instruction | Prepended to queries; set `""` to disable |
 
-## Known limitations (v1)
+## Status / next steps
 
-- **Recall is lexical, not semantic.** BraneDB's FTS treats the query as a
-  literal phrase, so `recall` matches phrases/substrings present in the stored
-  content — not concepts. ("flaky test" matches; "language preference" won't
-  match a memory that says "prefers… lang".) The next iteration adds **semantic
-  recall via embeddings** (BraneDB already supports bring-your-own-embeddings),
-  plus generated **session/topic reports** as the cheap "surface" the agent
-  reads before drilling into the raw "bulk" — the BraneDB memory model proper.
-- One logical session per server process; `checkpoint` snapshots it. Automatic
-  per-session consolidation reports are the next step.
+- **Semantic recall is in** (local embeddings, default `bge-small-en-v1.5`).
+  Memories are matched by meaning; `mode: "text"`/`"hybrid"` are available.
+- **First-run download:** the embedding model is fetched from the HF hub the
+  first time you `remember`/`recall` (~130 MB), then cached and run offline. If
+  you're offline on that first run, recall degrades to full-text until the model
+  is available.
+- **Next:** generated **session/topic reports** as the cheap "surface" the agent
+  reads before drilling into the raw "bulk" — the consolidation layer (the diffs
+  between `checkpoint`s are the input), with bring-your-own-model so it can run
+  on a small local model too.
+- One logical session per server process; `checkpoint` snapshots it.

@@ -24,6 +24,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { embedDocument, embedQuery, EMBED_MODEL } from "./embed.mjs";
 
 const BRANEDB_URL = (process.env.BRANEDB_URL || "http://localhost:8108").replace(/\/$/, "");
 const COLLECTION = process.env.BRANEDB_MEMORY_COLLECTION || "memory";
@@ -104,6 +105,37 @@ function fail(text) {
   return { content: [{ type: "text", text }], isError: true };
 }
 
+// --- recall backends -------------------------------------------------------
+
+// Lexical full-text recall (shared tokens, BM25-ranked).
+async function textSearch(query, n) {
+  const res = await api(
+    `/collections/${COLLECTION}/documents/search?q=${encodeURIComponent(query)}&per_page=${n}`
+  );
+  return res.hits || [];
+}
+
+// Semantic recall: embed the query locally, then vector-search.
+async function semanticSearch(query, n) {
+  const embedding = await embedQuery(query);
+  const res = await api(`/collections/${COLLECTION}/search/semantic`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ embedding, k: n }),
+  });
+  return res.hits || [];
+}
+
+function formatHits(query, hits) {
+  if (!hits.length) return `No memories found for "${query}".`;
+  const lines = hits.map((h) => {
+    const d = h.document || {};
+    const tags = Array.isArray(d.tags) && d.tags.length ? ` [${d.tags.join(", ")}]` : "";
+    return `- ${d.content ?? "(no content)"}${tags}`;
+  });
+  return `Recalled ${hits.length} memor${hits.length === 1 ? "y" : "ies"} for "${query}":\n${lines.join("\n")}`;
+}
+
 const server = new McpServer({ name: "branedb-memory", version: "0.1.0" });
 
 server.tool(
@@ -130,7 +162,22 @@ server.tool(
           created_at: Math.floor(Date.now() / 1000),
         }),
       });
-      return ok(`Remembered (${id}).`);
+      // Embed for semantic recall. Best-effort: if the local model can't load
+      // (e.g. offline on first run), the memory is still stored and remains
+      // recallable via full-text — semantic just won't cover it until re-embedded.
+      let note = "";
+      try {
+        const embedding = await embedDocument(content);
+        await api(`/collections/${COLLECTION}/embeddings/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ embedding, model_name: EMBED_MODEL }),
+        });
+      } catch (e) {
+        note = " (stored; embedding unavailable, semantic recall limited)";
+        log(`embedding failed for ${id}: ${e.message}`);
+      }
+      return ok(`Remembered (${id})${note}.`);
     } catch (e) {
       return fail(`Could not store memory: ${e.message}`);
     }
@@ -139,27 +186,50 @@ server.tool(
 
 server.tool(
   "recall",
-  "Retrieve memories relevant to a query (full-text search over stored memories). " +
-    "Use this to surface what you've previously learned before answering or acting.",
+  "Retrieve memories relevant to a query. Defaults to semantic search (matches by " +
+    "meaning, not just shared words). Use this to surface what you've previously " +
+    "learned before answering or acting.",
   {
-    query: z.string().describe("What to recall, e.g. 'auth bug' or 'user language preference'."),
+    query: z.string().describe("What to recall, e.g. 'what language does the user like'."),
     limit: z.number().int().min(1).max(50).optional().describe("Max memories to return (default 8)."),
+    mode: z
+      .enum(["semantic", "text", "hybrid"])
+      .optional()
+      .describe("semantic (default, by meaning), text (full-text/keyword), or hybrid (both)."),
   },
-  async ({ query, limit }) => {
+  async ({ query, limit, mode }) => {
     try {
       await ensureReady();
       const n = limit || 8;
-      const res = await api(
-        `/collections/${COLLECTION}/documents/search?q=${encodeURIComponent(query)}&per_page=${n}`
-      );
-      const hits = res.hits || [];
-      if (hits.length === 0) return ok(`No memories found for "${query}".`);
-      const lines = hits.map((h) => {
-        const d = h.document || {};
-        const tags = Array.isArray(d.tags) && d.tags.length ? ` [${d.tags.join(", ")}]` : "";
-        return `- ${d.content ?? "(no content)"}${tags}`;
-      });
-      return ok(`Recalled ${hits.length} memor${hits.length === 1 ? "y" : "ies"} for "${query}":\n${lines.join("\n")}`);
+      const how = mode || "semantic";
+
+      if (how === "text") {
+        return ok(formatHits(query, await textSearch(query, n)));
+      }
+
+      if (how === "hybrid") {
+        let semantic = [];
+        try {
+          semantic = await semanticSearch(query, n);
+        } catch (e) {
+          log(`hybrid: semantic leg failed, using text only: ${e.message}`);
+        }
+        const text = await textSearch(query, n);
+        const seen = new Set(semantic.map((h) => h.id));
+        const merged = [...semantic, ...text.filter((h) => !seen.has(h.id))].slice(0, n);
+        return ok(formatHits(query, merged));
+      }
+
+      // semantic (default), with graceful fallback to full-text if the local
+      // embedding model is unavailable.
+      try {
+        return ok(formatHits(query, await semanticSearch(query, n)));
+      } catch (e) {
+        log(`semantic recall unavailable, falling back to full-text: ${e.message}`);
+        const hits = await textSearch(query, n);
+        const text = formatHits(query, hits);
+        return ok(`(semantic model unavailable — used full-text)\n${text}`);
+      }
     } catch (e) {
       return fail(`Could not recall memories: ${e.message}`);
     }

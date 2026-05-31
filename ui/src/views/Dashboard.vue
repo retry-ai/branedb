@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted } from "vue";
+import { RouterLink } from "vue-router";
 import { api } from "../lib/api.js";
 
 const loading = ref(true);
@@ -73,7 +74,7 @@ onMounted(async () => {
       </thead>
       <tbody>
         <tr v-for="c in collections" :key="c.name">
-          <td>{{ c.name }}</td>
+          <td><RouterLink :to="`/collections/${c.name}`">{{ c.name }}</RouterLink></td>
           <td>{{ c.num_documents }}</td>
           <td>{{ c.hasTemporal ? "yes" : "—" }}</td>
           <td>{{ c.snapshots || "—" }}</td>
@@ -85,8 +86,6 @@ onMounted(async () => {
 
 <style scoped>
 h1 { margin-top: 0; }
-.muted { color: var(--muted); }
-.error { color: #f85149; }
 .stats { display: flex; gap: 16px; margin: 20px 0 32px; }
 .stat {
   background: var(--panel); border: 1px solid var(--border);
@@ -94,10 +93,4 @@ h1 { margin-top: 0; }
 }
 .stat-num { font-size: 28px; font-weight: 700; }
 .stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
-.tbl { width: 100%; border-collapse: collapse; }
-.tbl th, .tbl td {
-  text-align: left; padding: 8px 12px;
-  border-bottom: 1px solid var(--border); font-size: 14px;
-}
-.tbl th { color: var(--muted); font-weight: 600; }
 </style>

@@ -260,7 +260,7 @@ async fn main() {
         // `nest` strips the prefix, so /admin/ becomes "/" inside the router and
         // the SPA root is served there; redirect the bare /admin (no slash) to it.
         app = app
-            .route("/admin", get(|| async { Redirect::permanent("/admin/") }))
+            .route("/admin", get(|| async { Redirect::temporary("/admin/") }))
             .nest("/admin/", admin::router(&ui_dir));
         if std::path::Path::new(&ui_dir).join("index.html").exists() {
             println!("Admin UI enabled at /admin");

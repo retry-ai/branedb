@@ -38,11 +38,11 @@ pub fn router(ui_dir: &str) -> Router<AppState> {
         .route_service("/", ServeFile::new(index_path))
         // Doc-compat: the old /admin/visualize[/:collection] path -> the static
         // visualizer page (which reads ?collection=).
-        .route("/visualize", get(|| async { Redirect::permanent("/admin/visualizer.html") }))
+        .route("/visualize", get(|| async { Redirect::temporary("/admin/visualizer.html") }))
         .route(
             "/visualize/:collection",
             get(|Path(c): Path<String>| async move {
-                Redirect::permanent(&format!("/admin/visualizer.html?collection={}", c))
+                Redirect::temporary(&format!("/admin/visualizer.html?collection={}", c))
             }),
         )
         // Collection management API

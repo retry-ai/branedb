@@ -1,0 +1,202 @@
+#!/usr/bin/env node
+/**
+ * BraneDB Memory — MCP server (prototype)
+ *
+ * Exposes BraneDB as agent memory over the Model Context Protocol, backed by a
+ * running branedb-server (REST). This is the v1 "prove the loop" surface:
+ *
+ *   - remember(content, tags?)  -> store a memory
+ *   - recall(query, limit?)     -> retrieve relevant memories (FTS over content)
+ *   - checkpoint(label?)        -> commit a session snapshot (session = snapshot)
+ *
+ * The surface/bulk model (generated session + community reports as the cheap
+ * "surface", raw memories as the "bulk") layers on top of this later — checkpoint
+ * already plants the session-snapshot seed those reports are generated against.
+ *
+ * Transport: stdio. IMPORTANT: never write to stdout except MCP protocol frames;
+ * all logging goes to stderr.
+ *
+ * Env:
+ *   BRANEDB_URL                 BraneDB REST base URL (default http://localhost:8108)
+ *   BRANEDB_MEMORY_COLLECTION   Collection name (default "memory")
+ */
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+
+const BRANEDB_URL = (process.env.BRANEDB_URL || "http://localhost:8108").replace(/\/$/, "");
+const COLLECTION = process.env.BRANEDB_MEMORY_COLLECTION || "memory";
+
+// One logical session per server process. checkpoint() snapshots this session.
+const SESSION = "s-" + new Date().toISOString().replace(/[:.]/g, "-");
+
+function log(...args) {
+  console.error("[branedb-memory]", ...args);
+}
+
+async function api(path, init) {
+  const res = await fetch(`${BRANEDB_URL}${path}`, init);
+  const text = await res.text();
+  let body;
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch {
+    body = { raw: text };
+  }
+  if (!res.ok) {
+    const msg = body?.message || body?.raw || res.statusText;
+    const err = new Error(`BraneDB ${res.status}: ${msg}`);
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+// Create the memory collection (with a searchable `content` field) and enable
+// temporal, once per process. Memoized so it runs at most once.
+let readyPromise = null;
+function ensureReady() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      try {
+        await api(`/collections/${COLLECTION}`);
+        log(`using existing collection "${COLLECTION}"`);
+        return;
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+      log(`creating collection "${COLLECTION}"`);
+      await api(`/collections`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: COLLECTION,
+          types: {
+            _default: {
+              name: "_default",
+              fields: [
+                { name: "content", type: "string", searchable: true },
+                { name: "tags", type: "array", facet: true },
+                { name: "session", type: "string", sortable: true },
+                { name: "created_at", type: "number", sortable: true },
+              ],
+            },
+          },
+          default_type: "_default",
+        }),
+      });
+      // Enable temporal so checkpoints (session snapshots) work.
+      await api(`/collections/${COLLECTION}/temporal`, { method: "POST" });
+      log(`collection "${COLLECTION}" ready (temporal enabled)`);
+    })().catch((e) => {
+      readyPromise = null; // allow retry on next call
+      throw e;
+    });
+  }
+  return readyPromise;
+}
+
+function ok(text) {
+  return { content: [{ type: "text", text }] };
+}
+function fail(text) {
+  return { content: [{ type: "text", text }], isError: true };
+}
+
+const server = new McpServer({ name: "branedb-memory", version: "0.1.0" });
+
+server.tool(
+  "remember",
+  "Store a memory for later recall across sessions. Pass a single distilled fact, " +
+    "decision, preference, or outcome as `content` (not raw transcript). Optional " +
+    "`tags` help organize memories.",
+  {
+    content: z.string().describe("The memory to store: a concise fact, decision, or preference."),
+    tags: z.array(z.string()).optional().describe("Optional tags, e.g. ['preference','auth']."),
+  },
+  async ({ content, tags }) => {
+    try {
+      await ensureReady();
+      const id = `mem:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await api(`/collections/${COLLECTION}/documents`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id,
+          content,
+          tags: tags || [],
+          session: SESSION,
+          created_at: Math.floor(Date.now() / 1000),
+        }),
+      });
+      return ok(`Remembered (${id}).`);
+    } catch (e) {
+      return fail(`Could not store memory: ${e.message}`);
+    }
+  }
+);
+
+server.tool(
+  "recall",
+  "Retrieve memories relevant to a query (full-text search over stored memories). " +
+    "Use this to surface what you've previously learned before answering or acting.",
+  {
+    query: z.string().describe("What to recall, e.g. 'auth bug' or 'user language preference'."),
+    limit: z.number().int().min(1).max(50).optional().describe("Max memories to return (default 8)."),
+  },
+  async ({ query, limit }) => {
+    try {
+      await ensureReady();
+      const n = limit || 8;
+      const res = await api(
+        `/collections/${COLLECTION}/documents/search?q=${encodeURIComponent(query)}&per_page=${n}`
+      );
+      const hits = res.hits || [];
+      if (hits.length === 0) return ok(`No memories found for "${query}".`);
+      const lines = hits.map((h) => {
+        const d = h.document || {};
+        const tags = Array.isArray(d.tags) && d.tags.length ? ` [${d.tags.join(", ")}]` : "";
+        return `- ${d.content ?? "(no content)"}${tags}`;
+      });
+      return ok(`Recalled ${hits.length} memor${hits.length === 1 ? "y" : "ies"} for "${query}":\n${lines.join("\n")}`);
+    } catch (e) {
+      return fail(`Could not recall memories: ${e.message}`);
+    }
+  }
+);
+
+server.tool(
+  "checkpoint",
+  "Commit a snapshot of memory for the current session. Use at the end of a session " +
+    "(or a meaningful milestone) to mark a point you can later diff and summarize.",
+  {
+    label: z.string().optional().describe("Optional human label for the checkpoint."),
+  },
+  async ({ label }) => {
+    try {
+      await ensureReady();
+      const name = label || `${SESSION}`;
+      const res = await api(`/collections/${COLLECTION}/snapshots`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      return ok(`Checkpoint committed: ${res.snapshot_id || "(ok)"} ("${name}").`);
+    } catch (e) {
+      return fail(`Could not checkpoint: ${e.message}`);
+    }
+  }
+);
+
+async function main() {
+  log(`BraneDB=${BRANEDB_URL} collection=${COLLECTION} session=${SESSION}`);
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  log("MCP server ready on stdio");
+}
+
+main().catch((e) => {
+  log("fatal:", e.message);
+  process.exit(1);
+});

@@ -1,0 +1,17 @@
+{
+  "name": "branedb-memory-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server exposing BraneDB as agent memory (remember / recall / checkpoint)",
+  "bin": {
+    "branedb-memory-mcp": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^3.23.0"
+  }
+}

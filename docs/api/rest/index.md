@@ -528,23 +528,37 @@ Delete an embedding for an entity.
 
 ### POST /collections/:collection/search/semantic
 
-Search by vector similarity using cosine distance.
+Search by vector similarity using cosine distance. Provide **either** a `query`
+string (the server embeds it with the configured provider — recommended) **or** a
+precomputed `embedding` vector (BYOE).
 
-**Request:**
+**Request (query text — server embeds it):**
 
 ```json
 {
-  "embedding": [0.123, -0.456, 0.789, ...],
+  "query": "fintech startup",
   "k": 10,
   "filter_by": "type:company"
 }
 ```
 
+**Request (BYOE — your own vector):**
+
+```json
+{
+  "embedding": [0.123, -0.456, 0.789, ...],
+  "k": 10
+}
+```
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `embedding` | number[] | required | Query vector (same dimensions as stored embeddings) |
+| `query` | string | — | Query text; embedded server-side (query-kind). Requires an [embedding provider](/concepts/providers). |
+| `embedding` | number[] | — | Precomputed query vector (same dimensions as stored embeddings). |
 | `k` | number | 10 | Number of results to return |
 | `filter_by` | string | none | Filter expression (same syntax as FTS search) |
+
+Exactly one of `query` or `embedding` is required.
 
 **Response:**
 
@@ -1124,6 +1138,56 @@ Set a report for a delta.
 ### GET /collections/:collection/delta/:from/:to/reports/:report_type
 
 Get a specific report for a delta.
+
+### Generated reports
+
+The endpoints above *store* reports you supply. BraneDB can also **generate**
+them with the configured [generation provider](/concepts/providers) (local
+Ollama/llama.cpp or any OpenAI-compatible API) and store the result. These power
+the agent-memory "surface" (session and topic summaries) and require a generation
+provider to be configured; otherwise they return an error.
+
+#### POST /collections/:collection/delta/:from_snapshot/:to_snapshot/generate-report
+
+Generate and store a **delta (session) report** — a prose summary of what was
+created, modified, or removed between the two snapshots. Stored as the delta's
+`summary` report.
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "kind": "delta",
+  "summary": "Two memories were added about project Atlas: a CSV import BOM bug and its utf-8-sig fix.",
+  "from": "snap_a39…",
+  "to": "snap_4c6…"
+}
+```
+
+#### POST /collections/:collection/snapshots/:snapshot_id/generate-topic-report
+
+Generate and store a **community (topic) report** — a consolidated summary of all
+memories under a tag/topic (gathered via a 1-hop graph expansion from the tag
+node). Stored as the snapshot report `topic:<topic>`.
+
+**Request:**
+
+```json
+{ "topic": "auth" }
+```
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "kind": "community",
+  "topic": "auth",
+  "memory_count": 2,
+  "summary": "Auth uses JWT tokens with a refresh endpoint at /api/refresh."
+}
+```
 
 ---
 

@@ -20,7 +20,12 @@ async function http(path, init) {
 const json = (method, path, data) =>
   http(path, {
     method,
-    headers: { "content-type": "application/json" },
+    // X-Requested-With satisfies the admin CSRF check on all mutating verbs —
+    // notably DELETE requests, which carry no JSON body/Content-Type.
+    headers: {
+      "content-type": "application/json",
+      "x-requested-with": "XMLHttpRequest",
+    },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
 
@@ -46,6 +51,14 @@ export const api = {
   // Documents (write). The admin endpoint flattens the body: { id, ...dataFields }.
   createDocument: (name, id, data) =>
     json("POST", `/admin/api/collections/${enc(name)}/documents`, { id, ...data }),
+  deleteDocument: (name, id) =>
+    json("DELETE", `/admin/api/collections/${enc(name)}/documents/${enc(id)}`),
+  importDocuments: (name, documents, action = "upsert") =>
+    json("POST", `/collections/${enc(name)}/documents/import`, { documents, action }),
+
+  // Schema / maintenance
+  getSchema: (name) => http(`/admin/api/collections/${enc(name)}/schema`),
+  reindex: (name) => json("POST", `/admin/api/collections/${enc(name)}/reindex`),
 
   // Tokens
   listTokens: () => http("/admin/api/tokens"),

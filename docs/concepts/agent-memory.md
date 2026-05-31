@@ -81,7 +81,8 @@ Then register it in your MCP host. For Claude Desktop
 
 ## Observability
 
-The admin visualizer (`/admin/visualize/<collection>`) renders memory as a graph:
-tag hubs connect related memories, the timeline shows your checkpoints, the diff
-panel shows what changed, and the inspector shows the generated session and topic
-summaries — so you can *see* what your agent knows and how it evolved.
+The [admin visualizer](/getting-started/admin-ui) (`/admin/visualize/<collection>`)
+renders memory as a graph: tag hubs connect related memories, the timeline shows
+your checkpoints, the diff panel shows what changed, and the inspector shows the
+generated session and topic summaries — so you can *see* what your agent knows
+and how it evolved.

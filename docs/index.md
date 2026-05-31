@@ -70,6 +70,9 @@ const top = db.topByPagerank('entities', 10);
   ::card{title="REST API" icon="i-heroicons-globe-alt" to="/getting-started/rest-api"}
   Run the server for HTTP access.
   ::
+  ::card{title="Admin UI" icon="i-heroicons-window" to="/getting-started/admin-ui"}
+  Web admin and temporal graph visualizer.
+  ::
 ::
 
 ## Core Concepts

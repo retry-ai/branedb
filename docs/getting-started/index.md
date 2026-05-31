@@ -37,3 +37,9 @@ branedb ./data.db 8108
 ```
 
 [REST API Quick Start →](/getting-started/rest-api)
+
+## Admin UI
+
+A web admin UI and temporal graph visualizer, served by the server at `/admin`.
+
+[Admin UI →](/getting-started/admin-ui)

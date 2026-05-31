@@ -42,6 +42,10 @@ use branedb_core::{Brane, Document, CollectionSchema};
 
 ### Server (REST + admin UI)
 ```bash
+# Build the admin UI (Vue SPA), once:
+cd ui && npm install && npm run build && cd ..
+
+# Run the server (serves the REST API + admin UI):
 cargo run -p branedb-server -- ./data.db 8108
 # admin UI at http://localhost:8108/admin
 ```
@@ -97,7 +101,8 @@ model — your choice, via config. See [`mcp/memory-server`](mcp/memory-server/)
 ## Documentation
 
 - Getting started: [Node.js](docs/getting-started/nodejs.md) ·
-  [Rust](docs/getting-started/rust.md) · [REST API](docs/getting-started/rest-api.md)
+  [Rust](docs/getting-started/rust.md) · [REST API](docs/getting-started/rest-api.md) ·
+  [Admin UI](docs/getting-started/admin-ui.md)
 - [Core concepts](docs/concepts/index.md) · [Path patterns](docs/concepts/path-patterns.md)
 - [Filter syntax](docs/reference/filter-syntax.md) · [REST API reference](docs/api/rest/index.md)
 - [Embeddings & generation providers](docs/concepts/providers.md) ·

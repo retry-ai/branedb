@@ -258,13 +258,30 @@ server.tool(
 server.tool(
   "checkpoint",
   "Commit a snapshot of memory for the current session. Use at the end of a session " +
-    "(or a meaningful milestone) to mark a point you can later diff and summarize.",
+    "(or a meaningful milestone). This also generates a short summary of what changed " +
+    "since the previous checkpoint (when a generation model is configured), which " +
+    "becomes part of the recallable 'surface'.",
   {
     label: z.string().optional().describe("Optional human label for the checkpoint."),
   },
   async ({ label }) => {
     try {
       const name = label || `${SESSION}`;
+
+      // Find the current HEAD (becomes the "from" of the session delta) before
+      // committing the new snapshot.
+      let prevId = null;
+      try {
+        const snaps = await withReady(() => api(`/collections/${COLLECTION}/snapshots`));
+        if (Array.isArray(snaps) && snaps.length) {
+          // Snapshots are returned newest-first or oldest-first depending on store;
+          // pick the most recent by created_at.
+          prevId = snaps.reduce((a, b) => ((b.created_at ?? 0) > (a.created_at ?? 0) ? b : a)).id;
+        }
+      } catch {
+        /* no prior snapshot */
+      }
+
       const res = await withReady(() =>
         api(`/collections/${COLLECTION}/snapshots`, {
           method: "POST",
@@ -272,7 +289,24 @@ server.tool(
           body: JSON.stringify({ name }),
         })
       );
-      return ok(`Checkpoint committed: ${res.snapshot_id || "(ok)"} ("${name}").`);
+      const newId = res.snapshot_id;
+
+      // Auto-generate the session (delta) report from prev -> new. Best-effort:
+      // if no generation model is configured, the checkpoint still succeeds.
+      let summaryNote = "";
+      if (prevId && newId) {
+        try {
+          const rep = await api(
+            `/collections/${COLLECTION}/delta/${prevId}/${newId}/generate-report`,
+            { method: "POST" }
+          );
+          if (rep && rep.summary) summaryNote = `\nSession summary: ${rep.summary}`;
+        } catch (e) {
+          log(`session report generation skipped: ${e.message}`);
+        }
+      }
+
+      return ok(`Checkpoint committed: ${newId || "(ok)"} ("${name}").${summaryNote}`);
     } catch (e) {
       return fail(`Could not checkpoint: ${e.message}`);
     }

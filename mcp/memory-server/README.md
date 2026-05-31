@@ -13,7 +13,18 @@ This is the v1 "prove the loop" surface. It's backed by a running
 |---|---|
 | `remember(content, tags?)` | Store a distilled fact / decision / preference (and embed it). |
 | `recall(query, limit?, mode?)` | Retrieve relevant memories. `mode`: `semantic` (default, by meaning), `text` (keyword), or `hybrid`. |
-| `checkpoint(label?)` | Commit a snapshot of the session (session = snapshot). |
+| `checkpoint(label?)` | Commit a session snapshot **and** generate a summary of what changed since the previous checkpoint (when a generation model is configured). |
+
+## Reports (the recallable "surface")
+
+`checkpoint` automatically generates a **session summary** (a delta report
+between the previous and new snapshot: what was learned / revised / removed),
+stored on the snapshot delta. **Topic/community reports** (a synthesis of all
+memories under a tag) can be generated server-side too. Both are produced by the
+server's **generation** service — OpenAI-compatible, so local Ollama/llama.cpp by
+default or a cloud model, configured on the server (`BRANEDB_GEN_BASE_URL`,
+`BRANEDB_GEN_MODEL`, `BRANEDB_GEN_API_KEY`). If no generation model is
+configured, `checkpoint` still works; it just skips the summary.
 
 ## Semantic recall
 

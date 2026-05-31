@@ -21,12 +21,15 @@ mod admin;
 mod auth;
 mod csrf;
 mod embeddings;
+mod generation;
 mod llm;
 mod rate_limit;
+mod reports;
 
 use auth::{AdminAuth, AuthState};
 use csrf::csrf_protection_layer;
 use embeddings::EmbeddingService;
+use generation::GenerationService;
 use llm::LlmConfig;
 use rate_limit::{RateLimitConfig, RateLimitState};
 
@@ -37,6 +40,7 @@ pub struct AppState {
     pub auth: AuthState,
     pub llm: LlmConfig,
     pub embeddings: Option<EmbeddingService>,
+    pub generation: Option<GenerationService>,
 }
 
 #[tokio::main]
@@ -91,11 +95,29 @@ async fn main() {
         );
     }
 
+    // Initialize the generation service (for memory reports). OpenAI-compatible:
+    // local Ollama/llama.cpp or a cloud provider.
+    let generation_service = GenerationService::try_from_env();
+    if let Some(ref svc) = generation_service {
+        println!(
+            "Generation service enabled (model: {}, endpoint: {})",
+            svc.model(),
+            svc.base_url()
+        );
+    } else {
+        println!(
+            "Generation service disabled. Set BRANEDB_GEN_BASE_URL (e.g. \
+             http://localhost:11434/v1 for Ollama) or an API key to enable \
+             memory reports (session/topic summaries)."
+        );
+    }
+
     let state = AppState {
         db: Arc::new(Mutex::new(db)),
         auth: auth_state.clone(),
         llm: llm_config,
         embeddings: embedding_service,
+        generation: generation_service,
     };
 
     // Build API routes
@@ -215,6 +237,16 @@ async fn main() {
         .route(
             "/collections/:collection/graph/expand-with-history",
             post(expand_with_history),
+        )
+        // Report generation (LLM "surface" over memory): generate + store a
+        // delta (session) report, or a community (topic) report.
+        .route(
+            "/collections/:collection/delta/:from_snapshot/:to_snapshot/generate-report",
+            post(generate_delta_report_handler),
+        )
+        .route(
+            "/collections/:collection/snapshots/:snapshot_id/generate-topic-report",
+            post(generate_topic_report_handler),
         );
 
     // Build full app with optional admin UI
@@ -1176,4 +1208,92 @@ async fn list_delta_reports(
     let db = state.db.lock();
     let reports = db.list_delta_reports(&collection, &from_snapshot, &to_snapshot)?;
     Ok(Json(json!(reports)))
+}
+
+// ===== Report generation (LLM surface over memory) =====
+
+fn require_generation(state: &AppState) -> Result<&GenerationService, AppError> {
+    state.generation.as_ref().ok_or_else(|| {
+        AppError(branedb_core::Error::InvalidOperation(
+            "Generation service not configured. Set BRANEDB_GEN_BASE_URL (e.g. \
+             http://localhost:11434/v1 for Ollama) or an API key to enable reports."
+                .into(),
+        ))
+    })
+}
+
+/// Generate + store a delta (session) report between two snapshots.
+async fn generate_delta_report_handler(
+    State(state): State<AppState>,
+    Path((collection, from_snapshot, to_snapshot)): Path<(String, String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let gen = require_generation(&state)?.clone();
+    let summary =
+        reports::generate_delta_report(&state.db, &gen, &collection, &from_snapshot, &to_snapshot)
+            .await
+            .map_err(|e| AppError(branedb_core::Error::InvalidOperation(e)))?;
+    Ok(Json(reports::report_response(
+        &summary,
+        "delta",
+        json!({ "from": from_snapshot, "to": to_snapshot }),
+    )))
+}
+
+#[derive(Deserialize)]
+struct TopicReportBody {
+    /// The topic/tag to consolidate (e.g. "auth").
+    topic: String,
+}
+
+/// Generate + store a community (topic) report for a tag at a snapshot.
+async fn generate_topic_report_handler(
+    State(state): State<AppState>,
+    Path((collection, snapshot_id)): Path<(String, String)>,
+    Json(body): Json<TopicReportBody>,
+) -> Result<Json<Value>, AppError> {
+    let gen = require_generation(&state)?.clone();
+
+    // Gather memories linked to the topic/tag node. Edges are auto-extracted from
+    // the `tags` array (stored memory -> tag), so a 1-hop bidirectional expansion
+    // from the tag node surfaces its memories.
+    let memories: Vec<String> = {
+        let db = state.db.lock();
+        let opts = ExpandOptions {
+            depth: 1,
+            edge_types: None,
+            max_nodes: Some(200),
+        };
+        match db.expand(&collection, &[body.topic.clone()], opts) {
+            Ok(subgraph) => subgraph
+                .nodes
+                .into_iter()
+                .filter(|n| n.id != body.topic) // exclude the tag node itself
+                .filter_map(|n| {
+                    n.document
+                        .as_ref()
+                        .and_then(|d| d.get("content"))
+                        .and_then(|c| c.as_str())
+                        .map(|s| s.to_string())
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    };
+
+    let summary = reports::generate_community_report(
+        &state.db,
+        &gen,
+        &collection,
+        &snapshot_id,
+        &body.topic,
+        &memories,
+    )
+    .await
+    .map_err(|e| AppError(branedb_core::Error::InvalidOperation(e)))?;
+
+    Ok(Json(reports::report_response(
+        &summary,
+        "community",
+        json!({ "topic": body.topic, "memory_count": memories.len() }),
+    )))
 }

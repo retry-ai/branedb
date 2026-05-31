@@ -1379,6 +1379,54 @@
       margin: 6px 0 12px;
     }
 
+    .mode-badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 10px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .mode-idle { background: #21262d; color: #8b949e; }
+    .mode-semantic { background: #133a2a; color: #3fb950; }
+    .mode-text { background: #1c2733; color: #58a6ff; }
+
+    #search-results-list {
+      margin: 10px 0;
+      max-height: 240px;
+      overflow-y: auto;
+      border: 1px solid #21262d;
+      border-radius: 6px;
+    }
+    .result-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-bottom: 1px solid #21262d;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .result-row:last-child { border-bottom: none; }
+    .result-row:hover { background: #161b22; }
+    .result-row.below-threshold { opacity: 0.4; }
+    .result-score {
+      flex: 0 0 auto;
+      font-variant-numeric: tabular-nums;
+      color: #8b949e;
+      min-width: 34px;
+    }
+    .result-content {
+      flex: 1 1 auto;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #c9d1d9;
+    }
+
     .search-options {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -2238,8 +2286,18 @@
         <label id="search-input-label">Search</label>
         <input type="text" id="search" placeholder="Start typing..." />
         <div id="search-mode-note">
-          <small style="color: #8b949e;">Semantic search (by meaning) when embeddings are available, otherwise full-text.</small>
+          <small>
+            <span id="search-mode-badge" class="mode-badge mode-idle">ready</span>
+            <span style="color:#8b949e;">Semantic (by meaning) when embeddings are available, else full-text.</span>
+          </small>
         </div>
+        <div class="option-group" id="min-sim-group" style="display:none; margin-top:8px;">
+          <label>Min similarity: <span id="min-sim-val">0.30</span></label>
+          <input type="range" id="min-sim" min="0" max="0.95" step="0.05" value="0.30"
+                 style="width:100%;" oninput="document.getElementById('min-sim-val').textContent = (+this.value).toFixed(2)" />
+          <small style="color:#8b949e;">Hide semantic matches below this score (kNN has no natural cutoff).</small>
+        </div>
+        <div id="search-results-list" style="display:none;"></div>
         <div class="search-options">
           <div class="option-group">
             <label>Filter by type</label>
@@ -2852,6 +2910,57 @@
     // ========== SEARCH MODE ==========
     // No toggle: search tries semantic (by meaning) and transparently falls
     // back to full-text when no embedding service is configured/reachable.
+
+    function updateSearchModeBadge(mode) {
+      const badge = document.getElementById('search-mode-badge');
+      if (!badge) return;
+      badge.classList.remove('mode-idle', 'mode-semantic', 'mode-text');
+      if (mode === 'semantic') {
+        badge.textContent = 'semantic';
+        badge.classList.add('mode-semantic');
+      } else {
+        badge.textContent = 'full-text';
+        badge.classList.add('mode-text');
+      }
+    }
+
+    // Ranked, scored list of the actual matches — the interpretable readout the
+    // graph can't give (graph shows topology, not rank). Clicking focuses a node.
+    function renderResultsList(hits, mode) {
+      const box = document.getElementById('search-results-list');
+      if (!box) return;
+      if (!hits || hits.length === 0) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+      box.style.display = 'block';
+      box.innerHTML = hits.map(h => {
+        const doc = h.document || {};
+        const text = (doc.content ?? doc.name ?? h.id ?? '').toString();
+        const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const score = (mode === 'semantic' && typeof h.score === 'number')
+          ? h.score.toFixed(2) : '–';
+        const idAttr = (h.id || '').replace(/"/g, '&quot;');
+        return `<div class="result-row" title="${safe}" onclick="focusSearchNode('${idAttr}')">`
+             + `<span class="result-score">${score}</span>`
+             + `<span class="result-content">${safe}</span></div>`;
+      }).join('');
+    }
+
+    // Select a node from the results list by exact id (uses the D3 node selection).
+    function focusSearchNode(id) {
+      if (!id) return;
+      let el = null;
+      d3.selectAll('.node').each(function (d) {
+        if (!el && d && d.id === id) el = this;
+      });
+      if (el) {
+        document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
+        el.classList.add('selected');
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
 
     // Node type colors for visualization
     const typeColors = {
@@ -3901,12 +4010,31 @@
 
       console.log('[Search] returned', searchHits.length, 'hits for query:', query, '(', usedMode, ')');
 
+      // Reflect the mode that actually ran, and show the min-similarity control
+      // only for semantic (kNN has no natural cutoff, unlike full-text).
+      updateSearchModeBadge(usedMode);
+      document.getElementById('min-sim-group').style.display =
+        usedMode === 'semantic' ? 'block' : 'none';
+
+      // For semantic results, drop the low-similarity tail below the threshold so
+      // the graph isn't flooded with near-random matches. Full-text hits have no
+      // comparable score, so they're never thresholded.
+      let minSim = 0;
+      if (usedMode === 'semantic') {
+        minSim = parseFloat(document.getElementById('min-sim').value) || 0;
+        searchHits = searchHits.filter(h => (h.score ?? 1) >= minSim);
+      }
+
+      // Render the ranked, scored results list (the interpretable readout).
+      renderResultsList(searchHits, usedMode);
+
       if (searchHits.length === 0) {
         clearBranePanels();
         emptyStateOverlay.classList.remove('hidden');
         const filterMsg = typeFilter ? ` (type: ${typeFilter})` : '';
+        const cutMsg = usedMode === 'semantic' ? ` above similarity ${minSim.toFixed(2)}` : '';
         emptyStateOverlay.querySelector('p').textContent =
-          'No nodes found matching "' + query + '"' + filterMsg + ' (' + usedMode + ')';
+          'No ' + usedMode + ' matches for "' + query + '"' + filterMsg + cutMsg;
         return;
       }
 
@@ -4406,6 +4534,13 @@
       currentSearchQuery = '';
       selectedNode = null;
       selectedStringDocId = null;
+      // Reset the results readout + mode badge.
+      const list = document.getElementById('search-results-list');
+      if (list) { list.style.display = 'none'; list.innerHTML = ''; }
+      document.getElementById('min-sim-group').style.display = 'none';
+      updateSearchModeBadge('idle');
+      const badge = document.getElementById('search-mode-badge');
+      if (badge) { badge.textContent = 'ready'; badge.classList.remove('mode-semantic','mode-text'); badge.classList.add('mode-idle'); }
       // Show empty state - node count is too massive to show all
       filteredBranes = [];
       filteredNodeIds = new Set();

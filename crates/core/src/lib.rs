@@ -859,6 +859,17 @@ impl Brane {
         self.storage.get_all_embeddings(collection)
     }
 
+    /// Get the cached semantic-search (HNSW) index for a collection, building it
+    /// from stored embeddings on first use and reusing it afterwards. Returns
+    /// `None` if the collection has no embeddings. The index is invalidated
+    /// automatically whenever the collection's embeddings change.
+    pub fn semantic_index(
+        &self,
+        collection: &str,
+    ) -> Result<Option<std::sync::Arc<crate::hnsw::EmbeddingIndex>>> {
+        self.storage.get_or_build_semantic_index(collection)
+    }
+
     /// Semantic search using vector similarity
     ///
     /// Builds an HNSW index on-demand and searches for nearest neighbors.
@@ -873,16 +884,14 @@ impl Brane {
         filter_by: Option<&str>,
     ) -> Result<Vec<(String, f32)>> {
         use crate::filter::FilterOp;
-        use crate::hnsw::{EmbeddingIndex, HnswConfig};
 
-        // Get all embeddings
-        let embeddings = self.get_all_embeddings(collection)?;
-        if embeddings.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        // Build HNSW index
-        let index = EmbeddingIndex::build_from_embeddings(collection, &embeddings, HnswConfig::default())?;
+        // Reuse the cached HNSW index for this collection (built lazily on first
+        // use, rebuilt only when embeddings change) instead of rebuilding it on
+        // every query.
+        let index = match self.storage.get_or_build_semantic_index(collection)? {
+            Some(index) => index,
+            None => return Ok(Vec::new()),
+        };
 
         // Search (request more than k if we need to filter)
         let search_k = if filter_by.is_some() { k * 10 } else { k };
@@ -994,6 +1003,66 @@ mod tests {
         .unwrap();
 
         db
+    }
+
+    fn unit_norm(v: &[f32]) -> Vec<f32> {
+        let n: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        v.iter().map(|x| x / n).collect()
+    }
+
+    #[test]
+    fn test_semantic_index_is_cached_and_reused() {
+        let db = Brane::open(":memory:").unwrap();
+        db.create_collection(CollectionSchema {
+            name: "docs".to_string(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        db.store_embedding("docs", "a", &unit_norm(&[1.0, 0.0, 0.0]))
+            .unwrap();
+        db.store_embedding("docs", "b", &unit_norm(&[0.0, 1.0, 0.0]))
+            .unwrap();
+
+        // Two reads with no intervening write must return the same cached index.
+        let first = db.semantic_index("docs").unwrap().unwrap();
+        let second = db.semantic_index("docs").unwrap().unwrap();
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &second),
+            "the HNSW index should be cached and reused across queries"
+        );
+    }
+
+    #[test]
+    fn test_semantic_index_invalidated_on_embedding_change() {
+        let db = Brane::open(":memory:").unwrap();
+        db.create_collection(CollectionSchema {
+            name: "docs".to_string(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        db.store_embedding("docs", "a", &unit_norm(&[1.0, 0.0, 0.0]))
+            .unwrap();
+        db.store_embedding("docs", "b", &unit_norm(&[0.0, 1.0, 0.0]))
+            .unwrap();
+
+        let idx = db.semantic_index("docs").unwrap().unwrap();
+        assert_eq!(idx.len(), 2);
+        assert!(idx.contains("a") && idx.contains("b") && !idx.contains("c"));
+
+        // Adding an embedding must invalidate the cache so the rebuild sees it.
+        db.store_embedding("docs", "c", &unit_norm(&[0.9, 0.1, 0.0]))
+            .unwrap();
+        let idx = db.semantic_index("docs").unwrap().unwrap();
+        assert_eq!(idx.len(), 3, "cache should rebuild with the new embedding");
+        assert!(idx.contains("c"));
+
+        // Deleting an embedding must likewise invalidate.
+        db.delete_embedding("docs", "a").unwrap();
+        let idx = db.semantic_index("docs").unwrap().unwrap();
+        assert_eq!(idx.len(), 2);
+        assert!(!idx.contains("a"), "deleted embedding must be gone after rebuild");
     }
 
     #[test]

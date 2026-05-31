@@ -41,8 +41,14 @@ branedb :memory: 8108
 Output:
 ```
 Opening database: ./data.db
-BraneDB server listening on http://0.0.0.0:8108
+BraneDB server listening on http://127.0.0.1:8108
+Authentication: Localhost only (no token required)
 ```
+
+By default the server binds to `127.0.0.1` and runs open (no token) on localhost.
+To expose it on the network, set `BRANEDB_BIND` to a non-loopback address *and*
+either set `BRANEDB_ADMIN_TOKEN` or `BRANEDB_ALLOW_OPEN_NETWORK=true` — otherwise
+the server refuses to start. See [SECURITY.md](../../SECURITY.md).
 
 ## API Endpoints
 

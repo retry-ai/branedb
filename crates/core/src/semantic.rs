@@ -82,6 +82,9 @@ impl Storage {
             params![collection, entity_id, embedding_bytes, dimensions, model_name, now],
         )?;
 
+        // The cached HNSW index for this collection is now stale.
+        self.invalidate_semantic_index(collection);
+
         Ok(())
     }
 
@@ -114,6 +117,10 @@ impl Storage {
             count += 1;
         }
 
+        if count > 0 {
+            self.invalidate_semantic_index(collection);
+        }
+
         Ok(count)
     }
 
@@ -141,6 +148,9 @@ impl Storage {
             "DELETE FROM _embeddings WHERE collection = ?1 AND entity_id = ?2",
             params![collection, entity_id],
         )?;
+        if rows > 0 {
+            self.invalidate_semantic_index(collection);
+        }
         Ok(rows > 0)
     }
 

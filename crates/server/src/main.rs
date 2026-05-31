@@ -43,6 +43,26 @@ pub struct AppState {
     pub generation: Option<GenerationService>,
 }
 
+/// Returns true if `addr` is a loopback bind (localhost only), i.e. not exposed
+/// to the network. Handles the `localhost` alias plus IPv4/IPv6 loopback ranges
+/// (127.0.0.0/8, ::1).
+fn is_loopback_bind(addr: &str) -> bool {
+    if addr.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    addr.parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
+
+/// Whether the operator explicitly opted into running open (no auth) on a
+/// network-accessible interface via `BRANEDB_ALLOW_OPEN_NETWORK`.
+fn allow_open_network() -> bool {
+    std::env::var("BRANEDB_ALLOW_OPEN_NETWORK")
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(false)
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -57,10 +77,28 @@ async fn main() {
         .map(|v| v != "false" && v != "0")
         .unwrap_or(true);
 
-    // Check if binding to localhost only
+    // Bind address. Defaults to loopback (127.0.0.1): the server is open (no
+    // token required) on localhost for zero-config desktop/edge use, but is NOT
+    // exposed to the network unless the operator opts in explicitly.
     let bind_addr = std::env::var("BRANEDB_BIND")
-        .unwrap_or_else(|_| "0.0.0.0".to_string());
-    let localhost_only = bind_addr == "127.0.0.1" || bind_addr == "localhost";
+        .unwrap_or_else(|_| "127.0.0.1".to_string());
+    let localhost_only = is_loopback_bind(&bind_addr);
+
+    // Refuse to expose an unauthenticated server on the network. Binding to a
+    // non-loopback interface with no admin token requires an explicit opt-in,
+    // so network exposure is always a conscious choice rather than a default.
+    if !localhost_only && admin_token.is_none() && !allow_open_network() {
+        eprintln!(
+            "\n❌ Refusing to start: bind address {bind_addr} is network-accessible but no \
+             authentication is configured.\n\
+             \n\
+             Pick one:\n\
+             • Set BRANEDB_ADMIN_TOKEN=<token> to require authentication (recommended), or\n\
+             • Set BRANEDB_BIND=127.0.0.1 to keep the server on localhost only, or\n\
+             • Set BRANEDB_ALLOW_OPEN_NETWORK=true to intentionally run open on the network.\n"
+        );
+        std::process::exit(1);
+    }
 
     println!("Opening database: {}", db_path);
 
@@ -328,11 +366,12 @@ async fn main() {
     let addr = format!("{}:{}", bind_addr, port);
     println!("BraneDB server listening on http://{}", addr);
 
-    // Security warnings
+    // Security warnings. Reaching this point with no token on a network bind
+    // means the operator explicitly set BRANEDB_ALLOW_OPEN_NETWORK.
     if !localhost_only && admin_token.is_none() {
-        eprintln!("\n⚠️  SECURITY WARNING: Server is accessible on the network without authentication!");
-        eprintln!("   Set BRANEDB_ADMIN_TOKEN environment variable to require authentication.");
-        eprintln!("   Or set BRANEDB_BIND=127.0.0.1 to bind to localhost only.\n");
+        eprintln!("\n⚠️  SECURITY WARNING: Server is accessible on the network WITHOUT authentication");
+        eprintln!("   (BRANEDB_ALLOW_OPEN_NETWORK is set). Anyone who can reach this port has full");
+        eprintln!("   read/write/admin access. Set BRANEDB_ADMIN_TOKEN to require authentication.\n");
     }
 
     if !localhost_only {
@@ -1315,4 +1354,27 @@ async fn generate_topic_report_handler(
         "community",
         json!({ "topic": body.topic, "memory_count": memories.len() }),
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_loopback_bind;
+
+    #[test]
+    fn loopback_addresses_are_localhost_only() {
+        assert!(is_loopback_bind("127.0.0.1"));
+        assert!(is_loopback_bind("127.0.0.53")); // anywhere in 127.0.0.0/8
+        assert!(is_loopback_bind("localhost"));
+        assert!(is_loopback_bind("LOCALHOST")); // case-insensitive alias
+        assert!(is_loopback_bind("::1")); // IPv6 loopback
+    }
+
+    #[test]
+    fn non_loopback_addresses_are_network_exposed() {
+        assert!(!is_loopback_bind("0.0.0.0"));
+        assert!(!is_loopback_bind("::"));
+        assert!(!is_loopback_bind("192.168.1.10"));
+        assert!(!is_loopback_bind("10.0.0.1"));
+        assert!(!is_loopback_bind("not-an-address"));
+    }
 }

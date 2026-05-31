@@ -574,8 +574,6 @@ async fn visualizer_semantic_search(
     Path(collection): Path<String>,
     Json(req): Json<SemanticSearchRequest>,
 ) -> Response {
-    use branedb_core::{EmbeddingIndex, HnswConfig};
-
     let db = state.db.lock();
 
     // Check if collection exists
@@ -583,27 +581,15 @@ async fn visualizer_semantic_search(
         return Json(json!({ "error": "Collection not found" })).into_response();
     }
 
-    // Get all embeddings for the collection
-    let embeddings = match db.get_all_embeddings(&collection) {
-        Ok(embs) => embs,
-        Err(e) => {
+    // Reuse the cached HNSW index for this collection (built on first use).
+    let index = match db.semantic_index(&collection) {
+        Ok(Some(idx)) => idx,
+        Ok(None) => {
             return Json(json!({
-                "error": format!("Failed to get embeddings: {}", e),
-                "hint": "No embeddings stored for this collection. Use store_embedding to add vectors."
+                "error": "No embeddings found for this collection",
+                "hint": "Use the embedding API to store vectors for documents before searching."
             })).into_response();
         }
-    };
-
-    if embeddings.is_empty() {
-        return Json(json!({
-            "error": "No embeddings found for this collection",
-            "hint": "Use the embedding API to store vectors for documents before searching."
-        })).into_response();
-    }
-
-    // Build HNSW index from embeddings
-    let index = match EmbeddingIndex::build_from_embeddings(&collection, &embeddings, HnswConfig::default()) {
-        Ok(idx) => idx,
         Err(e) => {
             return Json(json!({ "error": format!("Failed to build index: {}", e) })).into_response();
         }
@@ -665,7 +651,7 @@ async fn visualizer_semantic_search(
     Json(json!({
         "found": hits.len(),
         "hits": hits,
-        "embedding_count": embeddings.len()
+        "embedding_count": index.len()
     })).into_response()
 }
 
@@ -688,39 +674,33 @@ async fn visualizer_semantic_search_text(
     Path(collection): Path<String>,
     Json(req): Json<SemanticSearchTextRequest>,
 ) -> Response {
-    use branedb_core::{EmbeddingIndex, HnswConfig};
-
-    // Get embeddings inside a block to ensure MutexGuard is dropped before await
-    let embeddings_result: Result<(Vec<(String, Vec<f32>)>, usize), Response> = {
+    // Fetch the cached HNSW index inside a block so the MutexGuard is dropped
+    // before the await. The Arc can be held across the await safely.
+    let index_result: Result<(std::sync::Arc<branedb_core::EmbeddingIndex>, usize), Response> = {
         let db = state.db.lock();
 
         // Check if collection exists
         if db.get_collection(&collection).is_err() {
             Err(Json(json!({ "error": "Collection not found" })).into_response())
         } else {
-            // Get all embeddings for the collection
-            match db.get_all_embeddings(&collection) {
-                Ok(embs) if embs.is_empty() => {
-                    Err(Json(json!({
-                        "error": "No embeddings found for this collection",
-                        "hint": "Use the embedding API to store vectors for documents before searching."
-                    })).into_response())
+            match db.semantic_index(&collection) {
+                Ok(Some(idx)) => {
+                    let dims = idx.dimensions();
+                    Ok((idx, dims))
                 }
-                Ok(embs) => {
-                    let dims = embs[0].1.len();
-                    Ok((embs, dims))
-                }
-                Err(e) => {
-                    Err(Json(json!({
-                        "error": format!("Failed to get embeddings: {}", e),
-                        "hint": "No embeddings stored for this collection."
-                    })).into_response())
-                }
+                Ok(None) => Err(Json(json!({
+                    "error": "No embeddings found for this collection",
+                    "hint": "Use the embedding API to store vectors for documents before searching."
+                })).into_response()),
+                Err(e) => Err(Json(json!({
+                    "error": format!("Failed to build index: {}", e),
+                    "hint": "No embeddings stored for this collection."
+                })).into_response()),
             }
         }
     }; // MutexGuard dropped here before await
 
-    let (embeddings, stored_dims) = match embeddings_result {
+    let (index, stored_dims) = match index_result {
         Ok(data) => data,
         Err(response) => return response,
     };
@@ -758,20 +738,12 @@ async fn visualizer_semantic_search_text(
         })).into_response();
     }
 
-    // Re-acquire lock for search
-    let db = state.db.lock();
-
-    // Build HNSW index from embeddings
-    let index = match EmbeddingIndex::build_from_embeddings(&collection, &embeddings, HnswConfig::default()) {
-        Ok(idx) => idx,
-        Err(e) => {
-            return Json(json!({ "error": format!("Failed to build index: {}", e) })).into_response();
-        }
-    };
-
-    // Search for nearest neighbors
+    // Search for nearest neighbors using the cached index (no DB lock needed).
     let k = req.k.unwrap_or(20);
     let results = index.search(&query_embedding, k, None);
+
+    // Re-acquire lock for the document/date lookups below.
+    let db = state.db.lock();
 
     // Get first appearance dates for matched docs
     let doc_ids: Vec<String> = results.iter().map(|(id, _)| id.clone()).collect();
@@ -813,7 +785,7 @@ async fn visualizer_semantic_search_text(
     Json(json!({
         "found": hits.len(),
         "hits": hits,
-        "embedding_count": embeddings.len(),
+        "embedding_count": index.len(),
         "query": req.query
     })).into_response()
 }

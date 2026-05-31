@@ -1,7 +1,10 @@
 use crate::cache::{CacheConfig, CacheManager};
+use crate::hnsw::{EmbeddingIndex, HnswConfig};
 use crate::Result;
 use rusqlite::Connection;
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 /// Storage configuration options
 #[derive(Debug, Clone)]
@@ -50,6 +53,11 @@ impl StorageConfig {
 pub struct Storage {
     conn: Connection,
     cache: CacheManager,
+    /// Cached HNSW semantic-search indexes, keyed by collection. Built lazily on
+    /// the first semantic search and reused across queries; invalidated whenever
+    /// the collection's embeddings change. Avoids rebuilding the whole index
+    /// (O(N log N)) on every query.
+    semantic_indexes: Mutex<HashMap<String, Arc<EmbeddingIndex>>>,
 }
 
 impl Storage {
@@ -62,7 +70,11 @@ impl Storage {
     pub fn open_with_config<P: AsRef<Path>>(path: P, config: &StorageConfig) -> Result<Self> {
         let conn = Connection::open(path)?;
         let cache = CacheManager::new(&config.cache);
-        let storage = Self { conn, cache };
+        let storage = Self {
+            conn,
+            cache,
+            semantic_indexes: Mutex::new(HashMap::new()),
+        };
         storage.init_schema()?;
 
         // Enable WAL mode for better concurrent read performance
@@ -82,7 +94,11 @@ impl Storage {
     pub fn memory_with_config(config: &StorageConfig) -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         let cache = CacheManager::new(&config.cache);
-        let storage = Self { conn, cache };
+        let storage = Self {
+            conn,
+            cache,
+            semantic_indexes: Mutex::new(HashMap::new()),
+        };
         storage.init_schema()?;
         Ok(storage)
     }
@@ -283,5 +299,78 @@ impl Storage {
 
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    /// Return the semantic-search index for `collection`, building it from the
+    /// stored embeddings on first use and caching it for subsequent queries.
+    /// Returns `None` when the collection has no embeddings.
+    pub(crate) fn get_or_build_semantic_index(
+        &self,
+        collection: &str,
+    ) -> Result<Option<Arc<EmbeddingIndex>>> {
+        // Fast path: reuse the cached index if present.
+        if let Some(index) = self
+            .semantic_indexes
+            .lock()
+            .unwrap()
+            .get(collection)
+            .cloned()
+        {
+            return Ok(Some(index));
+        }
+
+        // Slow path: build from stored embeddings.
+        let embeddings = self.get_all_embeddings(collection)?;
+        if embeddings.is_empty() {
+            return Ok(None);
+        }
+
+        let index = Arc::new(EmbeddingIndex::build_from_embeddings(
+            collection,
+            &embeddings,
+            HnswConfig::default(),
+        )?);
+
+        self.semantic_indexes
+            .lock()
+            .unwrap()
+            .insert(collection.to_string(), index.clone());
+
+        Ok(Some(index))
+    }
+
+    /// Drop the cached semantic index for a collection. Called whenever the
+    /// collection's embeddings change so the next search rebuilds from current
+    /// data.
+    pub(crate) fn invalidate_semantic_index(&self, collection: &str) {
+        self.semantic_indexes.lock().unwrap().remove(collection);
+    }
+
+    /// Run `f` inside a single SQLite transaction (`BEGIN IMMEDIATE`),
+    /// committing on success and rolling back on any error so multi-statement
+    /// operations are crash-consistent (all-or-nothing) rather than leaving
+    /// partial state behind.
+    ///
+    /// Must NOT be called while another transaction is already open on this
+    /// connection — SQLite does not support nested transactions. Callers that
+    /// run inside an existing transaction should use the `_in_batch`-style
+    /// helpers that assume an ambient transaction instead.
+    pub(crate) fn in_transaction<T>(
+        &self,
+        f: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<T> {
+        self.conn().execute("BEGIN IMMEDIATE", [])?;
+        match f(self) {
+            Ok(value) => {
+                self.conn().execute("COMMIT", [])?;
+                Ok(value)
+            }
+            Err(e) => {
+                // Best-effort rollback; surface the original error regardless of
+                // whether the rollback itself succeeds.
+                let _ = self.conn().execute("ROLLBACK", []);
+                Err(e)
+            }
+        }
     }
 }

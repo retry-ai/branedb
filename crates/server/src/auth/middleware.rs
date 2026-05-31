@@ -8,9 +8,20 @@ use axum::{
     Json,
 };
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
+use subtle::ConstantTimeEq;
 
 use super::tokens::{Operation, ScopedToken, TokenManager};
+
+/// Compares two secrets in constant time. Both sides are hashed to a
+/// fixed-length digest first, so this neither leaks the secret's length nor
+/// short-circuits on the first differing byte (avoiding a timing oracle).
+fn secrets_match(a: &str, b: &str) -> bool {
+    let ha = Sha256::digest(a.as_bytes());
+    let hb = Sha256::digest(b.as_bytes());
+    ha.ct_eq(&hb).into()
+}
 
 /// Authentication state shared across the application
 #[derive(Clone)]
@@ -248,7 +259,7 @@ fn determine_auth(
         Some(t) => {
             // Check if it's the admin token
             if let Some(ref admin_token) = auth_state.admin_token {
-                if t == *admin_token {
+                if secrets_match(&t, admin_token) {
                     return Ok(AdminAuth::Admin);
                 }
             }

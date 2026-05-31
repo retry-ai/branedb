@@ -2664,8 +2664,8 @@
         const el = document.getElementById('node-inspector');
         if (el) {
           el.innerHTML = `
-            <div class="node-title">${foundNode.label} <span style="color:#8b949e">(${foundNode.type})</span></div>
-            <pre>${JSON.stringify(foundNode.document, null, 2)}</pre>
+            <div class="node-title">${escapeHtml(foundNode.label)} <span style="color:#8b949e">(${escapeHtml(foundNode.type)})</span></div>
+            <pre>${escapeHtml(JSON.stringify(foundNode.document, null, 2))}</pre>
           `;
         }
 
@@ -2695,7 +2695,7 @@
               <circle cx="11" cy="11" r="8"></circle>
               <path d="M21 21l-4.35-4.35"></path>
             </svg>
-            Searching "${content}"...
+            Searching "${escapeHtml(content)}"...
           </div>
         `;
         msgEl.className = 'tool-call-wrapper';
@@ -2993,14 +2993,18 @@
       box.innerHTML = hits.map(h => {
         const doc = h.document || {};
         const text = (doc.content ?? doc.name ?? h.id ?? '').toString();
-        const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const safe = escapeHtml(text);
         const score = (mode === 'semantic' && typeof h.score === 'number')
           ? h.score.toFixed(2) : '–';
-        const idAttr = (h.id || '').replace(/"/g, '&quot;');
-        return `<div class="result-row" title="${safe}" onclick="focusSearchNode('${idAttr}')">`
+        const idAttr = escapeHtml(h.id || '');
+        return `<div class="result-row" title="${safe}" data-node-id="${idAttr}">`
              + `<span class="result-score">${score}</span>`
              + `<span class="result-content">${safe}</span></div>`;
       }).join('');
+      // Attach click handlers via data attributes (avoids injecting ids into inline JS handlers).
+      box.querySelectorAll('.result-row').forEach(row => {
+        row.addEventListener('click', () => focusSearchNode(row.dataset.nodeId));
+      });
     }
 
     // Select a node from the results list by exact id (uses the D3 node selection).
@@ -4971,16 +4975,16 @@
 
         panel.innerHTML = `
           <div class="brane-header">
-            <div class="version">${r.version || 'Snapshot ' + (idx + 1)}</div>
-            <div class="description">${r.description || brane.name || ''}</div>
+            <div class="version">${escapeHtml(r.version || 'Snapshot ' + (idx + 1))}</div>
+            <div class="description">${escapeHtml(r.description || brane.name || '')}</div>
             <div class="meta">
-              <span class="commit">${r.commit || brane.id.slice(0, 8)}</span>
-              <span>${r.author || ''}</span>
-              <span title="${brane.effective_at ? 'Effective date (historical import)' : 'Created date'}">${displayDate}${effectiveLabel}</span>
+              <span class="commit">${escapeHtml(r.commit || brane.id.slice(0, 8))}</span>
+              <span>${escapeHtml(r.author || '')}</span>
+              <span title="${brane.effective_at ? 'Effective date (historical import)' : 'Created date'}">${escapeHtml(displayDate)}${effectiveLabel}</span>
             </div>
             ${badgesHtml ? '<div class="change-badges">' + badgesHtml + '</div>' : ''}
           </div>
-          <div class="brane-graph" id="graph-${brane.id}">
+          <div class="brane-graph" id="graph-${escapeHtml(brane.id)}">
             <svg></svg>
           </div>
         `;
@@ -5034,7 +5038,7 @@
       typeLegend.innerHTML = sortedTypes.map(type => {
         const color = typeColors[type] || typeColors.default;
         const label = type.charAt(0).toUpperCase() + type.slice(1);
-        return '<div class="legend-item"><span class="legend-dot" style="background: ' + color + '"></span> ' + label + '</div>';
+        return '<div class="legend-item"><span class="legend-dot" style="background: ' + color + '"></span> ' + escapeHtml(label) + '</div>';
       }).join('');
     }
 
@@ -6077,8 +6081,8 @@
           const propEl = document.createElement('div');
           propEl.className = 'tooltip-prop';
           propEl.innerHTML = `
-            <span class="tooltip-prop-key">${key}:</span>
-            <span class="tooltip-prop-value">${displayValue}</span>
+            <span class="tooltip-prop-key">${escapeHtml(key)}:</span>
+            <span class="tooltip-prop-value">${escapeHtml(displayValue)}</span>
           `;
           propsContainer.appendChild(propEl);
         });
@@ -6386,8 +6390,8 @@
       // Update inspector
       const el = document.getElementById('node-inspector');
       el.innerHTML = `
-        <div class="node-title">${d.label} <span style="color:#8b949e">(${d.type})</span></div>
-        <pre>${JSON.stringify(d.document, null, 2)}</pre>
+        <div class="node-title">${escapeHtml(d.label)} <span style="color:#8b949e">(${escapeHtml(d.type)})</span></div>
+        <pre>${escapeHtml(JSON.stringify(d.document, null, 2))}</pre>
       `;
 
       // If this looks like a tag/topic node (no document payload, bare id), try
@@ -6422,7 +6426,7 @@
       el.appendChild(box);
       const body = box.querySelector('.topic-report-body');
 
-      const regenBtn = `<button class="topic-regen" onclick="generateTopicReport('${snap}','${topic.replace(/'/g, "")}', this)">Regenerate</button>`;
+      const regenBtn = topicRegenBtnHtml(snap, topic, 'Regenerate');
 
       try {
         const resp = await fetch(`/collections/${COLLECTION}/snapshots/${snap}/reports/${encodeURIComponent('topic:' + topic)}`);
@@ -6430,7 +6434,7 @@
           const rep = await resp.json();
           const summary = rep && rep.content && rep.content.summary;
           body.innerHTML = summary
-            ? `<div class="topic-summary-text">${summary.replace(/</g,'&lt;')}</div>${regenBtn}`
+            ? `<div class="topic-summary-text">${escapeHtml(summary)}</div>${regenBtn}`
             : `<div class="empty-state">No summary yet.</div>${regenBtn}`;
         } else {
           body.innerHTML = `<div class="empty-state">No topic summary yet.</div>${regenBtn}`;
@@ -6438,6 +6442,21 @@
       } catch (e) {
         body.innerHTML = `<div class="empty-state">Could not load summary.</div>${regenBtn}`;
       }
+      wireTopicRegen(body);
+    }
+
+    // Build a topic-report regenerate/retry button carrying snapshot + topic as
+    // escaped data-* attributes (so document-controlled ids never reach an inline
+    // JS handler). Wire up with wireTopicRegen() after insertion.
+    function topicRegenBtnHtml(snap, topic, label) {
+      return `<button class="topic-regen" data-snap="${escapeHtml(snap)}" data-topic="${escapeHtml(topic)}">${escapeHtml(label)}</button>`;
+    }
+
+    function wireTopicRegen(container) {
+      if (!container) return;
+      container.querySelectorAll('.topic-regen').forEach(btn => {
+        btn.addEventListener('click', () => generateTopicReport(btn.dataset.snap, btn.dataset.topic, btn));
+      });
     }
 
     // Generate (or regenerate) a topic report for a tag at a snapshot.
@@ -6452,11 +6471,13 @@
         const out = await resp.json();
         const container = btn ? btn.closest('.topic-report-body') : null;
         if (resp.ok && out.summary && container) {
-          container.innerHTML = `<div class="topic-summary-text">${out.summary.replace(/</g,'&lt;')}</div>`
-            + `<button class="topic-regen" onclick="generateTopicReport('${snap}','${topic.replace(/'/g,"")}', this)">Regenerate</button>`;
+          container.innerHTML = `<div class="topic-summary-text">${escapeHtml(out.summary)}</div>`
+            + topicRegenBtnHtml(snap, topic, 'Regenerate');
+          wireTopicRegen(container);
         } else if (container) {
-          container.innerHTML = `<div class="empty-state">${(out.message || out.error || 'Generation unavailable')}</div>`
-            + `<button class="topic-regen" onclick="generateTopicReport('${snap}','${topic.replace(/'/g,"")}', this)">Retry</button>`;
+          container.innerHTML = `<div class="empty-state">${escapeHtml(out.message || out.error || 'Generation unavailable')}</div>`
+            + topicRegenBtnHtml(snap, topic, 'Retry');
+          wireTopicRegen(container);
         }
       } catch (e) {
         if (btn) { btn.disabled = false; btn.textContent = 'Retry'; }
@@ -6476,7 +6497,7 @@
         const summary = rep && rep.content && rep.content.summary;
         host.innerHTML = summary
           ? `<div class="session-summary-box"><div class="topic-report-title">Session summary</div>`
-            + `<div class="topic-summary-text">${summary.replace(/</g,'&lt;')}</div></div>`
+            + `<div class="topic-summary-text">${escapeHtml(summary)}</div></div>`
           : '';
       } catch (_) { host.innerHTML = ''; }
     }
@@ -6530,9 +6551,9 @@
       let html = `
         <div class="string-info">
           <div class="title">
-            <span>${prevVersion}</span>
+            <span>${escapeHtml(prevVersion)}</span>
             <span class="arrow">→</span>
-            <span>${currVersion}</span>
+            <span>${escapeHtml(currVersion)}</span>
           </div>
         </div>
       `;
@@ -6574,9 +6595,9 @@
         }
 
         html += `
-          <div class="change-item ${isSelected ? 'expanded selected' : ''}" data-doc-id="${c.doc_id}" onclick="toggleStringItem(this, '${c.doc_id}', '${brane.id}')">
-            <span class="indicator ${c.operation}"></span>
-            <span class="doc-id">${c.doc_id}</span>
+          <div class="change-item ${isSelected ? 'expanded selected' : ''}" data-doc-id="${escapeHtml(c.doc_id)}" data-brane-id="${escapeHtml(brane.id)}">
+            <span class="indicator ${escapeHtml(c.operation)}"></span>
+            <span class="doc-id">${escapeHtml(c.doc_id)}</span>
             <span class="expand-icon">▶</span>
             <div class="diff-view">
               ${entityExplanationHtml}
@@ -6595,6 +6616,10 @@
       }
 
       el.innerHTML = html;
+      // Attach click handlers via data attributes (avoids injecting ids into inline JS handlers).
+      el.querySelectorAll('.change-item').forEach(item => {
+        item.addEventListener('click', () => toggleStringItem(item, item.dataset.docId, item.dataset.braneId));
+      });
     }
 
     function renderDiff(change) {

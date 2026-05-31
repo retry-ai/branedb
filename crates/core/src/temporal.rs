@@ -257,15 +257,21 @@ impl Storage {
         }
 
         let now = chrono::Utc::now().timestamp();
-        self.conn().execute(
-            "UPDATE _collections SET schema = ?1, updated_at = ?2 WHERE name = ?3",
-            params![schema.to_string(), now, collection],
-        )?;
 
-        // Create initial snapshot from current state
-        self.create_initial_snapshot(collection)?;
+        // Flip the schema flag and capture the initial snapshot atomically, so a
+        // collection is never left "temporal-enabled" without its initial
+        // snapshot (or vice versa).
+        self.in_transaction(|s| {
+            s.conn().execute(
+                "UPDATE _collections SET schema = ?1, updated_at = ?2 WHERE name = ?3",
+                params![schema.to_string(), now, collection],
+            )?;
 
-        Ok(())
+            // Create initial snapshot from current state
+            s.create_initial_snapshot(collection)?;
+
+            Ok(())
+        })
     }
 
     /// Get the temporal configuration for a collection
@@ -440,34 +446,43 @@ impl Storage {
             "custom": options.metadata,
         });
 
-        // Create the snapshot record with materialization flag
-        self.conn().execute(
-            "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized)
-             VALUES (?1, ?2, ?3, 'main', ?4, ?5, ?6, ?7)",
-            params![
-                collection,
-                snapshot_id,
-                parent_id,
-                now,
-                options.effective_at,
-                metadata.to_string(),
-                if should_materialize { 1 } else { 0 }
-            ],
-        )?;
+        // The snapshot record, its delta, and the document states it references
+        // must be written atomically. A partial commit here corrupts the
+        // point-in-time history (e.g. a snapshot row with no matching states, or
+        // a delta with no states), which silently breaks later reconstruction.
+        self.in_transaction(|s| {
+            // Create the snapshot record with materialization flag
+            s.conn().execute(
+                "INSERT INTO _snapshots (collection, snapshot_id, parent_id, branch, created_at, effective_at, metadata, is_materialized)
+                 VALUES (?1, ?2, ?3, 'main', ?4, ?5, ?6, ?7)",
+                params![
+                    collection,
+                    snapshot_id,
+                    parent_id,
+                    now,
+                    options.effective_at,
+                    metadata.to_string(),
+                    if should_materialize { 1 } else { 0 }
+                ],
+            )?;
 
-        // Compute and store the delta between parent and current state
-        self.compute_delta(collection, &parent_id, &snapshot_id)?;
+            // Compute and store the delta between parent and current state
+            s.compute_delta(collection, &parent_id, &snapshot_id)?;
 
-        // Snapshot documents based on whether this is a materialization point
-        if should_materialize {
-            // Full materialization: store ALL documents
-            self.materialize_full_snapshot(collection, &snapshot_id)?;
-        } else {
-            // Delta only: store only changed documents (copy-on-write)
-            self.snapshot_changed_documents(collection, &parent_id, &snapshot_id)?;
-        }
+            // Snapshot documents based on whether this is a materialization point
+            if should_materialize {
+                // Full materialization: store ALL documents
+                s.materialize_full_snapshot(collection, &snapshot_id)?;
+            } else {
+                // Delta only: store only changed documents (copy-on-write)
+                s.snapshot_changed_documents(collection, &parent_id, &snapshot_id)?;
+            }
 
-        // OPTIMIZATION: Invalidate snapshot chain cache since we created a new snapshot
+            Ok(())
+        })?;
+
+        // OPTIMIZATION: Invalidate snapshot chain cache since we created a new
+        // snapshot (only after the commit succeeded).
         self.cache().invalidate_collection_chains(collection);
 
         Ok(snapshot_id)

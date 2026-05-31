@@ -34,10 +34,4 @@ Thumbs.db
 .env
 .env.local
 
-# Commercial (staged for extraction) — Nuxt UI build artifacts
-commercial/web/.nuxt/
-commercial/web/.output/
-commercial/web/node_modules/
-commercial/web/branedb-license.db
-commercial/cli/target/
 package-lock.json

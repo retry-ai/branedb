@@ -448,23 +448,27 @@ impl Storage {
     }
 
     pub fn delete_collection(&self, name: &str) -> Result<()> {
-        let changes = self
-            .conn()
-            .execute("DELETE FROM _collections WHERE name = ?1", params![name])?;
+        // Drop the collection and its associated rows atomically so a failure
+        // can't leave documents/edges orphaned without their collection record.
+        self.in_transaction(|s| {
+            let changes = s
+                .conn()
+                .execute("DELETE FROM _collections WHERE name = ?1", params![name])?;
 
-        if changes == 0 {
-            return Err(Error::NotFound(format!("Collection '{}' not found", name)));
-        }
+            if changes == 0 {
+                return Err(Error::NotFound(format!("Collection '{}' not found", name)));
+            }
 
-        // Delete associated documents and edges
-        self.conn().execute(
-            "DELETE FROM _documents WHERE collection = ?1",
-            params![name],
-        )?;
-        self.conn()
-            .execute("DELETE FROM _edges WHERE collection = ?1", params![name])?;
+            // Delete associated documents and edges
+            s.conn().execute(
+                "DELETE FROM _documents WHERE collection = ?1",
+                params![name],
+            )?;
+            s.conn()
+                .execute("DELETE FROM _edges WHERE collection = ?1", params![name])?;
 
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Validate a document against the collection's schema

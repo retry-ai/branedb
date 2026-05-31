@@ -116,6 +116,13 @@ impl FilterOp {
 
         // field:[a,b,c] or field:[100..200]
         if let Some(pos) = input.find(":[") {
+            // The list/range must be terminated with a closing ']'. Without this
+            // guard, inputs like "x:[" slice input[pos+2..len-1] with start > end
+            // and panic. When it does end with ']', the ']' sits at len-1 and is
+            // distinct from (and after) the '[' at pos+1, so the slice is valid.
+            if !input.ends_with(']') {
+                return Err(format!("Unterminated list/range in filter: {}", input));
+            }
             let field = input[..pos].trim().to_string();
             let bracket_content = &input[pos + 2..input.len() - 1];
 
@@ -293,5 +300,23 @@ mod tests {
         assert!(filter.matches(&json!({ "type": "company", "status": "pending" })));
         assert!(!filter.matches(&json!({ "type": "company", "status": "inactive" })));
         assert!(!filter.matches(&json!({ "type": "domain", "status": "active" })));
+    }
+
+    #[test]
+    fn test_unterminated_list_returns_err_not_panic() {
+        // Previously these panicked via input[pos+2..len-1] with start > end.
+        for input in ["x:[", "x:[a,b", "field:[", "y:[a"] {
+            assert!(
+                FilterOp::parse(input).is_err(),
+                "expected Err for unterminated list {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_terminated_lists_still_parse() {
+        assert!(FilterOp::parse("tags:[a,b,c]").is_ok());
+        assert!(FilterOp::parse("score:[1..10]").is_ok());
+        assert!(FilterOp::parse("tags:[]").is_ok());
     }
 }

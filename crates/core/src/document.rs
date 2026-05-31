@@ -40,31 +40,38 @@ impl Storage {
 
         let now = chrono::Utc::now().timestamp();
 
-        self.conn()
-            .execute(
-                "INSERT INTO _documents (collection, id, data, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![collection, doc.id, doc.data.to_string(), now, now],
-            )
-            .map_err(|e| {
-                if let rusqlite::Error::SqliteFailure(err, _) = &e {
-                    if err.code == rusqlite::ErrorCode::ConstraintViolation {
-                        return Error::InvalidSchema(format!(
-                            "Document '{}' already exists in '{}'",
-                            doc.id, collection
-                        ));
+        // The row, its FTS index, and its edges must land atomically — a partial
+        // write would silently diverge search/graph state from stored documents.
+        self.in_transaction(|s| {
+            s.conn()
+                .execute(
+                    "INSERT INTO _documents (collection, id, data, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![collection, doc.id, doc.data.to_string(), now, now],
+                )
+                .map_err(|e| {
+                    if let rusqlite::Error::SqliteFailure(err, _) = &e {
+                        if err.code == rusqlite::ErrorCode::ConstraintViolation {
+                            return Error::InvalidSchema(format!(
+                                "Document '{}' already exists in '{}'",
+                                doc.id, collection
+                            ));
+                        }
                     }
-                }
-                Error::Database(e)
-            })?;
+                    Error::Database(e)
+                })?;
 
-        // Index for full-text search
-        self.index_document(collection, doc)?;
+            // Index for full-text search
+            s.index_document(collection, doc)?;
 
-        // Extract and store edges
-        self.extract_edges(collection, &doc.id, &doc.data)?;
+            // Extract and store edges
+            s.extract_edges(collection, &doc.id, &doc.data)?;
 
-        // OPTIMIZATION: Cache the newly inserted document
+            Ok(())
+        })?;
+
+        // OPTIMIZATION: Cache the newly inserted document (only after commit, so
+        // the cache never holds a document that wasn't durably written).
         self.cache().cache_document(collection, doc);
 
         Ok(())
@@ -89,26 +96,31 @@ impl Storage {
 
         let now = chrono::Utc::now().timestamp();
 
-        self.conn().execute(
-            "INSERT INTO _documents (collection, id, data, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(collection, id) DO UPDATE SET
-                data = excluded.data,
-                updated_at = excluded.updated_at",
-            params![collection, doc.id, doc.data.to_string(), now, now],
-        )?;
+        // Upsert row, re-index, and rebuild edges atomically.
+        self.in_transaction(|s| {
+            s.conn().execute(
+                "INSERT INTO _documents (collection, id, data, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(collection, id) DO UPDATE SET
+                    data = excluded.data,
+                    updated_at = excluded.updated_at",
+                params![collection, doc.id, doc.data.to_string(), now, now],
+            )?;
 
-        // Re-index for full-text search
-        self.index_document(collection, doc)?;
+            // Re-index for full-text search
+            s.index_document(collection, doc)?;
 
-        // Clear old edges and extract new ones
-        self.conn().execute(
-            "DELETE FROM _edges WHERE collection = ?1 AND source = ?2",
-            params![collection, doc.id],
-        )?;
-        self.extract_edges(collection, &doc.id, &doc.data)?;
+            // Clear old edges and extract new ones
+            s.conn().execute(
+                "DELETE FROM _edges WHERE collection = ?1 AND source = ?2",
+                params![collection, doc.id],
+            )?;
+            s.extract_edges(collection, &doc.id, &doc.data)?;
 
-        // OPTIMIZATION: Update cache with new document data
+            Ok(())
+        })?;
+
+        // OPTIMIZATION: Update cache with new document data (only after commit).
         self.cache().cache_document(collection, doc);
 
         Ok(())
@@ -227,28 +239,34 @@ impl Storage {
     }
 
     pub fn delete_document(&self, collection: &str, id: &str) -> Result<()> {
-        let changes = self.conn().execute(
-            "DELETE FROM _documents WHERE collection = ?1 AND id = ?2",
-            params![collection, id],
-        )?;
+        // Remove the row, its FTS index entry, and its edges atomically. A
+        // NotFound error rolls back the (no-op) transaction harmlessly.
+        self.in_transaction(|s| {
+            let changes = s.conn().execute(
+                "DELETE FROM _documents WHERE collection = ?1 AND id = ?2",
+                params![collection, id],
+            )?;
 
-        if changes == 0 {
-            return Err(Error::NotFound(format!(
-                "Document '{}' not found in '{}'",
-                id, collection
-            )));
-        }
+            if changes == 0 {
+                return Err(Error::NotFound(format!(
+                    "Document '{}' not found in '{}'",
+                    id, collection
+                )));
+            }
 
-        // Remove from FTS index
-        self.unindex_document(collection, id)?;
+            // Remove from FTS index
+            s.unindex_document(collection, id)?;
 
-        // Delete associated edges
-        self.conn().execute(
-            "DELETE FROM _edges WHERE collection = ?1 AND (source = ?2 OR target = ?2)",
-            params![collection, id],
-        )?;
+            // Delete associated edges
+            s.conn().execute(
+                "DELETE FROM _edges WHERE collection = ?1 AND (source = ?2 OR target = ?2)",
+                params![collection, id],
+            )?;
 
-        // OPTIMIZATION: Invalidate cache entry
+            Ok(())
+        })?;
+
+        // OPTIMIZATION: Invalidate cache entry (only after the delete committed).
         self.cache().invalidate_document(collection, id);
 
         Ok(())

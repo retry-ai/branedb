@@ -284,4 +284,32 @@ impl Storage {
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }
+
+    /// Run `f` inside a single SQLite transaction (`BEGIN IMMEDIATE`),
+    /// committing on success and rolling back on any error so multi-statement
+    /// operations are crash-consistent (all-or-nothing) rather than leaving
+    /// partial state behind.
+    ///
+    /// Must NOT be called while another transaction is already open on this
+    /// connection — SQLite does not support nested transactions. Callers that
+    /// run inside an existing transaction should use the `_in_batch`-style
+    /// helpers that assume an ambient transaction instead.
+    pub(crate) fn in_transaction<T>(
+        &self,
+        f: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<T> {
+        self.conn().execute("BEGIN IMMEDIATE", [])?;
+        match f(self) {
+            Ok(value) => {
+                self.conn().execute("COMMIT", [])?;
+                Ok(value)
+            }
+            Err(e) => {
+                // Best-effort rollback; surface the original error regardless of
+                // whether the rollback itself succeeds.
+                let _ = self.conn().execute("ROLLBACK", []);
+                Err(e)
+            }
+        }
+    }
 }

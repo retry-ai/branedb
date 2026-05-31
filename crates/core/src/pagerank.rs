@@ -85,22 +85,27 @@ impl Storage {
         // Store ranks in database
         let now = chrono::Utc::now().timestamp();
 
-        // Clear old ranks
-        self.conn().execute(
-            "DELETE FROM _pagerank WHERE collection = ?1",
-            params![collection],
-        )?;
+        // Replace the stored ranks atomically: the DELETE and the per-node
+        // INSERTs must not be observable half-applied (some nodes ranked, others
+        // missing) if an insert fails partway through.
+        self.in_transaction(|s| {
+            // Clear old ranks
+            s.conn().execute(
+                "DELETE FROM _pagerank WHERE collection = ?1",
+                params![collection],
+            )?;
 
-        // Insert new ranks
-        let mut insert_stmt = self.conn().prepare(
-            "INSERT INTO _pagerank (collection, doc_id, rank, computed_at) VALUES (?1, ?2, ?3, ?4)",
-        )?;
+            // Insert new ranks
+            let mut insert_stmt = s.conn().prepare(
+                "INSERT INTO _pagerank (collection, doc_id, rank, computed_at) VALUES (?1, ?2, ?3, ?4)",
+            )?;
 
-        for (i, node_id) in nodes.iter().enumerate() {
-            insert_stmt.execute(params![collection, node_id, ranks[i], now])?;
-        }
+            for (i, node_id) in nodes.iter().enumerate() {
+                insert_stmt.execute(params![collection, node_id, ranks[i], now])?;
+            }
 
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Get PageRank for a specific node

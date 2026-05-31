@@ -55,9 +55,11 @@ async function api(path, init) {
 }
 
 // Create the memory collection (with a searchable `content` field) and enable
-// temporal, once per process. Memoized so it runs at most once.
+// temporal. Memoized, but can be forced to re-check (e.g. if the collection was
+// deleted out from under a running server).
 let readyPromise = null;
-function ensureReady() {
+function ensureReady(force = false) {
+  if (force) readyPromise = null;
   if (!readyPromise) {
     readyPromise = (async () => {
       try {
@@ -96,6 +98,23 @@ function ensureReady() {
     });
   }
   return readyPromise;
+}
+
+// Run an operation against the collection. If it 404s because the collection
+// was deleted/wiped while this server was running, recreate it and retry once —
+// so the agent never needs to restart the MCP server after a wipe.
+async function withReady(op) {
+  await ensureReady();
+  try {
+    return await op();
+  } catch (e) {
+    if (e.status === 404) {
+      log("collection not found — recreating and retrying");
+      await ensureReady(true);
+      return await op();
+    }
+    throw e;
+  }
 }
 
 function ok(text) {
@@ -149,19 +168,20 @@ server.tool(
   },
   async ({ content, tags }) => {
     try {
-      await ensureReady();
       const id = `mem:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      await api(`/collections/${COLLECTION}/documents`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          id,
-          content,
-          tags: tags || [],
-          session: SESSION,
-          created_at: Math.floor(Date.now() / 1000),
-        }),
-      });
+      await withReady(() =>
+        api(`/collections/${COLLECTION}/documents`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            id,
+            content,
+            tags: tags || [],
+            session: SESSION,
+            created_at: Math.floor(Date.now() / 1000),
+          }),
+        })
+      );
       // Embed for semantic recall. Best-effort: if the local model can't load
       // (e.g. offline on first run), the memory is still stored and remains
       // recallable via full-text — semantic just won't cover it until re-embedded.
@@ -199,22 +219,21 @@ server.tool(
   },
   async ({ query, limit, mode }) => {
     try {
-      await ensureReady();
       const n = limit || 8;
       const how = mode || "semantic";
 
       if (how === "text") {
-        return ok(formatHits(query, await textSearch(query, n)));
+        return ok(formatHits(query, await withReady(() => textSearch(query, n))));
       }
 
       if (how === "hybrid") {
         let semantic = [];
         try {
-          semantic = await semanticSearch(query, n);
+          semantic = await withReady(() => semanticSearch(query, n));
         } catch (e) {
           log(`hybrid: semantic leg failed, using text only: ${e.message}`);
         }
-        const text = await textSearch(query, n);
+        const text = await withReady(() => textSearch(query, n));
         const seen = new Set(semantic.map((h) => h.id));
         const merged = [...semantic, ...text.filter((h) => !seen.has(h.id))].slice(0, n);
         return ok(formatHits(query, merged));
@@ -223,10 +242,10 @@ server.tool(
       // semantic (default), with graceful fallback to full-text if the local
       // embedding model is unavailable.
       try {
-        return ok(formatHits(query, await semanticSearch(query, n)));
+        return ok(formatHits(query, await withReady(() => semanticSearch(query, n))));
       } catch (e) {
         log(`semantic recall unavailable, falling back to full-text: ${e.message}`);
-        const hits = await textSearch(query, n);
+        const hits = await withReady(() => textSearch(query, n));
         const text = formatHits(query, hits);
         return ok(`(semantic model unavailable — used full-text)\n${text}`);
       }
@@ -245,13 +264,14 @@ server.tool(
   },
   async ({ label }) => {
     try {
-      await ensureReady();
       const name = label || `${SESSION}`;
-      const res = await api(`/collections/${COLLECTION}/snapshots`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
+      const res = await withReady(() =>
+        api(`/collections/${COLLECTION}/snapshots`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        })
+      );
       return ok(`Checkpoint committed: ${res.snapshot_id || "(ok)"} ("${name}").`);
     } catch (e) {
       return fail(`Could not checkpoint: ${e.message}`);

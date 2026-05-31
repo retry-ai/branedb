@@ -38,8 +38,14 @@ We take security seriously. If you discover a security vulnerability in BraneDB,
 
 ### Network Security
 
+- **Secure by default**: BraneDB binds to `127.0.0.1` (loopback) by default. On
+  localhost it runs open (no token required) for zero-config desktop/edge use,
+  but it is **not** reachable from the network unless you change the bind address.
+- **Exposing to the network requires a conscious choice.** If you set
+  `BRANEDB_BIND` to a non-loopback address (e.g. `0.0.0.0`), the server **refuses
+  to start** unless you either set `BRANEDB_ADMIN_TOKEN` (recommended) or
+  explicitly set `BRANEDB_ALLOW_OPEN_NETWORK=true` to run open on the network.
 - **Use a reverse proxy** (nginx, Caddy) with TLS for production deployments
-- **Bind to localhost** (`BRANEDB_BIND=127.0.0.1`) if only local access is needed
 - Configure firewall rules to restrict access to trusted networks
 
 ### CORS Configuration
@@ -56,8 +62,9 @@ We take security seriously. If you discover a security vulnerability in BraneDB,
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `BRANEDB_ADMIN_TOKEN` | Required for authentication on network interfaces | None (open access) |
-| `BRANEDB_BIND` | Bind address | `0.0.0.0` |
+| `BRANEDB_ADMIN_TOKEN` | Required for authentication on network interfaces | None (open on loopback) |
+| `BRANEDB_BIND` | Bind address | `127.0.0.1` (loopback) |
+| `BRANEDB_ALLOW_OPEN_NETWORK` | Allow running open (no token) on a non-loopback bind; otherwise the server refuses to start in that configuration | `false` |
 | `BRANEDB_CORS_ORIGINS` | Comma-separated list of allowed origins, or `*` | Restrictive |
 | `BRANEDB_ADMIN_UI` | Enable admin UI | `true` |
 

@@ -4,8 +4,46 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>BraneDB</title>
+
+    <!-- Tailwind CSS (CDN) — same config as the original admin -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              brane: {
+                50: "#fef3e2", 100: "#fde4c4", 200: "#fbc78a", 300: "#f9a54f",
+                400: "#f7882e", 500: "#f0883e", 600: "#d96c1f", 700: "#b4531a",
+                800: "#92431c", 900: "#773a1b",
+              },
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      body {
+        background: linear-gradient(135deg, #0d1117 0%, #161b22 100%);
+        min-height: 100vh;
+      }
+      .sidebar-link {
+        display: flex; align-items: center; gap: 0.75rem;
+        padding: 0.625rem 1rem; border-radius: 0.5rem;
+        color: #9ca3af; transition: background-color 0.15s, color 0.15s;
+      }
+      .sidebar-link:hover { background-color: #1f2937; color: #e5e7eb; }
+      .sidebar-link.router-link-active,
+      .sidebar-link.active { background-color: #1f2937; color: #f0883e; }
+      ::-webkit-scrollbar { width: 8px; height: 8px; }
+      ::-webkit-scrollbar-track { background: #1c2128; }
+      ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
+      ::-webkit-scrollbar-thumb:hover { background: #484f58; }
+      .hover-card { transition: transform 0.2s, box-shadow 0.2s; }
+      .hover-card:hover { transform: translateY(-2px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3); }
+    </style>
   </head>
-  <body>
+  <body class="text-gray-100 antialiased">
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

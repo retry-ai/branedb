@@ -14,7 +14,6 @@ onMounted(async () => {
     const list = await api.listCollections();
     let docs = 0;
     let temporal = 0;
-    // Enrich each collection with snapshot info (temporal-enabled => has snapshots).
     const enriched = await Promise.all(
       list.map(async (c) => {
         docs += c.num_documents || 0;
@@ -28,7 +27,7 @@ onMounted(async () => {
             temporal++;
           }
         } catch {
-          /* non-temporal collection */
+          /* non-temporal */
         }
         return { ...c, snapshots, hasTemporal };
       })
@@ -45,59 +44,73 @@ onMounted(async () => {
 </script>
 
 <template>
-  <h1 style="margin: 0 0 4px;">Dashboard</h1>
-  <p class="muted" style="margin: 0 0 28px;">Overview of your BraneDB instance</p>
+  <div class="max-w-6xl">
+    <h1 class="text-3xl font-bold mb-2">Dashboard</h1>
+    <p class="text-gray-400 mb-8">Overview of your BraneDB instance</p>
 
-  <p v-if="loading" class="muted">Loading…</p>
-  <p v-else-if="error" class="error">Could not load: {{ error }}</p>
+    <p v-if="loading" class="text-gray-500">Loading…</p>
+    <p v-else-if="error" class="text-red-400">{{ error }}</p>
 
-  <template v-else>
-    <div class="stats">
-      <div class="card stat">
-        <div class="stat-label">Total Collections</div>
-        <div class="stat-num c-orange">{{ collections.length }}</div>
+    <template v-else>
+      <!-- Stat cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 hover-card">
+          <div class="text-gray-400 text-sm mb-1">Total Collections</div>
+          <div class="text-3xl font-bold text-brane-500">{{ collections.length }}</div>
+        </div>
+        <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 hover-card">
+          <div class="text-gray-400 text-sm mb-1">Total Documents</div>
+          <div class="text-3xl font-bold text-blue-400">{{ totalDocs }}</div>
+        </div>
+        <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 hover-card">
+          <div class="text-gray-400 text-sm mb-1">Temporal Collections</div>
+          <div class="text-3xl font-bold text-green-400">{{ temporalCount }}</div>
+        </div>
       </div>
-      <div class="card stat">
-        <div class="stat-label">Total Documents</div>
-        <div class="stat-num c-blue">{{ totalDocs }}</div>
-      </div>
-      <div class="card stat">
-        <div class="stat-label">Temporal Collections</div>
-        <div class="stat-num c-green">{{ temporalCount }}</div>
-      </div>
-    </div>
 
-    <div class="card list-card">
-      <div class="list-head">
-        <h2 style="margin: 0;">Collections</h2>
-        <RouterLink to="/collections" style="font-size:13px;color:var(--accent);text-decoration:none;">View all</RouterLink>
+      <!-- Collections list -->
+      <div class="bg-gray-900/50 border border-gray-800 rounded-xl overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
+          <h2 class="font-semibold text-lg">Collections</h2>
+          <RouterLink to="/collections" class="text-sm text-brane-500 hover:text-brane-400">View all</RouterLink>
+        </div>
+
+        <div v-if="collections.length === 0" class="p-12 text-center text-gray-500">
+          <svg class="w-12 h-12 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+          </svg>
+          <p>No collections yet</p>
+          <p class="text-sm mt-1">Create a collection to get started</p>
+        </div>
+
+        <div v-else class="divide-y divide-gray-800">
+          <RouterLink
+            v-for="c in collections" :key="c.name"
+            :to="`/collections/${c.name}`"
+            class="flex items-center justify-between px-6 py-4 hover:bg-gray-800/50 transition-colors"
+          >
+            <div class="flex items-center gap-4">
+              <div class="w-10 h-10 bg-gray-800 rounded-lg flex items-center justify-center">
+                <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7c-2 0-3 1-3 3z" />
+                </svg>
+              </div>
+              <div>
+                <div class="font-medium">{{ c.name }}</div>
+                <div class="text-sm text-gray-500">{{ c.num_documents }} documents</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-3">
+              <span v-if="c.hasTemporal" class="px-2.5 py-1 bg-green-900/50 text-green-400 text-xs rounded-full">
+                {{ c.snapshots }} snapshots
+              </span>
+              <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+              </svg>
+            </div>
+          </RouterLink>
+        </div>
       </div>
-      <p v-if="collections.length === 0" class="muted" style="padding: 24px; text-align:center;">No collections yet.</p>
-      <table v-else class="tbl">
-        <thead>
-          <tr><th>Name</th><th>Documents</th><th>Temporal</th><th>Snapshots</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="c in collections" :key="c.name">
-            <td><RouterLink :to="`/collections/${c.name}`">{{ c.name }}</RouterLink></td>
-            <td>{{ c.num_documents }}</td>
-            <td>{{ c.hasTemporal ? "yes" : "—" }}</td>
-            <td>{{ c.snapshots || "—" }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </template>
+    </template>
+  </div>
 </template>
-
-<style scoped>
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 24px; max-width: 900px; }
-.stat-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-.stat-num { font-size: 30px; font-weight: 700; }
-.c-orange { color: var(--accent); }
-.c-blue { color: #58a6ff; }
-.c-green { color: #3fb950; }
-.list-card { padding: 0; max-width: 900px; overflow: hidden; }
-.list-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border); }
-.list-card .tbl th:first-child, .list-card .tbl td:first-child { padding-left: 20px; }
-</style>

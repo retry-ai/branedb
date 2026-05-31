@@ -43,6 +43,10 @@ export const api = {
   search: (name, q, params = "") =>
     http(`/collections/${enc(name)}/documents/search?q=${enc(q)}${params}`),
 
+  // Documents (write). The admin endpoint flattens the body: { id, ...dataFields }.
+  createDocument: (name, id, data) =>
+    json("POST", `/admin/api/collections/${enc(name)}/documents`, { id, ...data }),
+
   // Tokens
   listTokens: () => http("/admin/api/tokens"),
   createToken: (req) => json("POST", "/admin/api/tokens", req),

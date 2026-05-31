@@ -255,6 +255,22 @@ async fn main() {
     if admin_ui_enabled {
         app = app.nest("/admin", admin::router());
         println!("Admin UI enabled at /admin");
+
+        // New Vue SPA (served from ui/dist), mounted in parallel at /ui during the
+        // migration from the server-rendered admin. SPA client-routing falls back
+        // to index.html. Replaces /admin once the SPA reaches parity.
+        let ui_dir = std::env::var("BRANEDB_UI_DIR").unwrap_or_else(|_| "ui/dist".to_string());
+        if std::path::Path::new(&ui_dir).join("index.html").exists() {
+            let index_path = format!("{}/index.html", ui_dir);
+            app = app.nest_service(
+                "/ui",
+                tower_http::services::ServeDir::new(&ui_dir)
+                    .fallback(tower_http::services::ServeFile::new(index_path)),
+            );
+            println!("Vue SPA enabled at /ui (from {})", ui_dir);
+        } else {
+            println!("Vue SPA not built (run `npm run build` in ui/); /ui disabled");
+        }
     }
 
     // Configure CORS - use environment variable or default to restrictive

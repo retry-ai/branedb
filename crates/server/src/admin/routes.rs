@@ -17,7 +17,7 @@ use tower_http::services::ServeDir;
 
 use super::templates::*;
 use crate::auth::{Operation, ScopedToken, TokenScope};
-use crate::embeddings::{EmbeddingConfig, EmbeddingProvider, EmbeddingService};
+use crate::embeddings::EmbedKind;
 use crate::llm::{ChatRequest, GeminiClient, ToolCall, ToolResult};
 use crate::AppState;
 
@@ -898,41 +898,38 @@ async fn visualizer_semantic_search_text(
         Err(response) => return response,
     };
 
-    // Use shared embedding service or create one for this request
-    let embedding_service = match &state.embeddings {
+    // Embed the query with the shared service (same model/pipeline that stored
+    // the vectors). Local (Ollama/llama.cpp) or cloud, per server config.
+    let service = match &state.embeddings {
         Some(svc) => svc.clone(),
         None => {
-            // Try to create one from env (for backward compatibility)
-            match EmbeddingService::from_env() {
-                Ok(svc) => svc,
-                Err(_) => {
-                    return Json(json!({
-                        "error": "Embedding service not configured",
-                        "hint": "Set OPENAI_API_KEY to enable server-side embedding generation for semantic search."
-                    })).into_response();
-                }
-            }
+            return Json(json!({
+                "error": "Embedding service not configured",
+                "hint": "Set BRANEDB_EMBED_BASE_URL (e.g. http://localhost:11434/v1 for a local Ollama) or an API key to enable semantic search."
+            })).into_response();
         }
     };
 
-    // Configure for expected dimensions
-    let config = EmbeddingConfig::new(
-        EmbeddingProvider::OpenAI,
-        embedding_service.model().to_string(),
-        std::env::var("OPENAI_API_KEY").unwrap_or_default(),
-    ).with_dimensions(stored_dims);
-    let service = EmbeddingService::new(config);
-
-    // Generate embedding for query text
-    let query_embedding = match service.embed(&req.query).await {
+    let query_embedding = match service.embed(&req.query, EmbedKind::Query).await {
         Ok(result) => result.embedding,
         Err(e) => {
             return Json(json!({
                 "error": format!("Failed to generate embedding: {}", e),
-                "hint": "Check your OPENAI_API_KEY and network connection."
+                "hint": "Check the embedding endpoint (BRANEDB_EMBED_BASE_URL) is reachable and the model is available."
             })).into_response();
         }
     };
+
+    // Guard against a model/dimension mismatch between query and stored vectors.
+    if query_embedding.len() != stored_dims {
+        return Json(json!({
+            "error": format!(
+                "Embedding dimension mismatch: query model produced {} dims but stored memories are {} dims",
+                query_embedding.len(), stored_dims
+            ),
+            "hint": "The configured embedding model differs from the one used to store these memories. Re-embed the collection or switch back to the original model."
+        })).into_response();
+    }
 
     // Re-acquire lock for search
     let db = state.db.lock();

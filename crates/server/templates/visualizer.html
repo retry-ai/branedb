@@ -1375,38 +1375,8 @@
       border-color: #58a6ff;
     }
 
-    .search-mode-toggle {
-      display: flex;
-      justify-content: flex-end;
-      margin-bottom: 12px;
-    }
-
-    .search-mode-label {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 12px;
-      color: #8b949e;
-      cursor: pointer;
-    }
-
-    .search-mode-label .toggle-switch {
-      width: 36px;
-      height: 20px;
-    }
-
-    .search-mode-label .toggle-switch::after {
-      width: 16px;
-      height: 16px;
-    }
-
-    .search-mode-label .toggle-switch.active::after {
-      transform: translateX(16px);
-    }
-
-    #semantic-toggle.active + #search-mode-text,
-    .search-mode-label .toggle-switch.active ~ span {
-      color: #58a6ff;
+    #search-mode-note {
+      margin: 6px 0 12px;
     }
 
     .search-options {
@@ -2265,16 +2235,10 @@
 
       <!-- Search Tab Content -->
       <div id="search-content" class="tab-content active">
-        <div class="search-mode-toggle">
-          <label class="search-mode-label">
-            <span id="search-mode-text">Full-Text Search</span>
-            <div class="toggle-switch" id="semantic-toggle" onclick="toggleSemanticSearch()" title="Toggle semantic search (requires embeddings)"></div>
-          </label>
-        </div>
-        <label id="search-input-label">Search (by name, code, or ID)</label>
+        <label id="search-input-label">Search</label>
         <input type="text" id="search" placeholder="Start typing..." />
-        <div id="semantic-search-notice" style="display: none;">
-          <small style="color: #8b949e;">Semantic search requires embeddings. Enter a query and we'll generate an embedding to find similar documents.</small>
+        <div id="search-mode-note">
+          <small style="color: #8b949e;">Semantic search (by meaning) when embeddings are available, otherwise full-text.</small>
         </div>
         <div class="search-options">
           <div class="option-group">
@@ -2885,30 +2849,9 @@
     let discoveredTypes = new Set();
     let discoveredFields = new Set(['id', 'id:suffix', 'name', 'type']);
 
-    // ========== SEMANTIC SEARCH ==========
-    let semanticSearchEnabled = false;
-
-    function toggleSemanticSearch() {
-      semanticSearchEnabled = !semanticSearchEnabled;
-      const toggle = document.getElementById('semantic-toggle');
-      const modeText = document.getElementById('search-mode-text');
-      const inputLabel = document.getElementById('search-input-label');
-      const notice = document.getElementById('semantic-search-notice');
-
-      if (semanticSearchEnabled) {
-        toggle.classList.add('active');
-        modeText.textContent = 'Semantic Search';
-        modeText.style.color = '#58a6ff';
-        inputLabel.textContent = 'Search (semantic similarity)';
-        notice.style.display = 'block';
-      } else {
-        toggle.classList.remove('active');
-        modeText.textContent = 'Full-Text Search';
-        modeText.style.color = '#8b949e';
-        inputLabel.textContent = 'Search (by name, code, or ID)';
-        notice.style.display = 'none';
-      }
-    }
+    // ========== SEARCH MODE ==========
+    // No toggle: search tries semantic (by meaning) and transparently falls
+    // back to full-text when no embedding service is configured/reachable.
 
     // Node type colors for visualization
     const typeColors = {
@@ -3894,65 +3837,53 @@
 
       currentSearchQuery = query;
 
-      // Use server-side search to find matching documents
+      // Use server-side search. Try semantic (by meaning) first; if no embedding
+      // service is configured/reachable, transparently fall back to full-text.
       let searchHits = [];
+      let usedMode = 'text';
+
+      // --- attempt semantic ---
       try {
-        let result;
-
-        if (semanticSearchEnabled) {
-          // Semantic search: server-side embedding generation using OPENAI_API_KEY
-          const semanticUrl = `/admin/api/visualizer/${COLLECTION}/semantic-search-text`;
-          const response = await fetch(semanticUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              query: query,
-              k: 50,
-              filter_by: typeFilter ? 'type:' + typeFilter : null
-            })
-          });
-          result = await response.json();
-
-          if (result.error) {
-            clearBranePanels();
-            emptyStateOverlay.classList.remove('hidden');
-            const hint = result.hint ? '\n\n' + result.hint : '';
-            emptyStateOverlay.querySelector('p').textContent = 'Semantic search: ' + result.error + hint;
-            return;
-          }
+        const semanticUrl = `/admin/api/visualizer/${COLLECTION}/semantic-search-text`;
+        const response = await fetch(semanticUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: query,
+            k: 50,
+            filter_by: typeFilter ? 'type:' + typeFilter : null
+          })
+        });
+        const result = await response.json();
+        if (!result.error) {
+          searchHits = result.hits || [];
+          usedMode = 'semantic';
         } else {
-          // FTS5 full-text search
+          console.log('[Search] semantic unavailable, falling back to full-text:', result.error);
+        }
+      } catch (err) {
+        console.log('[Search] semantic request failed, falling back to full-text:', err.message);
+      }
+
+      // --- fall back to full-text if semantic didn't run ---
+      if (usedMode !== 'semantic') {
+        try {
           let searchUrl = `/admin/api/visualizer/${COLLECTION}/search?q=${encodeURIComponent(query)}`;
           if (typeFilter) {
             searchUrl += `&filter_by=${encodeURIComponent('type:' + typeFilter)}`;
           }
           const response = await fetch(searchUrl);
-          result = await response.json();
-
+          const result = await response.json();
           if (result.error) {
             clearBranePanels();
             emptyStateOverlay.classList.remove('hidden');
             emptyStateOverlay.querySelector('p').textContent = 'Search failed: ' + result.error;
             return;
           }
-        }
-
-        searchHits = result.hits || [];
-        console.log('[Search] API returned', searchHits.length, 'hits for query:', query);
-
-        if (searchHits.length === 0) {
-          clearBranePanels();
-          emptyStateOverlay.classList.remove('hidden');
-          const filterMsg = typeFilter ? ` (type: ${typeFilter})` : '';
-          const modeMsg = semanticSearchEnabled ? ' (semantic)' : '';
-          emptyStateOverlay.querySelector('p').textContent = 'No nodes found matching "' + query + '"' + filterMsg + modeMsg;
-          return;
-        }
-      } catch (err) {
-        console.error('Search API error:', err);
-        console.log('[Search] FALLBACK: Using client-side search due to API error');
-        // Fall back to client-side search if API fails (only for FTS mode)
-        if (!semanticSearchEnabled) {
+          searchHits = result.hits || [];
+        } catch (err) {
+          console.error('Search API error:', err);
+          // Last resort: client-side full-text over loaded nodes.
           allBranes.forEach(brane => {
             findMatchingNodes(brane, query).forEach(id => {
               const doc = brane.docs.find(d => d.id === id);
@@ -3965,12 +3896,18 @@
               }
             });
           });
-        } else {
-          clearBranePanels();
-          emptyStateOverlay.classList.remove('hidden');
-          emptyStateOverlay.querySelector('p').textContent = 'Semantic search failed: ' + err.message;
-          return;
         }
+      }
+
+      console.log('[Search] returned', searchHits.length, 'hits for query:', query, '(', usedMode, ')');
+
+      if (searchHits.length === 0) {
+        clearBranePanels();
+        emptyStateOverlay.classList.remove('hidden');
+        const filterMsg = typeFilter ? ` (type: ${typeFilter})` : '';
+        emptyStateOverlay.querySelector('p').textContent =
+          'No nodes found matching "' + query + '"' + filterMsg + ' (' + usedMode + ')';
+        return;
       }
 
       // Build maps of search results by ID and their first appearance timestamps

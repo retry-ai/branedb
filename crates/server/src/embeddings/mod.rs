@@ -1,94 +1,129 @@
 //! Embeddings service for generating vector embeddings from text.
 //!
-//! This module provides a unified interface for embedding generation,
-//! supporting multiple providers (OpenAI, with extensibility for others).
+//! Speaks the **OpenAI-compatible** embeddings wire format (`POST {base}/embeddings`
+//! with `{input, model}` -> `{data: [{embedding}]}`). Because that format is the
+//! de-facto standard, a single client covers:
 //!
-//! # Configuration
+//!   - **Local** models via Ollama / llama.cpp / LM Studio (OpenAI-compatible
+//!     servers) — the free, no-API-key default.
+//!   - **Commercial** providers: OpenAI, Gemini (OpenAI-compat endpoint), etc.
 //!
-//! The service is configured via environment variables:
+//! The same service is used by both the REST API and the admin UI, and the MCP
+//! memory server delegates to it — so a query is always embedded with the exact
+//! same model/pipeline as the stored vectors (no cross-implementation drift).
 //!
-//! - `OPENAI_API_KEY` - Required for OpenAI provider
-//! - `EMBEDDING_MODEL` - Optional model override (default: text-embedding-3-small)
-//! - `EMBEDDING_PROVIDER` - Optional provider selection (default: openai)
+//! # Configuration (environment)
 //!
-//! # Example
+//! - `BRANEDB_EMBED_BASE_URL`  Base URL of an OpenAI-compatible API.
+//!                             Default `https://api.openai.com/v1`.
+//!                             For local Ollama: `http://localhost:11434/v1`.
+//! - `BRANEDB_EMBED_MODEL`     Model name (default `text-embedding-3-small`;
+//!                             for Ollama e.g. `bge-small` / `nomic-embed-text`).
+//! - `BRANEDB_EMBED_API_KEY`   API key (falls back to `OPENAI_API_KEY`). Optional
+//!                             for local servers that don't require auth.
+//! - `BRANEDB_EMBED_DIMENSIONS`        Optional expected dimension (validation).
+//! - `BRANEDB_EMBED_QUERY_PREFIX`      Instruction prepended to *queries* only
+//!                             (bge models want one). Empty to disable.
+//! - `BRANEDB_EMBED_NORMALIZE` `true`/`false` (default true): L2-normalize vectors
+//!                             so cosine == dot product, matching local models.
 //!
-//! ```rust,ignore
-//! use branedb_server::embeddings::EmbeddingService;
-//!
-//! let service = EmbeddingService::from_env()?;
-//! let embedding = service.embed("Hello, world!").await?;
-//! ```
+//! Legacy `OPENAI_API_KEY` / `EMBEDDING_MODEL` are still honored as fallbacks.
 
 use serde::{Deserialize, Serialize};
 use std::env;
 
-/// Supported embedding providers
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum EmbeddingProvider {
-    #[default]
-    OpenAI,
-    // Future: Cohere, HuggingFace, Local, etc.
+/// What the text is being embedded for. bge-style models embed queries with an
+/// instruction prefix but passages without one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmbedKind {
+    Document,
+    Query,
 }
 
-impl EmbeddingProvider {
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s.to_lowercase().as_str() {
-            "openai" => Some(Self::OpenAI),
-            _ => None,
-        }
-    }
-}
-
-/// Configuration for the embedding service
+/// Configuration for the embedding service (OpenAI-compatible).
 #[derive(Debug, Clone)]
 pub struct EmbeddingConfig {
-    pub provider: EmbeddingProvider,
+    /// Base URL of an OpenAI-compatible embeddings API (no trailing slash).
+    pub base_url: String,
     pub model: String,
+    /// API key; empty string is allowed for local servers without auth.
     pub api_key: String,
     pub dimensions: Option<usize>,
+    /// Prefix prepended to queries only (e.g. bge retrieval instruction).
+    pub query_prefix: String,
+    /// L2-normalize returned vectors.
+    pub normalize: bool,
 }
 
+fn default_base_url() -> String {
+    "https://api.openai.com/v1".to_string()
+}
+
+const DEFAULT_QUERY_PREFIX: &str =
+    "Represent this sentence for searching relevant passages: ";
+
 impl EmbeddingConfig {
-    /// Create configuration from environment variables
-    pub fn from_env() -> Result<Self, EmbeddingError> {
-        let provider = env::var("EMBEDDING_PROVIDER")
+    /// Build configuration from environment variables.
+    ///
+    /// Returns `None` only when there is no usable configuration: i.e. the
+    /// default (OpenAI) endpoint with no API key. A custom `base_url` (e.g. a
+    /// local Ollama) is always considered configured.
+    pub fn from_env() -> Option<Self> {
+        let base_url = env::var("BRANEDB_EMBED_BASE_URL")
             .ok()
-            .and_then(|s| EmbeddingProvider::from_str(&s))
+            .map(|s| s.trim_end_matches('/').to_string())
+            .unwrap_or_else(default_base_url);
+
+        let api_key = env::var("BRANEDB_EMBED_API_KEY")
+            .or_else(|_| env::var("OPENAI_API_KEY"))
             .unwrap_or_default();
 
-        let api_key = match provider {
-            EmbeddingProvider::OpenAI => env::var("OPENAI_API_KEY")
-                .map_err(|_| EmbeddingError::MissingApiKey("OPENAI_API_KEY"))?,
-        };
+        // Not configured: default cloud endpoint but no key. A custom base_url
+        // (local server) is fine without a key.
+        let is_default_endpoint = base_url == default_base_url();
+        if is_default_endpoint && api_key.is_empty() {
+            return None;
+        }
 
-        let model = env::var("EMBEDDING_MODEL").unwrap_or_else(|_| match provider {
-            EmbeddingProvider::OpenAI => "text-embedding-3-small".to_string(),
-        });
+        let model = env::var("BRANEDB_EMBED_MODEL")
+            .or_else(|_| env::var("EMBEDDING_MODEL"))
+            .unwrap_or_else(|_| "text-embedding-3-small".to_string());
 
-        let dimensions = env::var("EMBEDDING_DIMENSIONS")
+        let dimensions = env::var("BRANEDB_EMBED_DIMENSIONS")
+            .or_else(|_| env::var("EMBEDDING_DIMENSIONS"))
             .ok()
             .and_then(|s| s.parse().ok());
 
-        Ok(Self {
-            provider,
+        let query_prefix =
+            env::var("BRANEDB_EMBED_QUERY_PREFIX").unwrap_or_else(|_| DEFAULT_QUERY_PREFIX.to_string());
+
+        let normalize = env::var("BRANEDB_EMBED_NORMALIZE")
+            .map(|v| v != "false" && v != "0")
+            .unwrap_or(true);
+
+        Some(Self {
+            base_url,
             model,
             api_key,
             dimensions,
+            query_prefix,
+            normalize,
         })
     }
 
-    /// Create configuration with explicit values
-    pub fn new(provider: EmbeddingProvider, model: String, api_key: String) -> Self {
+    /// Create configuration with explicit values (cloud OpenAI defaults).
+    pub fn new(model: String, api_key: String) -> Self {
         Self {
-            provider,
+            base_url: default_base_url(),
             model,
             api_key,
             dimensions: None,
+            query_prefix: DEFAULT_QUERY_PREFIX.to_string(),
+            normalize: true,
         }
     }
 
-    /// Set expected dimensions (for validation)
+    /// Set expected dimensions (for validation).
     pub fn with_dimensions(mut self, dims: usize) -> Self {
         self.dimensions = Some(dims);
         self
@@ -98,8 +133,6 @@ impl EmbeddingConfig {
 /// Errors that can occur during embedding generation
 #[derive(Debug)]
 pub enum EmbeddingError {
-    /// API key not set
-    MissingApiKey(&'static str),
     /// HTTP request failed
     HttpError(String),
     /// API returned an error
@@ -115,7 +148,6 @@ pub enum EmbeddingError {
 impl std::fmt::Display for EmbeddingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::MissingApiKey(key) => write!(f, "Missing API key: {}", key),
             Self::HttpError(msg) => write!(f, "HTTP error: {}", msg),
             Self::ApiError { status, message } => {
                 write!(f, "API error ({}): {}", status, message)
@@ -162,129 +194,92 @@ impl EmbeddingService {
         }
     }
 
-    /// Create an embedding service from environment variables
-    pub fn from_env() -> Result<Self, EmbeddingError> {
-        let config = EmbeddingConfig::from_env()?;
-        Ok(Self::new(config))
-    }
-
-    /// Try to create from environment, returning None if not configured
+    /// Try to create from environment, returning None if not configured.
     pub fn try_from_env() -> Option<Self> {
-        Self::from_env().ok()
+        EmbeddingConfig::from_env().map(Self::new)
     }
 
-    /// Check if the service is available (API key is set)
-    pub fn is_available() -> bool {
-        env::var("OPENAI_API_KEY").is_ok()
-    }
-
-    /// Get the model being used
+    /// Get the model being used.
     pub fn model(&self) -> &str {
         &self.config.model
     }
 
-    /// Get the expected dimensions for the current model
-    pub fn expected_dimensions(&self) -> usize {
-        if let Some(dims) = self.config.dimensions {
-            return dims;
-        }
+    /// Get the configured base URL.
+    pub fn base_url(&self) -> &str {
+        &self.config.base_url
+    }
 
-        // Default dimensions by model
-        match self.config.model.as_str() {
-            "text-embedding-3-small" => 1536,
-            "text-embedding-3-large" => 3072,
-            "text-embedding-ada-002" => 1536,
-            _ => 1536, // Default assumption
+    /// Apply the query prefix for query-kind text.
+    fn prepare(&self, text: &str, kind: EmbedKind) -> String {
+        match kind {
+            EmbedKind::Query if !self.config.query_prefix.is_empty() => {
+                format!("{}{}", self.config.query_prefix, text)
+            }
+            _ => text.to_string(),
         }
     }
 
-    /// Generate an embedding for the given text
-    pub async fn embed(&self, text: &str) -> Result<EmbeddingResult, EmbeddingError> {
-        match self.config.provider {
-            EmbeddingProvider::OpenAI => self.embed_openai(text).await,
+    fn maybe_normalize(&self, mut v: Vec<f32>) -> Vec<f32> {
+        if self.config.normalize {
+            let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+            if norm > 0.0 {
+                for x in &mut v {
+                    *x /= norm;
+                }
+            }
         }
+        v
     }
 
-    /// Generate embeddings for multiple texts in a single request
-    pub async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<EmbeddingResult>, EmbeddingError> {
-        match self.config.provider {
-            EmbeddingProvider::OpenAI => self.embed_openai_batch(texts).await,
-        }
-    }
-
-    /// Generate embedding using OpenAI API
-    async fn embed_openai(&self, text: &str) -> Result<EmbeddingResult, EmbeddingError> {
-        let response = self
-            .client
-            .post("https://api.openai.com/v1/embeddings")
-            .header("Authorization", format!("Bearer {}", self.config.api_key))
-            .header("Content-Type", "application/json")
-            .json(&serde_json::json!({
-                "input": text,
-                "model": self.config.model
-            }))
-            .send()
-            .await
-            .map_err(|e| EmbeddingError::HttpError(e.to_string()))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(EmbeddingError::ApiError {
-                status: status.as_u16(),
-                message: body,
-            });
-        }
-
-        let data: serde_json::Value = response
-            .json()
-            .await
-            .map_err(|e| EmbeddingError::ParseError(e.to_string()))?;
-
-        let embedding = data["data"][0]["embedding"]
-            .as_array()
-            .ok_or_else(|| EmbeddingError::ParseError("Missing embedding in response".into()))?
-            .iter()
-            .map(|v| v.as_f64().unwrap_or(0.0) as f32)
-            .collect::<Vec<f32>>();
-
-        let token_count = data["usage"]["total_tokens"].as_u64().map(|t| t as usize);
-
-        // Validate dimensions if specified
+    fn check_dims(&self, len: usize) -> Result<(), EmbeddingError> {
         if let Some(expected) = self.config.dimensions {
-            if embedding.len() != expected {
+            if len != expected {
                 return Err(EmbeddingError::DimensionMismatch {
                     expected,
-                    actual: embedding.len(),
+                    actual: len,
                 });
             }
         }
-
-        Ok(EmbeddingResult {
-            embedding,
-            model: self.config.model.clone(),
-            token_count,
-        })
+        Ok(())
     }
 
-    /// Generate embeddings for multiple texts using OpenAI API (batch)
-    async fn embed_openai_batch(
+    /// Generate an embedding for a single text.
+    pub async fn embed(&self, text: &str, kind: EmbedKind) -> Result<EmbeddingResult, EmbeddingError> {
+        let prepared = self.prepare(text, kind);
+        let mut results = self.embed_request(&[prepared]).await?;
+        results
+            .pop()
+            .ok_or_else(|| EmbeddingError::ParseError("Empty embedding response".into()))
+    }
+
+    /// Generate embeddings for multiple texts in a single request.
+    pub async fn embed_batch(
         &self,
         texts: &[&str],
+        kind: EmbedKind,
     ) -> Result<Vec<EmbeddingResult>, EmbeddingError> {
         if texts.is_empty() {
             return Ok(vec![]);
         }
+        let prepared: Vec<String> = texts.iter().map(|t| self.prepare(t, kind)).collect();
+        self.embed_request(&prepared).await
+    }
 
-        let response = self
+    /// POST to the OpenAI-compatible `/embeddings` endpoint.
+    async fn embed_request(&self, inputs: &[String]) -> Result<Vec<EmbeddingResult>, EmbeddingError> {
+        let url = format!("{}/embeddings", self.config.base_url);
+        let mut req = self
             .client
-            .post("https://api.openai.com/v1/embeddings")
-            .header("Authorization", format!("Bearer {}", self.config.api_key))
-            .header("Content-Type", "application/json")
-            .json(&serde_json::json!({
-                "input": texts,
-                "model": self.config.model
-            }))
+            .post(&url)
+            .header("Content-Type", "application/json");
+        // Local servers (e.g. Ollama) may run without auth; only send a bearer
+        // token when we actually have a key.
+        if !self.config.api_key.is_empty() {
+            req = req.header("Authorization", format!("Bearer {}", self.config.api_key));
+        }
+
+        let response = req
+            .json(&serde_json::json!({ "input": inputs, "model": self.config.model }))
             .send()
             .await
             .map_err(|e| EmbeddingError::HttpError(e.to_string()))?;
@@ -303,36 +298,25 @@ impl EmbeddingService {
             .await
             .map_err(|e| EmbeddingError::ParseError(e.to_string()))?;
 
-        let embeddings_data = data["data"]
+        let items = data["data"]
             .as_array()
             .ok_or_else(|| EmbeddingError::ParseError("Missing data array in response".into()))?;
 
-        let mut results = Vec::with_capacity(texts.len());
-        for item in embeddings_data {
-            let embedding = item["embedding"]
+        let mut results = Vec::with_capacity(items.len());
+        for item in items {
+            let embedding: Vec<f32> = item["embedding"]
                 .as_array()
                 .ok_or_else(|| EmbeddingError::ParseError("Missing embedding".into()))?
                 .iter()
                 .map(|v| v.as_f64().unwrap_or(0.0) as f32)
-                .collect::<Vec<f32>>();
-
-            // Validate dimensions if specified
-            if let Some(expected) = self.config.dimensions {
-                if embedding.len() != expected {
-                    return Err(EmbeddingError::DimensionMismatch {
-                        expected,
-                        actual: embedding.len(),
-                    });
-                }
-            }
-
+                .collect();
+            self.check_dims(embedding.len())?;
             results.push(EmbeddingResult {
-                embedding,
+                embedding: self.maybe_normalize(embedding),
                 model: self.config.model.clone(),
-                token_count: None, // Batch doesn't return per-item token counts
+                token_count: None,
             });
         }
-
         Ok(results)
     }
 }
@@ -342,48 +326,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_provider_from_str() {
+    fn test_query_prefix_applied_to_queries_only() {
+        let service = EmbeddingService::new(EmbeddingConfig::new(
+            "bge-small".to_string(),
+            String::new(),
+        ));
+        assert_eq!(service.prepare("hello", EmbedKind::Document), "hello");
         assert_eq!(
-            EmbeddingProvider::from_str("openai"),
-            Some(EmbeddingProvider::OpenAI)
+            service.prepare("hello", EmbedKind::Query),
+            format!("{}{}", DEFAULT_QUERY_PREFIX, "hello")
         );
-        assert_eq!(
-            EmbeddingProvider::from_str("OpenAI"),
-            Some(EmbeddingProvider::OpenAI)
-        );
-        assert_eq!(EmbeddingProvider::from_str("unknown"), None);
     }
 
     #[test]
-    fn test_expected_dimensions() {
-        let config = EmbeddingConfig {
-            provider: EmbeddingProvider::OpenAI,
-            model: "text-embedding-3-small".to_string(),
-            api_key: "test".to_string(),
-            dimensions: None,
-        };
-        let service = EmbeddingService::new(config);
-        assert_eq!(service.expected_dimensions(), 1536);
-
-        let config = EmbeddingConfig {
-            provider: EmbeddingProvider::OpenAI,
-            model: "text-embedding-3-large".to_string(),
-            api_key: "test".to_string(),
-            dimensions: None,
-        };
-        let service = EmbeddingService::new(config);
-        assert_eq!(service.expected_dimensions(), 3072);
+    fn test_normalize() {
+        let service = EmbeddingService::new(EmbeddingConfig::new(
+            "m".to_string(),
+            String::new(),
+        ));
+        let v = service.maybe_normalize(vec![3.0, 4.0]);
+        let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-6);
     }
 
     #[test]
-    fn test_custom_dimensions() {
-        let config = EmbeddingConfig {
-            provider: EmbeddingProvider::OpenAI,
-            model: "custom-model".to_string(),
-            api_key: "test".to_string(),
-            dimensions: Some(768),
-        };
-        let service = EmbeddingService::new(config);
-        assert_eq!(service.expected_dimensions(), 768);
+    fn test_local_base_url_is_configured_without_key() {
+        std::env::set_var("BRANEDB_EMBED_BASE_URL", "http://localhost:11434/v1");
+        std::env::remove_var("BRANEDB_EMBED_API_KEY");
+        std::env::remove_var("OPENAI_API_KEY");
+        let cfg = EmbeddingConfig::from_env().expect("local endpoint should be configured");
+        assert_eq!(cfg.base_url, "http://localhost:11434/v1");
+        assert!(cfg.api_key.is_empty());
+        std::env::remove_var("BRANEDB_EMBED_BASE_URL");
     }
 }

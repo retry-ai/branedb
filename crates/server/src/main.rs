@@ -74,12 +74,21 @@ async fn main() {
         println!("LLM chat disabled (set BRANEDB_GEMINI_API_KEY to enable)");
     }
 
-    // Initialize embedding service if OPENAI_API_KEY is set
+    // Initialize the embedding service (OpenAI-compatible: local Ollama/llama.cpp
+    // or a cloud provider). Enabled when a local base URL is set, or an API key.
     let embedding_service = EmbeddingService::try_from_env();
     if let Some(ref svc) = embedding_service {
-        println!("Embedding service enabled with model: {}", svc.model());
+        println!(
+            "Embedding service enabled (model: {}, endpoint: {})",
+            svc.model(),
+            svc.base_url()
+        );
     } else {
-        println!("Embedding service disabled (set OPENAI_API_KEY to enable server-side embeddings)");
+        println!(
+            "Embedding service disabled. Set BRANEDB_EMBED_BASE_URL (e.g. \
+             http://localhost:11434/v1 for Ollama) or an API key to enable \
+             server-side embeddings / semantic search."
+        );
     }
 
     let state = AppState {
@@ -521,12 +530,15 @@ async fn store_embedding(
                 ))
             })?;
 
-            let result = service.embed(&text).await.map_err(|e| {
-                AppError(branedb_core::Error::InvalidOperation(format!(
-                    "Failed to generate embedding: {}",
-                    e
-                )))
-            })?;
+            let result = service
+                .embed(&text, embeddings::EmbedKind::Document)
+                .await
+                .map_err(|e| {
+                    AppError(branedb_core::Error::InvalidOperation(format!(
+                        "Failed to generate embedding: {}",
+                        e
+                    )))
+                })?;
 
             (result.embedding, Some(result.model))
         }
@@ -587,7 +599,11 @@ async fn delete_embedding(
 
 #[derive(Deserialize)]
 struct SemanticSearchBody {
-    embedding: Vec<f32>,
+    /// Pre-computed query vector (BYOE). Optional if `query` text is provided.
+    embedding: Option<Vec<f32>>,
+    /// Query text — embedded server-side (query-kind) using the configured
+    /// embedding service. Ensures the query shares the stored vectors' space.
+    query: Option<String>,
     k: Option<usize>,
     filter_by: Option<String>,
 }
@@ -598,12 +614,43 @@ async fn semantic_search(
     Extension(auth): Extension<AdminAuth>,
     Json(body): Json<SemanticSearchBody>,
 ) -> Result<Json<Value>, AppError> {
+    // Resolve the query vector: provided directly, or embedded from `query` text
+    // using the same service/model that stored the vectors.
+    let query_vec: Vec<f32> = match (body.embedding, body.query) {
+        (Some(v), _) => v,
+        (None, Some(text)) => {
+            let service = state.embeddings.as_ref().ok_or_else(|| {
+                AppError(branedb_core::Error::InvalidOperation(
+                    "Semantic search needs an embedding service (set BRANEDB_EMBED_BASE_URL, \
+                     e.g. http://localhost:11434/v1 for Ollama, or an API key), or pass a raw \
+                     'embedding' vector."
+                        .into(),
+                ))
+            })?;
+            service
+                .embed(&text, embeddings::EmbedKind::Query)
+                .await
+                .map_err(|e| {
+                    AppError(branedb_core::Error::InvalidOperation(format!(
+                        "Failed to embed query: {}",
+                        e
+                    )))
+                })?
+                .embedding
+        }
+        (None, None) => {
+            return Err(AppError(branedb_core::Error::InvalidOperation(
+                "Provide either 'query' (text) or 'embedding' (raw vector)".into(),
+            )));
+        }
+    };
+
     let db = state.db.lock();
     let start = std::time::Instant::now();
 
     let k = body.k.unwrap_or(10);
     let filter = auth.apply_filter(body.filter_by);
-    let results = db.search_semantic(&collection, &body.embedding, k, filter.as_deref())?;
+    let results = db.search_semantic(&collection, &query_vec, k, filter.as_deref())?;
 
     let search_time_ms = start.elapsed().as_millis() as u64;
 

@@ -24,7 +24,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { embedDocument, embedQuery, EMBED_MODEL } from "./embed.mjs";
 
 const BRANEDB_URL = (process.env.BRANEDB_URL || "http://localhost:8108").replace(/\/$/, "");
 const COLLECTION = process.env.BRANEDB_MEMORY_COLLECTION || "memory";
@@ -134,13 +133,14 @@ async function textSearch(query, n) {
   return res.hits || [];
 }
 
-// Semantic recall: embed the query locally, then vector-search.
+// Semantic recall: the server embeds the query (query-kind) with the same model
+// used to store memories, then vector-searches. Throws if no embedding service
+// is configured, which the caller turns into a graceful full-text fallback.
 async function semanticSearch(query, n) {
-  const embedding = await embedQuery(query);
   const res = await api(`/collections/${COLLECTION}/search/semantic`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ embedding, k: n }),
+    body: JSON.stringify({ query, k: n }),
   });
   return res.hits || [];
 }
@@ -182,19 +182,19 @@ server.tool(
           }),
         })
       );
-      // Embed for semantic recall. Best-effort: if the local model can't load
-      // (e.g. offline on first run), the memory is still stored and remains
-      // recallable via full-text — semantic just won't cover it until re-embedded.
+      // Embed for semantic recall via the server's embedding service (same model
+      // that recall uses, so vectors share one space). Best-effort: if no
+      // embedding service is configured/reachable, the memory is still stored and
+      // remains recallable via full-text until embeddings are backfilled.
       let note = "";
       try {
-        const embedding = await embedDocument(content);
         await api(`/collections/${COLLECTION}/embeddings/${encodeURIComponent(id)}`, {
           method: "PUT",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ embedding, model_name: EMBED_MODEL }),
+          body: JSON.stringify({ text: content }),
         });
       } catch (e) {
-        note = " (stored; embedding unavailable, semantic recall limited)";
+        note = " (stored; embedding unavailable, semantic recall limited until embeddings are configured)";
         log(`embedding failed for ${id}: ${e.message}`);
       }
       return ok(`Remembered (${id})${note}.`);

@@ -28,8 +28,17 @@ import { z } from "zod";
 const BRANEDB_URL = (process.env.BRANEDB_URL || "http://localhost:8108").replace(/\/$/, "");
 const COLLECTION = process.env.BRANEDB_MEMORY_COLLECTION || "memory";
 
+// Auto-checkpoint after this many remembers (0 disables). Ensures topics/sessions
+// consolidate even if the agent never explicitly checkpoints.
+const AUTO_CHECKPOINT_EVERY = parseInt(process.env.BRANEDB_AUTO_CHECKPOINT_EVERY || "0", 10) || 0;
+
 // One logical session per server process. checkpoint() snapshots this session.
 const SESSION = "s-" + new Date().toISOString().replace(/[:.]/g, "-");
+
+// Consolidation state: topics (tags) touched since the last checkpoint, and the
+// count of remembers since the last checkpoint (for auto-checkpoint).
+const dirtyTopics = new Set();
+let remembersSinceCheckpoint = 0;
 
 function log(...args) {
   console.error("[branedb-memory]", ...args);
@@ -197,7 +206,25 @@ server.tool(
         note = " (stored; embedding unavailable, semantic recall limited until embeddings are configured)";
         log(`embedding failed for ${id}: ${e.message}`);
       }
-      return ok(`Remembered (${id})${note}.`);
+
+      // Mark touched topics dirty so the next checkpoint regenerates just those
+      // topic reports (cheap: no generation here, only bookkeeping).
+      for (const tag of tags || []) dirtyTopics.add(tag);
+      remembersSinceCheckpoint++;
+
+      // Optional auto-checkpoint so consolidation happens without the agent
+      // having to call checkpoint explicitly.
+      let autoNote = "";
+      if (AUTO_CHECKPOINT_EVERY > 0 && remembersSinceCheckpoint >= AUTO_CHECKPOINT_EVERY) {
+        try {
+          const r = await doCheckpoint(`${SESSION}-auto`);
+          autoNote = `\n(auto-checkpoint: ${r.snapshot || "ok"})`;
+        } catch (e) {
+          log(`auto-checkpoint failed: ${e.message}`);
+        }
+      }
+
+      return ok(`Remembered (${id})${note}.${autoNote}`);
     } catch (e) {
       return fail(`Could not store memory: ${e.message}`);
     }
@@ -255,58 +282,85 @@ server.tool(
   }
 );
 
+// Consolidation event: snapshot the session, generate the session (delta)
+// report since the previous snapshot, and regenerate the topic reports for any
+// tags touched since the last checkpoint. Returns { snapshot, summary, topics }.
+// Report generation is best-effort (skipped silently if no gen model).
+async function doCheckpoint(name) {
+  // Current HEAD = "from" of the session delta, captured before committing.
+  let prevId = null;
+  try {
+    const snaps = await withReady(() => api(`/collections/${COLLECTION}/snapshots`));
+    if (Array.isArray(snaps) && snaps.length) {
+      prevId = snaps.reduce((a, b) => ((b.created_at ?? 0) > (a.created_at ?? 0) ? b : a)).id;
+    }
+  } catch {
+    /* no prior snapshot */
+  }
+
+  const res = await withReady(() =>
+    api(`/collections/${COLLECTION}/snapshots`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    })
+  );
+  const newId = res.snapshot_id;
+
+  // Session (delta) report: prev -> new.
+  let summary = null;
+  if (prevId && newId) {
+    try {
+      const rep = await api(
+        `/collections/${COLLECTION}/delta/${prevId}/${newId}/generate-report`,
+        { method: "POST" }
+      );
+      if (rep && rep.summary) summary = rep.summary;
+    } catch (e) {
+      log(`session report generation skipped: ${e.message}`);
+    }
+  }
+
+  // Topic (community) reports: only for tags touched since the last checkpoint.
+  const topics = [...dirtyTopics];
+  if (newId) {
+    for (const topic of topics) {
+      try {
+        await api(`/collections/${COLLECTION}/snapshots/${newId}/generate-topic-report`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ topic }),
+        });
+      } catch (e) {
+        log(`topic report '${topic}' skipped: ${e.message}`);
+      }
+    }
+  }
+
+  // Reset consolidation state.
+  dirtyTopics.clear();
+  remembersSinceCheckpoint = 0;
+
+  return { snapshot: newId, summary, topics };
+}
+
 server.tool(
   "checkpoint",
   "Commit a snapshot of memory for the current session. Use at the end of a session " +
-    "(or a meaningful milestone). This also generates a short summary of what changed " +
-    "since the previous checkpoint (when a generation model is configured), which " +
-    "becomes part of the recallable 'surface'.",
+    "(or a meaningful milestone). When a generation model is configured this also " +
+    "consolidates the recallable 'surface': a summary of what changed since the previous " +
+    "checkpoint, plus refreshed topic summaries for any tags touched since then.",
   {
     label: z.string().optional().describe("Optional human label for the checkpoint."),
   },
   async ({ label }) => {
     try {
       const name = label || `${SESSION}`;
-
-      // Find the current HEAD (becomes the "from" of the session delta) before
-      // committing the new snapshot.
-      let prevId = null;
-      try {
-        const snaps = await withReady(() => api(`/collections/${COLLECTION}/snapshots`));
-        if (Array.isArray(snaps) && snaps.length) {
-          // Snapshots are returned newest-first or oldest-first depending on store;
-          // pick the most recent by created_at.
-          prevId = snaps.reduce((a, b) => ((b.created_at ?? 0) > (a.created_at ?? 0) ? b : a)).id;
-        }
-      } catch {
-        /* no prior snapshot */
-      }
-
-      const res = await withReady(() =>
-        api(`/collections/${COLLECTION}/snapshots`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name }),
-        })
-      );
-      const newId = res.snapshot_id;
-
-      // Auto-generate the session (delta) report from prev -> new. Best-effort:
-      // if no generation model is configured, the checkpoint still succeeds.
-      let summaryNote = "";
-      if (prevId && newId) {
-        try {
-          const rep = await api(
-            `/collections/${COLLECTION}/delta/${prevId}/${newId}/generate-report`,
-            { method: "POST" }
-          );
-          if (rep && rep.summary) summaryNote = `\nSession summary: ${rep.summary}`;
-        } catch (e) {
-          log(`session report generation skipped: ${e.message}`);
-        }
-      }
-
-      return ok(`Checkpoint committed: ${newId || "(ok)"} ("${name}").${summaryNote}`);
+      const r = await doCheckpoint(name);
+      let extra = "";
+      if (r.summary) extra += `\nSession summary: ${r.summary}`;
+      if (r.topics.length) extra += `\nConsolidated topics: ${r.topics.join(", ")}`;
+      return ok(`Checkpoint committed: ${r.snapshot || "(ok)"} ("${name}").${extra}`);
     } catch (e) {
       return fail(`Could not checkpoint: ${e.message}`);
     }

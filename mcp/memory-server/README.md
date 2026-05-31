@@ -17,14 +17,28 @@ This is the v1 "prove the loop" surface. It's backed by a running
 
 ## Reports (the recallable "surface")
 
-`checkpoint` automatically generates a **session summary** (a delta report
-between the previous and new snapshot: what was learned / revised / removed),
-stored on the snapshot delta. **Topic/community reports** (a synthesis of all
-memories under a tag) can be generated server-side too. Both are produced by the
-server's **generation** service — OpenAI-compatible, so local Ollama/llama.cpp by
-default or a cloud model, configured on the server (`BRANEDB_GEN_BASE_URL`,
-`BRANEDB_GEN_MODEL`, `BRANEDB_GEN_API_KEY`). If no generation model is
-configured, `checkpoint` still works; it just skips the summary.
+Reports are generated automatically at **`checkpoint`**, which is the single
+consolidation event:
+
+1. **Session summary** — a delta report between the previous and new snapshot
+   (what was learned / revised / removed).
+2. **Topic summaries** — for every tag *touched since the last checkpoint*, the
+   memories under that tag are re-consolidated into a topic report. Tags are
+   marked "dirty" on `remember` (cheap, no generation); only dirty topics
+   regenerate at checkpoint, so writing stays instant and a topic touched many
+   times is summarized once.
+
+Both are produced by the server's **generation** service — OpenAI-compatible, so
+local Ollama/llama.cpp by default or a cloud model, configured on the server
+(`BRANEDB_GEN_BASE_URL`, `BRANEDB_GEN_MODEL`, `BRANEDB_GEN_API_KEY`). If no
+generation model is configured, `checkpoint` still works; it just skips the
+summaries.
+
+### Automatic consolidation without explicit checkpoints
+
+Set `BRANEDB_AUTO_CHECKPOINT_EVERY=N` (in this MCP server's env) to auto-fire a
+checkpoint after every N `remember`s. This guarantees sessions and topics
+consolidate even if the agent never calls `checkpoint`. Default `0` (disabled).
 
 ## Semantic recall
 

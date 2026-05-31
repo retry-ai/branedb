@@ -3317,8 +3317,31 @@
       })
       .catch(() => { /* leave chat hidden */ });
 
-    // Load data when page is ready
-    loadVisualizerData();
+    // Load data when page is ready. If no collection was given in the URL,
+    // auto-pick the first temporal collection (mirrors the old /admin/visualize
+    // behavior) and redirect so COLLECTION is set synchronously for the rest of
+    // the page.
+    if (COLLECTION) {
+      loadVisualizerData();
+    } else {
+      fetch('/collections')
+        .then((r) => r.json())
+        .then(async (cols) => {
+          const list = Array.isArray(cols) ? cols : [];
+          for (const c of list) {
+            try {
+              const snaps = await (await fetch(`/collections/${encodeURIComponent(c.name)}/snapshots`)).json();
+              if (Array.isArray(snaps) && snaps.length) {
+                location.replace(`/ui/visualizer.html?collection=${encodeURIComponent(c.name)}`);
+                return;
+              }
+            } catch { /* skip */ }
+          }
+          // No temporal collection: show the existing empty state.
+          loadVisualizerData();
+        })
+        .catch(() => loadVisualizerData());
+    }
 
     // ========== EDIT MODE ==========
     let editMode = false;

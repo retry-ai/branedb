@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { RouterLink } from "vue-router";
 import { api } from "../lib/api.js";
 
@@ -20,7 +20,8 @@ async function load() {
   try {
     info.value = await api.getCollection(props.name);
     try {
-      snapshots.value = await api.listSnapshots(props.name);
+      const snaps = await api.listSnapshots(props.name);
+      snapshots.value = Array.isArray(snaps) ? snaps : [];
     } catch {
       snapshots.value = [];
     }
@@ -50,9 +51,21 @@ async function runSearch() {
   }
 }
 
+// Normalize both shapes to { id, data }:
+//  - listDocuments returns flat docs ({ id, ...fields }) — the doc itself is the data
+//  - search hits return { id, document, score }
+const rows = computed(() => {
+  if (searchHits.value !== null) {
+    return searchHits.value.map((h) => ({ id: h.id, data: h.document, score: h.score }));
+  }
+  return documents.value.map((d) => ({ id: d.id, data: d }));
+});
+
 function preview(data) {
+  if (data == null) return "";
   const s = JSON.stringify(data);
-  return s.length > 120 ? s.slice(0, 120) + "…" : s;
+  if (!s) return "";
+  return s.length > 140 ? s.slice(0, 140) + "…" : s;
 }
 
 onMounted(load);
@@ -69,13 +82,13 @@ onMounted(load);
 
   <template v-else-if="info">
     <div class="stats">
-      <div class="stat"><div class="stat-num">{{ info.num_documents }}</div><div class="stat-label">Documents</div></div>
-      <div class="stat"><div class="stat-num">{{ info.num_types ?? 0 }}</div><div class="stat-label">Types</div></div>
-      <div class="stat"><div class="stat-num">{{ snapshots.length }}</div><div class="stat-label">Snapshots</div></div>
+      <div class="card stat"><div class="stat-num c-blue">{{ info.num_documents }}</div><div class="stat-label">Documents</div></div>
+      <div class="card stat"><div class="stat-num">{{ info.num_types ?? 0 }}</div><div class="stat-label">Types</div></div>
+      <div class="card stat"><div class="stat-num c-green">{{ snapshots.length }}</div><div class="stat-label">Snapshots</div></div>
     </div>
 
     <div v-if="snapshots.length" style="margin: 8px 0 20px;">
-      <a :href="`/ui/visualizer.html?collection=${encodeURIComponent(name)}`" class="btn">Open in visualizer →</a>
+      <a :href="`/ui/visualizer.html?collection=${encodeURIComponent(name)}`" class="btn btn-primary">Open in visualizer →</a>
     </div>
 
     <div class="row" style="margin: 8px 0 16px;">
@@ -84,27 +97,25 @@ onMounted(load);
       <button v-if="searchHits !== null" class="btn" @click="searchHits = null; query = ''">Clear</button>
     </div>
 
-    <h2>{{ searchHits !== null ? `Results (${searchHits.length})` : "Documents" }}</h2>
+    <h2>{{ searchHits !== null ? `Results (${rows.length})` : "Documents" }}</h2>
     <table class="tbl">
       <thead><tr><th>ID</th><th>Data</th></tr></thead>
       <tbody>
-        <tr v-for="d in (searchHits !== null ? searchHits.map(h => ({ id: h.id, data: h.document })) : documents)" :key="d.id">
+        <tr v-for="d in rows" :key="d.id">
           <td><code>{{ d.id }}</code></td>
           <td class="muted">{{ preview(d.data) }}</td>
         </tr>
       </tbody>
     </table>
-    <p v-if="searchHits !== null && searchHits.length === 0" class="muted">No matches.</p>
+    <p v-if="rows.length === 0" class="muted">{{ searchHits !== null ? "No matches." : "No documents." }}</p>
   </template>
 </template>
 
 <style scoped>
-h1 { margin: 0; }
 .stats { display: flex; gap: 16px; margin: 16px 0; }
-.stat {
-  background: var(--panel); border: 1px solid var(--border);
-  border-radius: 8px; padding: 14px 22px; min-width: 100px;
-}
-.stat-num { font-size: 24px; font-weight: 700; }
+.stat { min-width: 120px; }
+.stat-num { font-size: 26px; font-weight: 700; }
 .stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.c-blue { color: #58a6ff; }
+.c-green { color: #3fb950; }
 </style>

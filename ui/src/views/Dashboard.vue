@@ -45,52 +45,59 @@ onMounted(async () => {
 </script>
 
 <template>
-  <h1>Dashboard</h1>
+  <h1 style="margin: 0 0 4px;">Dashboard</h1>
+  <p class="muted" style="margin: 0 0 28px;">Overview of your BraneDB instance</p>
 
   <p v-if="loading" class="muted">Loading…</p>
   <p v-else-if="error" class="error">Could not load: {{ error }}</p>
 
   <template v-else>
     <div class="stats">
-      <div class="stat">
-        <div class="stat-num">{{ collections.length }}</div>
-        <div class="stat-label">Collections</div>
+      <div class="card stat">
+        <div class="stat-label">Total Collections</div>
+        <div class="stat-num c-orange">{{ collections.length }}</div>
       </div>
-      <div class="stat">
-        <div class="stat-num">{{ totalDocs }}</div>
-        <div class="stat-label">Documents</div>
+      <div class="card stat">
+        <div class="stat-label">Total Documents</div>
+        <div class="stat-num c-blue">{{ totalDocs }}</div>
       </div>
-      <div class="stat">
-        <div class="stat-num">{{ temporalCount }}</div>
-        <div class="stat-label">Temporal</div>
+      <div class="card stat">
+        <div class="stat-label">Temporal Collections</div>
+        <div class="stat-num c-green">{{ temporalCount }}</div>
       </div>
     </div>
 
-    <h2>Collections</h2>
-    <p v-if="collections.length === 0" class="muted">No collections yet.</p>
-    <table v-else class="tbl">
-      <thead>
-        <tr><th>Name</th><th>Documents</th><th>Temporal</th><th>Snapshots</th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="c in collections" :key="c.name">
-          <td><RouterLink :to="`/collections/${c.name}`">{{ c.name }}</RouterLink></td>
-          <td>{{ c.num_documents }}</td>
-          <td>{{ c.hasTemporal ? "yes" : "—" }}</td>
-          <td>{{ c.snapshots || "—" }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="card list-card">
+      <div class="list-head">
+        <h2 style="margin: 0;">Collections</h2>
+        <RouterLink to="/collections" style="font-size:13px;color:var(--accent);text-decoration:none;">View all</RouterLink>
+      </div>
+      <p v-if="collections.length === 0" class="muted" style="padding: 24px; text-align:center;">No collections yet.</p>
+      <table v-else class="tbl">
+        <thead>
+          <tr><th>Name</th><th>Documents</th><th>Temporal</th><th>Snapshots</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="c in collections" :key="c.name">
+            <td><RouterLink :to="`/collections/${c.name}`">{{ c.name }}</RouterLink></td>
+            <td>{{ c.num_documents }}</td>
+            <td>{{ c.hasTemporal ? "yes" : "—" }}</td>
+            <td>{{ c.snapshots || "—" }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </template>
 </template>
 
 <style scoped>
-h1 { margin-top: 0; }
-.stats { display: flex; gap: 16px; margin: 20px 0 32px; }
-.stat {
-  background: var(--panel); border: 1px solid var(--border);
-  border-radius: 8px; padding: 16px 24px; min-width: 120px;
-}
-.stat-num { font-size: 28px; font-weight: 700; }
-.stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 24px; max-width: 900px; }
+.stat-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.stat-num { font-size: 30px; font-weight: 700; }
+.c-orange { color: var(--accent); }
+.c-blue { color: #58a6ff; }
+.c-green { color: #3fb950; }
+.list-card { padding: 0; max-width: 900px; overflow: hidden; }
+.list-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.list-card .tbl th:first-child, .list-card .tbl td:first-child { padding-left: 20px; }
 </style>

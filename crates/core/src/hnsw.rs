@@ -114,8 +114,17 @@ impl EmbeddingIndex {
         let dimensions = embeddings[0].1.len();
         let mut index = Self::new(collection, dimensions, config);
 
-        // Build id mappings
-        for (idx, (id, _)) in embeddings.iter().enumerate() {
+        // Build id mappings, validating that every vector has the same
+        // dimensionality. Mixed dimensions (e.g. a collection re-embedded with a
+        // different model) would otherwise feed ragged vectors into hnsw_rs and
+        // produce wrong distances or panic deep inside the library.
+        for (idx, (id, emb)) in embeddings.iter().enumerate() {
+            if emb.len() != dimensions {
+                return Err(Error::DimensionMismatch {
+                    expected: dimensions,
+                    got: emb.len(),
+                });
+            }
             index.id_map.push(id.clone());
             index.id_to_idx.insert(id.clone(), idx);
         }
@@ -410,5 +419,21 @@ mod tests {
         let embeddings: Vec<(String, Vec<f32>)> = vec![];
         let result = EmbeddingIndex::build_from_embeddings("test", &embeddings, HnswConfig::default());
         assert!(matches!(result, Err(Error::NoEmbeddings(_))));
+    }
+
+    #[test]
+    fn test_mixed_dimensions_rejected() {
+        // A collection re-embedded with a different model could have ragged
+        // vectors; building must error rather than feed them into hnsw_rs.
+        let embeddings = vec![
+            ("doc1".to_string(), vec![1.0, 0.0, 0.0]),
+            ("doc2".to_string(), vec![0.0, 1.0]), // wrong dimensionality
+        ];
+        let result =
+            EmbeddingIndex::build_from_embeddings("test", &embeddings, HnswConfig::default());
+        assert!(matches!(
+            result,
+            Err(Error::DimensionMismatch { expected: 3, got: 2 })
+        ));
     }
 }

@@ -468,7 +468,12 @@ impl Storage {
                 .execute("DELETE FROM _edges WHERE collection = ?1", params![name])?;
 
             Ok(())
-        })
+        })?;
+
+        // Drop any cached semantic index for the now-deleted collection.
+        self.invalidate_semantic_index(name);
+
+        Ok(())
     }
 
     /// Validate a document against the collection's schema

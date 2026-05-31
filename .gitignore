@@ -8,6 +8,8 @@ node_modules/
 # Generated/Build artifacts
 *.html
 !crates/server/templates/**/*.html
+!ui/index.html
+!ui/public/**/*.html
 
 # Database files
 *.db

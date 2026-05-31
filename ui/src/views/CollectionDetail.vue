@@ -75,7 +75,7 @@ onMounted(load);
     </div>
 
     <div v-if="snapshots.length" style="margin: 8px 0 20px;">
-      <a :href="`/admin/visualize/${name}`" class="btn">Open in visualizer →</a>
+      <a :href="`/ui/visualizer.html?collection=${encodeURIComponent(name)}`" class="btn">Open in visualizer →</a>
     </div>
 
     <div class="row" style="margin: 8px 0 16px;">

@@ -382,8 +382,15 @@ impl axum::response::IntoResponse for AppError {
 }
 
 // Health
-async fn health() -> Json<Value> {
-    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
+async fn health(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        // Surfaced so the SPA can conditionally enable the LLM chat panel.
+        "llm_enabled": state.llm.is_ready(),
+        "embeddings_enabled": state.embeddings.is_some(),
+        "generation_enabled": state.generation.is_some(),
+    }))
 }
 
 // Collections

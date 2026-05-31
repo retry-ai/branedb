@@ -7,8 +7,8 @@ import CollectionDetail from "./views/CollectionDetail.vue";
 import Tokens from "./views/Tokens.vue";
 
 const router = createRouter({
-  // Served under /ui/ in production; vite `base` matches.
-  history: createWebHistory("/ui/"),
+  // Served under /admin/ in production; vite `base` matches.
+  history: createWebHistory("/admin/"),
   routes: [
     { path: "/", name: "dashboard", component: Dashboard },
     { path: "/collections", name: "collections", component: Collections },

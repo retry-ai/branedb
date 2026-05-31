@@ -2,7 +2,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, Method, StatusCode},
     middleware,
-    response::Json,
+    response::{Json, Redirect},
     routing::{get, post},
     Extension, Router,
 };
@@ -253,24 +253,19 @@ async fn main() {
     let mut app = api_routes;
 
     if admin_ui_enabled {
-        // The admin UI is the Vue SPA at /ui. The /admin router now only serves
-        // the JSON data API (/admin/api/*) and redirects its old page routes to
-        // /ui (its `/` route handles /admin/).
-        app = app.nest("/admin", admin::router());
-
-        // Serve the built Vue SPA from ui/dist at /ui, with index.html fallback
-        // for client-side routing. BRANEDB_UI_DIR overrides the path.
+        // The admin UI is the Vue SPA, served at /admin alongside the
+        // /admin/api/* data endpoints (the SPA's static files are the router's
+        // fallback). BRANEDB_UI_DIR overrides the build location.
         let ui_dir = std::env::var("BRANEDB_UI_DIR").unwrap_or_else(|_| "ui/dist".to_string());
+        // `nest` strips the prefix, so /admin/ becomes "/" inside the router and
+        // the SPA root is served there; redirect the bare /admin (no slash) to it.
+        app = app
+            .route("/admin", get(|| async { Redirect::permanent("/admin/") }))
+            .nest("/admin/", admin::router(&ui_dir));
         if std::path::Path::new(&ui_dir).join("index.html").exists() {
-            let index_path = format!("{}/index.html", ui_dir);
-            app = app.nest_service(
-                "/ui",
-                tower_http::services::ServeDir::new(&ui_dir)
-                    .fallback(tower_http::services::ServeFile::new(index_path)),
-            );
-            println!("Admin UI (Vue SPA) enabled at /ui");
+            println!("Admin UI enabled at /admin");
         } else {
-            println!("Admin UI not built (run `npm run build` in ui/); /ui disabled");
+            println!("Admin UI not built (run `npm run build` in ui/); /admin/api still available");
         }
     }
 

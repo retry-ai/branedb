@@ -13,6 +13,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::json;
 use std::convert::Infallible;
+use tower_http::services::{ServeDir, ServeFile};
 
 use super::templates::TokenDisplay;
 use crate::auth::{Operation, ScopedToken, TokenScope};
@@ -20,30 +21,30 @@ use crate::embeddings::EmbedKind;
 use crate::llm::{ChatRequest, GeminiClient, ToolCall, ToolResult};
 use crate::AppState;
 
-/// Create the admin router
+/// Create the admin router.
 ///
-/// The HTML admin pages have been replaced by the Vue SPA served at `/ui`.
-/// The page routes now redirect there; the `/admin/api/*` data endpoints remain
-/// (the SPA and the visualizer call them).
-pub fn router() -> Router<AppState> {
+/// Serves the Vue SPA (from `ui_dir`) at `/admin`, coexisting with the
+/// `/admin/api/*` JSON data endpoints the SPA calls. Explicit API routes take
+/// precedence; any other path falls through to the SPA's static files, with
+/// `index.html` as the fallback for client-side routes.
+pub fn router(ui_dir: &str) -> Router<AppState> {
+    let index_path = format!("{}/index.html", ui_dir);
+    let spa = ServeDir::new(ui_dir).fallback(ServeFile::new(index_path.clone()));
+
     Router::new()
-        // Pages -> redirect to the SPA (kept so old /admin links still work)
-        .route("/", get(|| async { Redirect::permanent("/ui/") }))
-        .route("/collections", get(|| async { Redirect::permanent("/ui/collections") }))
-        .route(
-            "/collections/:name",
-            get(|Path(name): Path<String>| async move {
-                Redirect::permanent(&format!("/ui/collections/{}", name))
-            }),
-        )
-        .route("/visualize", get(|| async { Redirect::permanent("/ui/visualizer.html") }))
+        // SPA index for the nest root. `nest` strips /admin -> "/", and a
+        // fallback ServeDir doesn't map bare "/" to index.html, so serve it
+        // explicitly (covers both /admin and /admin/).
+        .route_service("/", ServeFile::new(index_path))
+        // Doc-compat: the old /admin/visualize[/:collection] path -> the static
+        // visualizer page (which reads ?collection=).
+        .route("/visualize", get(|| async { Redirect::permanent("/admin/visualizer.html") }))
         .route(
             "/visualize/:collection",
             get(|Path(c): Path<String>| async move {
-                Redirect::permanent(&format!("/ui/visualizer.html?collection={}", c))
+                Redirect::permanent(&format!("/admin/visualizer.html?collection={}", c))
             }),
         )
-        .route("/tokens", get(|| async { Redirect::permanent("/ui/tokens") }))
         // Collection management API
         .route("/api/collections", post(create_collection))
         .route("/api/collections/:name", delete(delete_collection))
@@ -70,6 +71,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
         // LLM Chat API
         .route("/api/chat/:collection", post(chat_stream))
+        // SPA static files (and index.html fallback for client routes)
+        .fallback_service(spa)
 }
 
 /// API endpoint that returns visualizer data as JSON

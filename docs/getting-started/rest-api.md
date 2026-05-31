@@ -191,39 +191,30 @@ Response:
 
 ### Semantic Search
 
-BraneDB supports vector similarity search. You generate embeddings externally (OpenAI, Voyage, etc.) and BraneDB handles storage and search.
+BraneDB supports vector similarity search. With an embedding provider configured
+(local Ollama or any OpenAI-compatible API — see [Providers](/concepts/providers)),
+you can send **text** and the server embeds it for you. You can also bring your
+own vectors.
 
-#### Store Embedding
+#### Store Embedding (server embeds the text)
 
 ```bash
-# First, generate an embedding using your preferred API
-EMBEDDING=$(curl -s https://api.openai.com/v1/embeddings \
-  -H "Authorization: Bearer $OPENAI_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"input": "Software development company", "model": "text-embedding-3-small"}' \
-  | jq '.data[0].embedding')
-
-# Store in BraneDB
 curl -X PUT http://localhost:8108/collections/entities/embeddings/company:1 \
   -H "Content-Type: application/json" \
-  -d "{\"embedding\": $EMBEDDING, \"model_name\": \"text-embedding-3-small\"}"
+  -d '{"text": "Software development company"}'
 ```
 
-#### Semantic Search
+#### Semantic Search (server embeds the query)
 
 ```bash
-# Generate query embedding
-QUERY=$(curl -s https://api.openai.com/v1/embeddings \
-  -H "Authorization: Bearer $OPENAI_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"input": "fintech startup", "model": "text-embedding-3-small"}' \
-  | jq '.data[0].embedding')
-
-# Search semantically
 curl -X POST http://localhost:8108/collections/entities/search/semantic \
   -H "Content-Type: application/json" \
-  -d "{\"embedding\": $QUERY, \"k\": 5, \"filter_by\": \"type:company\"}"
+  -d '{"query": "fintech startup", "k": 5, "filter_by": "type:company"}'
 ```
+
+> Prefer to generate vectors yourself? Send `{"embedding": [...]}` to the store
+> endpoint and `{"embedding": [...], "k": 5}` to search — see the
+> [REST API reference](/api/rest) for the BYOE flow.
 
 Response:
 ```json

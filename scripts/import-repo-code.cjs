@@ -1296,7 +1296,7 @@ async function main() {
 
     if (!dryRun) {
       console.log(`\nBraneDB collection: ${collectionName}`);
-      console.log(`Visualizer: ${BRANEDB_URL}/admin/visualizer/${collectionName}`);
+      console.log(`Visualizer: ${BRANEDB_URL}/admin/visualize/${collectionName}`);
     }
 
     // Example queries

@@ -1,6 +1,6 @@
 ---
 title: BraneDB Documentation
-description: Embedded search engine with native graph support
+description: Embedded temporal graph + search engine
 navigation: false
 ---
 
@@ -8,15 +8,22 @@ navigation: false
 
 > Query the surface. Access the bulk.
 
-BraneDB is an embedded search engine with native graph support. It combines full-text search, graph traversal, and PageRank in a single embeddable package.
+BraneDB is an embedded temporal graph + search engine. It combines full-text
+search, semantic (vector) search, a native graph, PageRank, and a temporal layer
+(snapshots, deltas, ghost nodes) in a single embeddable, single-file package — no
+server required. On top of it sits an **agent-memory layer** (an MCP server) for
+persistent, semantic, cross-session AI agent memory.
 
 ## Why BraneDB?
 
 - **🔍 Full-text search** — FTS5-powered search with BM25 ranking
-- **🕸️ Native graph** — Edges auto-extracted from documents, BFS expansion
-- **📊 PageRank** — Built-in importance scoring
+- **🧠 Semantic search** — HNSW vector index; bring your own embeddings, or
+  generate them from text via any OpenAI-compatible endpoint (local or cloud)
+- **🕸️ Native graph** — edges auto-extracted from documents, BFS expansion, PageRank
 - **🎯 Filtering** — Typesense-compatible filter syntax
-- **⏱️ Temporal** — Snapshot versioning with delta tracking
+- **⏱️ Temporal** — snapshots, deltas (diffs), and ghost (soft-deleted) nodes
+- **🤖 Agent memory** — an MCP server for persistent, semantic agent memory with
+  auto-generated summaries
 - **📦 Embedded** — No server required, runs in-process
 - **⚡ Fast** — SQLite-backed, single-file database with LRU caching
 
@@ -69,6 +76,8 @@ const top = db.topByPagerank('entities', 10);
 
 - [Core Concepts](/concepts) — Schema, documents, search, and graph
 - [Path Patterns](/concepts/path-patterns) — Graph query language
+- [Embeddings & Generation Providers](/concepts/providers) — Local (Ollama) or cloud, one config
+- [Agent Memory](/concepts/agent-memory) — Persistent semantic memory via MCP
 - [Filter Syntax](/reference/filter-syntax) — Complete filter grammar
 - [REST API Reference](/api/rest) — Complete endpoint documentation
 

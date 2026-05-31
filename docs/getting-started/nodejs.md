@@ -142,10 +142,13 @@ const results = db.search('entities', 'company', {
 
 ### Semantic Search
 
-Store and search by vector embeddings for semantic similarity:
+Store and search by vector embeddings for semantic similarity. The embedded
+(in-process) library uses **bring-your-own-embeddings**: generate vectors with
+any provider and store them. (If you run the [REST server](/getting-started/rest-api),
+it can also embed text for you — local or cloud, see [Providers](/concepts/providers).)
 
 ```javascript
-// Generate embeddings using your preferred provider (OpenAI, Voyage, etc.)
+// Generate embeddings using your preferred provider (OpenAI, a local model, etc.)
 const { Configuration, OpenAIApi } = require('openai');
 const openai = new OpenAIApi(new Configuration({ apiKey: process.env.OPENAI_API_KEY }));
 

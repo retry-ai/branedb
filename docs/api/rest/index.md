@@ -453,7 +453,9 @@ GET /collections/entities/documents/search?q=software&filter_by=type:company&sor
 
 BraneDB supports semantic similarity search using vector embeddings. You can either:
 1. **Bring Your Own Embeddings (BYOE)** - Generate embeddings externally and store the vectors
-2. **Server-side generation** - Send text and let BraneDB generate embeddings via OpenAI (requires `OPENAI_API_KEY`)
+2. **Server-side generation** - Send text and let BraneDB embed it using the configured
+   embedding provider (local Ollama/llama.cpp or any OpenAI-compatible API — see
+   [Providers](/concepts/providers))
 
 ### PUT /collections/:collection/embeddings/:id
 
@@ -470,7 +472,9 @@ Store an embedding for an entity. You can provide either a pre-computed embeddin
 
 **Option 2: Server-side Embedding Generation**
 
-Requires `OPENAI_API_KEY` environment variable to be set on the server.
+Requires an embedding provider configured on the server (`BRANEDB_EMBED_BASE_URL`
+/ `BRANEDB_EMBED_MODEL`, optionally `BRANEDB_EMBED_API_KEY`). See
+[Providers](/concepts/providers).
 
 ```json
 {
@@ -483,7 +487,6 @@ Requires `OPENAI_API_KEY` environment variable to be set on the server.
 | `embedding` | number[] | Vector of floats (BYOE mode) |
 | `text` | string | Text to embed (server-side generation mode) |
 | `model_name` | string | Optional: model name for tracking (BYOE mode) |
-| `model` | string | Optional: model to use for generation (default: text-embedding-3-small) |
 
 **Response:**
 
@@ -577,37 +580,35 @@ Search by vector similarity using cosine distance.
 
 ### Example: Server-Side Embedding Generation (Recommended)
 
-When `OPENAI_API_KEY` is set on the server, you can simply send text:
+With an embedding provider configured ([Providers](/concepts/providers) — local
+Ollama or a cloud API), you send **text** for both storing and searching; the
+server embeds it with the same model, so the query shares the stored vectors'
+space:
 
 ```bash
-# Store embedding by sending text - BraneDB generates the embedding
+# Store embeddings by sending text — BraneDB generates them
 curl -X PUT http://localhost:8108/collections/entities/embeddings/company:acme \
   -H "Content-Type: application/json" \
   -d '{"text": "Software company in Finland specializing in data analytics"}'
 
-# Store another entity
 curl -X PUT http://localhost:8108/collections/entities/embeddings/company:startup \
   -H "Content-Type: application/json" \
   -d '{"text": "Finnish fintech startup building payment solutions"}'
 
-# Search semantically (note: search still requires client-side embedding for now)
-QUERY_EMBEDDING=$(curl -s https://api.openai.com/v1/embeddings \
-  -H "Authorization: Bearer $OPENAI_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"input": "fintech startup", "model": "text-embedding-3-small"}' \
-  | jq '.data[0].embedding')
-
+# Search semantically by text — the server embeds the query (query-kind)
 curl -X POST http://localhost:8108/collections/entities/search/semantic \
   -H "Content-Type: application/json" \
-  -d "{\"embedding\": $QUERY_EMBEDDING, \"k\": 5}"
+  -d '{"query": "fintech startup", "k": 5}'
 ```
 
 ### Example: BYOE (Bring Your Own Embeddings)
 
-If you prefer to generate embeddings client-side:
+If you'd rather generate embeddings yourself (any provider — the example uses
+OpenAI), store and search with raw vectors. Use the **same model** for stored
+vectors and queries so they share a vector space.
 
 ```bash
-# 1. Generate embedding using your preferred API (e.g., OpenAI)
+# 1. Generate an embedding with your provider of choice
 EMBEDDING=$(curl -s https://api.openai.com/v1/embeddings \
   -H "Authorization: Bearer $OPENAI_API_KEY" \
   -H "Content-Type: application/json" \
@@ -619,7 +620,7 @@ curl -X PUT http://localhost:8108/collections/entities/embeddings/company:acme \
   -H "Content-Type: application/json" \
   -d "{\"embedding\": $EMBEDDING, \"model_name\": \"text-embedding-3-small\"}"
 
-# 3. Search semantically
+# 3. Search with a query vector
 QUERY_EMBEDDING=$(curl -s https://api.openai.com/v1/embeddings \
   -H "Authorization: Bearer $OPENAI_API_KEY" \
   -H "Content-Type: application/json" \

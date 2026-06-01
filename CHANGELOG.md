@@ -1,5 +1,99 @@
 # Changelog
 
+## [0.5.0](https://github.com/branedb/branedb/compare/branedb-v0.4.1...branedb-v0.5.0) (2026-06-01)
+
+
+### Features
+
+* add BraneDB memory MCP server prototype ([103f12a](https://github.com/branedb/branedb/commit/103f12af823937a874378a495e9f74331dd58a6f))
+* add local semantic recall to memory MCP server ([741863e](https://github.com/branedb/branedb/commit/741863e720204547d64529d57eb98356813840b5))
+* add memory reports: delta (session) and community (topic) generation ([7cce50c](https://github.com/branedb/branedb/commit/7cce50c7a9f65bd0d762153cf6604abe7d29438c))
+* auto-consolidate memory reports at checkpoint ([281d112](https://github.com/branedb/branedb/commit/281d1127e2604ce549c38fbd35b8f79c2bd19304))
+* surface reports in recall and the visualizer (surface-first memory) ([3785e0a](https://github.com/branedb/branedb/commit/3785e0abaefe1c3030830b4b01f8b8bea5c0429f))
+* implement semantic search with HNSW indexing ([0d64fbc](https://github.com/branedb/branedb/commit/0d64fbccc6f86292fa2fd99634b8d4b5921491fa))
+* add REST API and visualizer UI for semantic search ([7f5abdf](https://github.com/branedb/branedb/commit/7f5abdf73322ba851d9fc1fd98bfa358951d8f7b), [6e92d25](https://github.com/branedb/branedb/commit/6e92d2529c6aa32525f4a1bf139c7e41fc93a8a4))
+* make admin visualizer search interpretable: ranked results, scores, mode badge, similarity threshold ([15cd2db](https://github.com/branedb/branedb/commit/15cd2db132b17ca8441259aef96f2a9950c6c57f))
+* unify embeddings behind one OpenAI-compatible service (server-owned) ([089f4b0](https://github.com/branedb/branedb/commit/089f4b08b5cd4a00ceb7a2925398598a0a975ba8))
+* add unified embeddings service with server-side generation ([759f505](https://github.com/branedb/branedb/commit/759f5054d6d1de165ecfe43f540247bbb0e85b3d))
+* server-side embedding generation for visualizer semantic search ([cce437f](https://github.com/branedb/branedb/commit/cce437f83127f72014de864e9aed67c32b0398e6))
+* scaffold Vue 3 + Vite admin SPA, served in parallel at /ui ([69fe673](https://github.com/branedb/branedb/commit/69fe673ce4083c755418bd51fdf574c8ecd7c718))
+* port collections, collection detail, and tokens to the Vue SPA ([d7d1d41](https://github.com/branedb/branedb/commit/d7d1d4133d45cb4d232d0c63e946671a48a084bb))
+* port the visualizer into the SPA; expose llm/embeddings/generation in /health ([07444dd](https://github.com/branedb/branedb/commit/07444dd10f8a61c243ff87d461a61e8a105642dc))
+* match SPA design to existing admin UI; add Graph Visualizer nav item ([38cff40](https://github.com/branedb/branedb/commit/38cff40618d7632bf20ffb76ee22e9f75e4c9345))
+* rebuild SPA views with Tailwind, faithful to the original admin + restore manual ops ([2e42c79](https://github.com/branedb/branedb/commit/2e42c79c7b3c14cedd6e209a60e41497b0936efa))
+* complete collection-detail modals (Bulk Import, Edit, Settings, Delete) ([cc6dc0b](https://github.com/branedb/branedb/commit/cc6dc0b2ea804308f6805ca9019b5d17fcd5818e))
+* retire askama admin: the SPA is now the admin UI, served at /admin ([bb77b29](https://github.com/branedb/branedb/commit/bb77b29701acc9004ef0dc43b1c1e1ebdfd004e6), [e1244bd](https://github.com/branedb/branedb/commit/e1244bd16b94c6aab6cb02c07eb63a45749cefe9))
+* improve LLM chat with richer context and bulk tools ([dcce7b2](https://github.com/branedb/branedb/commit/dcce7b21bee17f787c4971364de19b3a74d520ac))
+* add temporal tools for LLM chat ([bd74eaf](https://github.com/branedb/branedb/commit/bd74eafa8b67d88801ccefaf95d348b5fd342e60))
+* add UI integration for temporal and bulk LLM tools ([a71728e](https://github.com/branedb/branedb/commit/a71728e82f28cef79e2c1dfdcc164134473a803c))
+* time-bucketed search output for LLM consumption ([f506d9e](https://github.com/branedb/branedb/commit/f506d9e4d766444dde852697572c148a911fa471))
+* improve FTS5 search with word-based matching and camelCase tokenization ([d060dc5](https://github.com/branedb/branedb/commit/d060dc5b35cabe4527fc86e98b132243fda99263))
+* add document ID search alongside FTS content search ([91ed6e9](https://github.com/branedb/branedb/commit/91ed6e9d09b73e99eb73d3fddb87254dc8e9fff5))
+* add per-type search_document_id option for FTS indexing ([6ff624d](https://github.com/branedb/branedb/commit/6ff624d31b8160888efe6735f98df32297c8e0fa))
+* add UI for searchable/sortable/facet field properties ([de45db7](https://github.com/branedb/branedb/commit/de45db7816be8f0300fc9610380cbf7b1d400701))
+* add BraneRAG demo script for code repository import ([20650f0](https://github.com/branedb/branedb/commit/20650f0041212fab10e1d875ff88ecb6004af50f))
+* add branedb-retrieval agent skill (playbook over query surface) ([1f9d0c9](https://github.com/branedb/branedb/commit/1f9d0c9e8fc782e80d9a50d2f99f24748c51ba3c))
+
+
+### Performance
+
+* cache the HNSW semantic index per collection instead of rebuilding per query ([949fa79](https://github.com/branedb/branedb/commit/949fa79889e4fcf4ebed180d74b3df13459778dd))
+
+
+### Security
+
+* harden server: secure-by-default bind + constant-time admin token compare ([152c747](https://github.com/branedb/branedb/commit/152c747650b023959718d946c0e78943d346877a))
+* fix stored + DOM XSS in the graph visualizer ([0a2792f](https://github.com/branedb/branedb/commit/0a2792f8ebb0b9d4acb10b2c4cf70bcec7fe01ea))
+* fix CSRF on collection-detail mutations ([cc6dc0b](https://github.com/branedb/branedb/commit/cc6dc0b2ea804308f6805ca9019b5d17fcd5818e))
+* enforce scoped-token authorization ([9141a39](https://github.com/branedb/branedb/commit/9141a394d0e597450e32743e3c7b89d9c2e1335d))
+* comprehensive security and release preparation audit fixes ([cdd71ca](https://github.com/branedb/branedb/commit/cdd71ca08181d5fc194b416725b724637d1369d6))
+
+
+### Bug Fixes
+
+* make multi-statement writes atomic; fix filter parser panic ([b680c28](https://github.com/branedb/branedb/commit/b680c288b817d0ec137fa8e82098ddb657e7e1e5))
+* fix memory MCP 404 after collection wipe (self-heal) ([7315470](https://github.com/branedb/branedb/commit/7315470ef2e059defb18310fd725bb39eb85de1a))
+* use temporary (307) redirects, not permanent (308), to avoid cached stuck redirects ([dc875c6](https://github.com/branedb/branedb/commit/dc875c688d4ab1e080fd130e7a867afc6b7cefc0))
+* fix CollectionDetail crash and visualizer empty-collection ([29bba7f](https://github.com/branedb/branedb/commit/29bba7f52205a4e671deab1932d0c4e5861dfb92))
+* fix visualizer sidebar links to point at the SPA ([d9fe3ee](https://github.com/branedb/branedb/commit/d9fe3ee2e86e9de55b3998a91347d3864db33564))
+* fix visualizer nav arrows getting hidden by the tall search panel ([701875f](https://github.com/branedb/branedb/commit/701875f2b09212e73c4f267c60b1f79ebe7649eb))
+* clarify Show All Snapshots is the unexpanded view (label) ([ef52a36](https://github.com/branedb/branedb/commit/ef52a36d08b82bf3275c1a2a304d5e3ad7499fcb))
+* add dimension check to visualizer semantic search ([119eb2b](https://github.com/branedb/branedb/commit/119eb2b4ba13fee0708b1059d501f9e6e3d954a6))
+* mark collection and doc_id as UNINDEXED in FTS5 table ([ffb6907](https://github.com/branedb/branedb/commit/ffb6907b9209c26f0fd012a79198f93fd690e19f))
+* improve search to find document IDs with path prefixes ([8a24c4e](https://github.com/branedb/branedb/commit/8a24c4ed1df6b11e91ac729b28631632fe04dd97))
+* only search document IDs when no searchable fields configured ([8322fe6](https://github.com/branedb/branedb/commit/8322fe6918df3d4ca09869a94ffd2945361592e1))
+* fall back to _default/_untyped for search_document_id setting ([f6c3d4a](https://github.com/branedb/branedb/commit/f6c3d4a873cf93645bad74bb6b63a1a20d64305d))
+* sync nodeLabelField when loading saved visualizer settings ([11bfe9e](https://github.com/branedb/branedb/commit/11bfe9e760acb362ee57332161ab29141e912e9b))
+* preserve temporal_enabled when saving schema ([844a0f1](https://github.com/branedb/branedb/commit/844a0f1749d97103ba67fc47dfa3500890f8dad4))
+* add Content-Type header to analyzeTypes request ([9eae477](https://github.com/branedb/branedb/commit/9eae47716fdcb853b5749b1895fde47cea5f226c))
+* improve blank snapshot fallback to check HEAD correctly ([6b6ffbb](https://github.com/branedb/branedb/commit/6b6ffbbe0db0eba3d4c32933cfddbf17d5442184))
+* LLM search now uses same snapshot filtering as regular search ([1f694b8](https://github.com/branedb/branedb/commit/1f694b8d871e51921986db1c5eda55f904932a8b))
+* use server-provided first appearance timestamps for snapshot filtering ([cc3c57f](https://github.com/branedb/branedb/commit/cc3c57f62b2b7fb9c0b7bc0e54478c2513d6acdd))
+* sort snapshots by effective_at for proper temporal ordering ([e8d9bdf](https://github.com/branedb/branedb/commit/e8d9bdf16ffd77313ededeb53c2a77a0f36b7933))
+* improve LLM registration date accuracy and viewport centering ([ad98b5a](https://github.com/branedb/branedb/commit/ad98b5a0bd004533c0eecbeaeea8aa692358751b))
+* guard visualizer search/navigation against race conditions ([0a11745](https://github.com/branedb/branedb/commit/0a1174555b73e1f2091a81cc98b87d9892ddc3fc), [db26f6c](https://github.com/branedb/branedb/commit/db26f6c1f36a65be3077d76f747bdcf5a76ae846))
+* add search debouncing to prevent rapid search chaos ([a2ef073](https://github.com/branedb/branedb/commit/a2ef0735d54acc6780d4379dbaa8843c9ba1fdc1))
+* fix flaky HNSW test: assert ANN guarantees, not exact result count ([b1c720a](https://github.com/branedb/branedb/commit/b1c720a309fb3c1e25e46f94cd4622c3f0fc68e1))
+
+
+### Documentation
+
+* document semantic-search-by-text and report-generation REST endpoints ([6c95006](https://github.com/branedb/branedb/commit/6c950067b46785e9fd32b3a8bf9bbe0c450a159a))
+* docs pass: admin UI page, fixed UI build steps, and a memory MCP skill ([1ed2d43](https://github.com/branedb/branedb/commit/1ed2d43db34bf71aa0cedc06dc75fd109580eeec))
+* docs pass: reposition (engine-first), document providers + agent memory, fix stale references ([d4217d1](https://github.com/branedb/branedb/commit/d4217d1b6d6ba92c01b5409fac8346f8bcdaf866))
+* add semantic search documentation to end-user guides ([01dcf68](https://github.com/branedb/branedb/commit/01dcf6869f0fb1c00616a233ba9a873e0ba1f20c))
+* add semantic search implementation plan and architecture design ([6f4ad0e](https://github.com/branedb/branedb/commit/6f4ad0e1e891802160a50d1bf8be5ba8692aaabe), [adac7ce](https://github.com/branedb/branedb/commit/adac7cea4ff220ac9a4a15d51deedec950d24966))
+* add Paper 8 - Temporal Web Graphs for SEO / Temporal Semantic Search ([964ab4f](https://github.com/branedb/branedb/commit/964ab4f02e01bea781fbd0a289d3402595d7ab9c), [92c5ed9](https://github.com/branedb/branedb/commit/92c5ed96631229d0bd7411c66cf8b8b23d99e3d1))
+* merge Temporal LoRA into Paper 7, renumber papers ([ce721d4](https://github.com/branedb/branedb/commit/ce721d4bfae63768a135e908d778aa6a4ab9a57d))
+
+
+### Maintenance
+
+* separate commercial components from OSS core ([516d6db](https://github.com/branedb/branedb/commit/516d6dbbd8985956e2eec3d90d82173e912c08d2))
+* make commercial CLI and web self-contained (decouple from removed core) ([d3a275a](https://github.com/branedb/branedb/commit/d3a275aefcd254dce6e61e1aff8e48888c94c651))
+* remove commercial/ folder (licensing stack moved to separate archive) ([10008d3](https://github.com/branedb/branedb/commit/10008d32d680dfac5a4520aa3a757407a501cde6))
+* clean up compiler warnings ([9141a39](https://github.com/branedb/branedb/commit/9141a394d0e597450e32743e3c7b89d9c2e1335d))
+
 ## [0.4.1](https://github.com/branedb/branedb/compare/branedb-v0.4.0...branedb-v0.4.1) (2025-12-27)
 
 

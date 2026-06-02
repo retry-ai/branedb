@@ -3,6 +3,10 @@
 > Embedded temporal graph + search engine.
 > "Query the surface. Access the bulk."
 
+<p align="center">
+  <img src="docs/assets/demo.svg" alt="BraneDB demo" width="700">
+</p>
+
 BraneDB is a single-file, embeddable database that combines **full-text search**,
 a **native graph**, **semantic (vector) search**, and a **temporal layer**
 (snapshots, diffs, and soft-deleted "ghost" nodes). No server required — it runs

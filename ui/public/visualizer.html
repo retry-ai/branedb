@@ -5886,6 +5886,22 @@
           return meaningfulFields.length > 0;
         });
 
+        // Endpoint nodes may be hidden by viewport culling (display:none), in
+        // which case getBoundingClientRect() returns a zero rect and the string
+        // would collapse to a clipped panel corner instead of tracking the node.
+        // Temporarily reveal any culled endpoint nodes so their true positions
+        // can be measured below, then restore them after drawing. This is
+        // synchronous (forces layout, not paint), so it causes no visible flicker.
+        const culledEndpoints = [];
+        changes.forEach(change => {
+          [prevElements[change.doc_id], currElements[change.doc_id]].forEach(el => {
+            if (el && el.style.display === 'none') {
+              culledEndpoints.push(el);
+              el.style.display = '';
+            }
+          });
+        });
+
         // Draw string for each changed node
         changes.forEach(change => {
           const docId = change.doc_id;
@@ -6028,6 +6044,9 @@
             handleStringLineClick(docId, currBrane.id);
           });
         });
+
+        // Restore the display:none state on any endpoints we temporarily revealed.
+        culledEndpoints.forEach(el => { el.style.display = 'none'; });
       });
     }
 

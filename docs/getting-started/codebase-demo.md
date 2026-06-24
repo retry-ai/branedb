@@ -123,9 +123,19 @@ $CLI --db $DB snapshots clsx
 # graph neighborhood of a file (depth 1): its functions, imports, etc.
 $CLI --db $DB expand clsx file:src/index.ts --depth 1 --pretty
 
+# the CALL GRAPH around a function (what it calls + what calls it)
+$CLI --db $DB expand clsx function:src/index.ts:<fn> --depth 2 --edge-type calls
+
 # what changed between two commits (use ids from `snapshots`)
 $CLI --db $DB delta clsx <older-snap-id> <newer-snap-id>
 ```
+
+The importer extracts **`calls` edges** between functions (resolved within each
+file, across the repo by unique name, and `this.method()` within a class). That
+makes "what calls this / what breaks if I change it" a real graph query — the
+`blast_radius` MCP tool below builds on it. Cross-file calls are resolved against
+every file seen up to that commit; a call into a file that has not been indexed
+yet (e.g. an unusual partial import) is simply omitted rather than guessed.
 
 (Node ids follow `type:path:name`, e.g. `file:src/index.ts`,
 `function:src/index.ts:compute`. Use `search` or `expand` output to discover the
@@ -186,9 +196,11 @@ Ask Claude things like:
 
 - *"Use branedb to find functions related to clsx and show me the graph
   neighborhood of the main entry file."*
+- *"What calls `function:src/index.ts:clsx`? Use the call graph."*
+- *"What's the blast radius if I change the main export?"* (uses `blast_radius`
+  over the `calls` edges + temporal history)
 - *"What changed between the last two snapshots of the clsx collection?"*
 - *"Show me the timeline of `function:src/index.ts:clsx`."*
-- *"What's the blast radius if I change the main export?"*
 
 Each tool accepts an optional `collection` argument, so if you import several
 repos you can ask Claude to query a specific one without restarting anything.
@@ -236,8 +248,9 @@ them.
 ## What's happening under the hood
 
 - **Importer** (`scripts/import-repo-code.cjs`) parses TS/JS with the TypeScript
-  compiler API and writes documents + edges to BraneDB over REST; each git
-  commit is committed as a temporal **snapshot**.
+  compiler API and writes documents + edges (`contains`, `imports`, `exports`,
+  `defined_in`, and resolved `calls`) to BraneDB over REST; each git commit is
+  committed as a temporal **snapshot**.
 - **Server** (`branedb`) is the engine: full-text + graph + temporal, over a
   single SQLite file.
 - **Retrieval MCP** (`mcp/retrieval-server`) is a thin MCP front-end that turns

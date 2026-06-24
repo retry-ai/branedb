@@ -190,8 +190,10 @@ function checkoutCommit(repoDir, hash) {
 }
 
 function getChangedFiles(repoDir, hash) {
-  // Get files changed in this commit
-  const output = exec(`git -C ${repoDir} diff-tree --no-commit-id --name-status -r ${hash}`, { ignoreError: true });
+  // Get files changed in this commit. `--root` makes the initial (parentless)
+  // commit report all of its files as added — without it the entire initial
+  // file set is silently skipped.
+  const output = exec(`git -C ${repoDir} diff-tree --no-commit-id --name-status -r --root ${hash}`, { ignoreError: true });
   if (!output) return { added: [], modified: [], deleted: [] };
 
   const added = [];
@@ -269,6 +271,107 @@ function getFunctionSignature(node, sourceFile) {
     return `(${params})${returnType}`;
   }
   return '';
+}
+
+function extractCalls(bodyNode, sourceFile) {
+  // Collect the call expressions inside a single function body, without
+  // descending into nested function/class scopes (those are their own
+  // entities and collect their own calls). Returns descriptors that
+  // resolveCalls() later maps to concrete function ids.
+  const calls = [];
+  if (!bodyNode) return calls;
+
+  function walk(node, isRoot) {
+    if (!isRoot &&
+        (ts.isFunctionDeclaration(node) ||
+         ts.isFunctionExpression(node) ||
+         ts.isArrowFunction(node) ||
+         ts.isMethodDeclaration(node) ||
+         ts.isClassDeclaration(node))) {
+      return; // a nested scope — stop; its calls belong to that entity
+    }
+
+    if (ts.isCallExpression(node)) {
+      const expr = node.expression;
+      if (ts.isIdentifier(expr)) {
+        calls.push({ kind: 'bare', name: expr.text });
+      } else if (ts.isPropertyAccessExpression(expr)) {
+        const name = expr.name.text;
+        if (expr.expression.kind === ts.SyntaxKind.ThisKeyword) {
+          calls.push({ kind: 'this', name });
+        } else {
+          calls.push({ kind: 'prop', name });
+        }
+      }
+    }
+
+    ts.forEachChild(node, (child) => walk(child, false));
+  }
+
+  walk(bodyNode, true);
+  return calls;
+}
+
+// A repo-wide symbol index, accumulated across commits (we process oldest ->
+// newest). It lets a caller re-parsed in a later commit still resolve calls into
+// files that were last touched in an earlier commit — without it, re-touching a
+// file would wipe its cross-file call edges from the current state.
+function newSymbolIndex() {
+  return {
+    byName: new Map(), // name -> Set<id>
+    byFileName: new Map(), // `${file}::${name}` -> id
+    classMethod: new Map(), // `${file}::${Class}.${method}` -> id
+  };
+}
+
+function updateSymbolIndex(index, entities) {
+  for (const f of entities) {
+    if (f.type !== 'function' && f.type !== 'method') continue;
+    if (!index.byName.has(f.name)) index.byName.set(f.name, new Set());
+    index.byName.get(f.name).add(f.id);
+    if (f.file) index.byFileName.set(`${f.file}::${f.name}`, f.id);
+    if (f.type === 'method' && f.class && f.file) {
+      index.classMethod.set(`${f.file}::${f.class}.${f.name}`, f.id);
+    }
+  }
+}
+
+// Resolve each function's collected call descriptors (`_calls`) to concrete
+// function ids using the accumulated symbol index, then populate the `calls`
+// array (which BraneDB turns into `calls` edges). Resolution order:
+//   1. `this.m()` inside a class  -> that class's method, same file
+//   2. a function with that name in the SAME file
+//   3. a function with that name that is UNIQUE across the repo seen so far
+// Ambiguous (same name in multiple files) or unknown names are dropped, so no
+// dangling edges are created.
+function resolveCalls(entities, index) {
+  const funcs = entities.filter((e) => e.type === 'function' || e.type === 'method');
+
+  let resolved = 0;
+  for (const f of funcs) {
+    const descriptors = f._calls || [];
+    const targets = new Set();
+    for (const c of descriptors) {
+      let id = null;
+      if (c.kind === 'this' && f.class && f.file) {
+        id = index.classMethod.get(`${f.file}::${f.class}.${c.name}`) || null;
+      }
+      if (!id && f.file) {
+        id = index.byFileName.get(`${f.file}::${c.name}`) || null;
+      }
+      if (!id) {
+        const cands = index.byName.get(c.name);
+        if (cands && cands.size === 1) id = [...cands][0];
+      }
+      if (id && id !== f.id) targets.add(id); // skip self-recursion loops
+    }
+    if (targets.size > 0) {
+      f.calls = [...targets];
+      resolved += targets.size;
+    }
+    delete f._calls;
+  }
+  return resolved;
 }
 
 function extractEntities(filePath, content) {
@@ -420,7 +523,8 @@ function extractEntities(filePath, content) {
         docstring: getDocstring(node, sourceFile),
         body_preview: getNodeText(node, sourceFile, 300),
         defined_in: [fileId],
-        calls: [], // Will be populated by call analysis
+        calls: [], // populated by resolveCalls() from _calls below
+        _calls: extractCalls(node.body, sourceFile),
         is_exported: isExported
       });
     }
@@ -448,7 +552,8 @@ function extractEntities(filePath, content) {
         docstring: getDocstring(node, sourceFile),
         body_preview: getNodeText(node, sourceFile, 300),
         defined_in: [`class:${filePath}:${parentClass}`],
-        calls: []
+        calls: [],
+        _calls: extractCalls(node.body, sourceFile)
       });
     }
 
@@ -476,6 +581,7 @@ function extractEntities(filePath, content) {
         body_preview: getNodeText(node.initializer, sourceFile, 300),
         defined_in: [fileId],
         calls: [],
+        _calls: extractCalls(node.initializer.body, sourceFile),
         is_exported: isExported
       });
     }
@@ -1051,6 +1157,9 @@ async function main() {
     let previousEntities = [];
     let previousSnapshotId = null;
 
+    // Repo-wide symbol index, accumulated across commits for call resolution.
+    const symbolIndex = newSymbolIndex();
+
     // Process each commit
     console.log('\n=== Processing Commits ===');
 
@@ -1120,6 +1229,14 @@ async function main() {
           }
         }
       }
+
+      // Add this commit's functions to the accumulated index, then resolve call
+      // edges against it. `allEntities` shares object references with
+      // `allDocuments`, so populating `calls` here also updates the documents
+      // that get upserted below.
+      updateSymbolIndex(symbolIndex, allEntities);
+      const resolvedCalls = resolveCalls(allEntities, symbolIndex);
+      if (resolvedCalls > 0) log(`  Resolved ${resolvedCalls} call edge(s)`);
 
       // Handle deleted files
       for (const deletedPath of changedFiles.deleted.filter(isSourceFile)) {

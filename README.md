@@ -112,6 +112,7 @@ from the shell via the `branedb-cli` query tool ([`crates/cli`](crates/cli/)).
 - Getting started: [Node.js](docs/getting-started/nodejs.md) ·
   [Rust](docs/getting-started/rust.md) · [REST API](docs/getting-started/rest-api.md) ·
   [Admin UI](docs/getting-started/admin-ui.md)
+- **[Demo: import a code repo & query it from Claude Desktop](docs/getting-started/codebase-demo.md)**
 - [Core concepts](docs/concepts/index.md) · [Path patterns](docs/concepts/path-patterns.md)
 - [Filter syntax](docs/reference/filter-syntax.md) · [REST API reference](docs/api/rest/index.md)
 - [Embeddings & generation providers](docs/concepts/providers.md) ·

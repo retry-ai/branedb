@@ -43,3 +43,11 @@ branedb ./data.db 8108
 A web admin UI and temporal graph visualizer, served by the server at `/admin`.
 
 [Admin UI →](/getting-started/admin-ui)
+
+## Demo: import a code repo and query it from Claude Desktop
+
+End-to-end walkthrough: build BraneDB, import a third-party TS/JS repo (code
+graph + a snapshot per commit), and wire the retrieval MCP server into Claude
+Desktop. Runs free and local.
+
+[Codebase + MCP demo →](/getting-started/codebase-demo)

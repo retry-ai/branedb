@@ -5,5 +5,8 @@
   "description": "BraneDB monorepo",
   "scripts": {
     "import:repo": "node scripts/import-repo-code.cjs"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
   }
 }

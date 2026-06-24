@@ -21,6 +21,7 @@ await call("snapshots", {});
 await call("expand", { seeds: ["fn:load_config"], depth: 2 });
 await call("blast_radius", { seeds: ["fn:parse"], depth: 2 });
 await call("ghosts", {});
+await call("detect_changes", {}); // delta of the two most recent snapshots
 
 await client.close();
 console.log("\nOK: smoke test complete");

@@ -199,7 +199,8 @@ Ask Claude things like:
 - *"What calls `function:src/index.ts:clsx`? Use the call graph."*
 - *"What's the blast radius if I change the main export?"* (uses `blast_radius`
   over the `calls` edges + temporal history)
-- *"What changed between the last two snapshots of the clsx collection?"*
+- *"What changed between the last two snapshots, and what's the risk of those
+  changes?"* (uses `detect_changes` — affected symbols + dependents + risk level)
 - *"Show me the timeline of `function:src/index.ts:clsx`."*
 
 Each tool accepts an optional `collection` argument, so if you import several

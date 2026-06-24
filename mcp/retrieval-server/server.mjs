@@ -293,6 +293,144 @@ server.tool(
   }
 );
 
+// Edge types along which a *source depends on its target*, so a dependent of a
+// changed node is reachable by walking these edges backwards. Used by
+// detect_changes to compute blast radius (who breaks if the target changes).
+const DEPENDENCY_EDGE_TYPES = ["calls", "imports", "extends", "implements", "has_method"];
+
+// Compute the transitive set of dependents of `changedIds` within an expand
+// subgraph's edge list (edges point source -> target, "source depends on
+// target"). Returns { dependents:Set, immediate:Map<id, count> }.
+function computeDependents(changedIds, edges) {
+  const dependentsOf = new Map(); // target -> [source, ...]
+  for (const e of edges) {
+    if (!dependentsOf.has(e.target)) dependentsOf.set(e.target, []);
+    dependentsOf.get(e.target).push(e.source);
+  }
+  const changed = new Set(changedIds);
+  const seen = new Set(changedIds);
+  const dependents = new Set();
+  const queue = [...changedIds];
+  while (queue.length) {
+    const t = queue.shift();
+    for (const s of dependentsOf.get(t) || []) {
+      if (!seen.has(s)) {
+        seen.add(s);
+        dependents.add(s);
+        queue.push(s);
+      }
+    }
+  }
+  const immediate = new Map();
+  for (const id of changedIds) {
+    const direct = new Set((dependentsOf.get(id) || []).filter((s) => !changed.has(s)));
+    immediate.set(id, direct.size);
+  }
+  return { dependents, immediate };
+}
+
+function riskLevel(dependentCount, hasDeletions) {
+  let level = dependentCount === 0 ? "low" : dependentCount <= 4 ? "low" : dependentCount <= 15 ? "medium" : "high";
+  // A deletion breaks its dependents outright, so nudge risk up one notch.
+  if (hasDeletions && dependentCount > 0 && level !== "high") {
+    level = level === "low" ? "medium" : "high";
+  }
+  return level;
+}
+
+server.tool(
+  "detect_changes",
+  "Given a set of changed code entities, report the affected symbols, their " +
+    "blast radius (transitive dependents over calls/imports/inheritance edges), " +
+    "and a risk level. Source of the change set, in priority order: explicit " +
+    "`symbols`, else `files` (their contained symbols), else the delta between " +
+    "two snapshots (`from`/`to`, defaulting to the two most recent). Use this to " +
+    "answer 'what breaks if I change/ship this?'.",
+  {
+    collection: collectionArg,
+    symbols: z.array(z.string()).optional().describe("Explicit changed entity ids (e.g. function ids)."),
+    files: z.array(z.string()).optional().describe("Changed file ids; their contained symbols are the change set."),
+    from: z.string().optional().describe("From-snapshot id (delta mode)."),
+    to: z.string().optional().describe("To-snapshot id (delta mode)."),
+    depth: z.number().int().min(1).max(6).optional().describe("Blast-radius traversal depth (default 3)."),
+  },
+  async ({ collection, symbols, files, from, to, depth }) => {
+    try {
+      const c = coll(collection);
+      const d = depth || 3;
+      let changed = []; // [{id, operation}]
+      let source;
+
+      if (symbols && symbols.length) {
+        changed = symbols.map((id) => ({ id, operation: "changed" }));
+        source = { mode: "symbols" };
+      } else if (files && files.length) {
+        // Contained symbols = `contains` targets of each file (depth 1).
+        const sub = await api(`/collections/${c}/graph/expand`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ seeds: files, depth: 1, edge_types: ["contains"] }),
+        });
+        const ids = new Set(files);
+        for (const e of sub.edges || []) if (e.type === "contains") ids.add(e.target);
+        changed = [...ids].map((id) => ({ id, operation: "changed" }));
+        source = { mode: "files", files };
+      } else {
+        // Delta mode: default to the two most recent snapshots.
+        let f = from;
+        let t = to;
+        if (!f || !t) {
+          const snaps = await api(`/collections/${c}/snapshots?limit=2&offset=0`);
+          if (!Array.isArray(snaps) || snaps.length < 2) {
+            return fail("detect_changes: need two snapshots for delta mode (or pass `symbols`/`files`).");
+          }
+          t = t || snaps[0].id;
+          f = f || snaps[1].id;
+        }
+        const delta = await api(`/collections/${c}/delta/${encodeURIComponent(f)}/${encodeURIComponent(t)}`);
+        changed = (delta.changes || []).map((ch) => ({ id: ch.doc_id, operation: ch.operation }));
+        source = { mode: "delta", from: f, to: t };
+      }
+
+      if (!changed.length) {
+        return ok({ source, changed: [], blast_radius: { dependents: [], count: 0 }, risk: { level: "low" } });
+      }
+
+      // Blast radius: expand the changed set over dependency edges, then walk
+      // backwards to the transitive dependents.
+      const seeds = changed.map((x) => x.id);
+      const sub = await api(`/collections/${c}/graph/expand`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ seeds, depth: d, edge_types: DEPENDENCY_EDGE_TYPES, max_nodes: 1000 }),
+      });
+      const { dependents, immediate } = computeDependents(seeds, sub.edges || []);
+
+      const hasDeletions = changed.some((x) => x.operation === "deleted");
+      const result = {
+        source,
+        changed,
+        blast_radius: {
+          dependents: [...dependents],
+          count: dependents.size,
+          // Most-depended-on changed symbols first (highest immediate fan-in).
+          by_symbol: changed
+            .map((x) => ({ id: x.id, operation: x.operation, direct_dependents: immediate.get(x.id) || 0 }))
+            .sort((a, b) => b.direct_dependents - a.direct_dependents),
+        },
+        risk: {
+          level: riskLevel(dependents.size, hasDeletions),
+          dependent_count: dependents.size,
+          deletions: changed.filter((x) => x.operation === "deleted").length,
+        },
+      };
+      return ok(result);
+    } catch (e) {
+      return fail(`detect_changes failed: ${e.message}`);
+    }
+  }
+);
+
 async function main() {
   log(`BraneDB=${BRANEDB_URL} default-collection=${DEFAULT_COLLECTION}`);
   const transport = new StdioServerTransport();

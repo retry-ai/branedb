@@ -21,6 +21,13 @@ are otherwise REST-only.
 | `snapshots(…)` | List snapshots (newest first) | — |
 | `ghosts(related?)` | Deleted-but-queryable nodes | "did anything used to be here?" |
 | `pagerank(limit?)` | Top entities by graph importance | ranking "what matters" by hand |
+| `detect_changes(…)` | Changed symbols + blast radius + risk | "what breaks if I ship this?" |
+
+`detect_changes` takes its change set from (in priority order) explicit
+`symbols`, else `files` (their contained symbols), else the `delta` between two
+snapshots (`from`/`to`, default: the two most recent). It returns the transitive
+**dependents** over `calls`/`imports`/`extends`/`implements`/`has_method` edges
+and a `risk` level scaled by how many entities are affected (deletions bump it).
 
 The differentiator vs. plain code-intelligence tools is `blast_radius` /
 `timeline` / `delta` / `ghosts` — the time axis grep and git cannot give you.

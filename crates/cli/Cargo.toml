@@ -1,0 +1,16 @@
+[package]
+name = "branedb-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BraneDB command-line query tool"
+
+[[bin]]
+name = "branedb-cli"
+path = "src/main.rs"
+
+[dependencies]
+branedb-core = { path = "../core" }
+clap = { version = "4", features = ["derive", "env"] }
+serde = { workspace = true }
+serde_json.workspace = true

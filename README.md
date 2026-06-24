@@ -102,6 +102,11 @@ Embeddings and report generation use a single **OpenAI-compatible** provider, so
 they run **free and local** by default (Ollama / llama.cpp) or against a cloud
 model — your choice, via config. See [`mcp/memory-server`](mcp/memory-server/).
 
+For **codebase retrieval** (temporal + graph queries as agent tools — `find`,
+`expand`, `blast_radius`, `timeline`, `delta`, `ghosts`), see the companion
+[`mcp/retrieval-server`](mcp/retrieval-server/). The same queries are available
+from the shell via the `branedb-cli` query tool ([`crates/cli`](crates/cli/)).
+
 ## Documentation
 
 - Getting started: [Node.js](docs/getting-started/nodejs.md) ·

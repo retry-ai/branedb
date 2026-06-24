@@ -1,0 +1,24 @@
+{
+  "name": "branedb-retrieval-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MCP server exposing BraneDB's temporal + graph queries (find / expand / blast_radius / timeline / delta / ghosts) for codebase retrieval",
+  "license": "MIT",
+  "bin": {
+    "branedb-retrieval-mcp": "server.mjs"
+  },
+  "files": [
+    "server.mjs",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^3.23.0"
+  }
+}

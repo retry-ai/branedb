@@ -7,6 +7,9 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  # Required for SLSA build-provenance attestations (binaries) and npm provenance.
+  id-token: write
+  attestations: write
 
 env:
   NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -74,6 +77,11 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: mv target/${{ matrix.target }}/release/branedb.exe ${{ matrix.name }}
 
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: ${{ matrix.name }}
+
       - name: Upload to release
         uses: softprops/action-gh-release@v2
         with:
@@ -121,11 +129,16 @@ jobs:
 
       - name: Rename binary (Unix)
         if: matrix.os != 'windows-latest'
-        run: mv target/${{ matrix.target }}/release/branedb ${{ matrix.name }}
+        run: mv target/${{ matrix.target }}/release/branedb-cli ${{ matrix.name }}
 
       - name: Rename binary (Windows)
         if: matrix.os == 'windows-latest'
-        run: mv target/${{ matrix.target }}/release/branedb.exe ${{ matrix.name }}
+        run: mv target/${{ matrix.target }}/release/branedb-cli.exe ${{ matrix.name }}
+
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: ${{ matrix.name }}
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
@@ -243,7 +256,7 @@ jobs:
       - name: Publish main package
         working-directory: crates/node
         run: |
-          npm publish --access public
+          npm publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -255,9 +268,39 @@ jobs:
             if [ -d "$dir" ]; then
               echo "Publishing $dir"
               cd "$dir"
-              npm publish --access public || echo "Failed to publish $dir"
+              npm publish --access public --provenance || echo "Failed to publish $dir"
               cd ../..
             fi
           done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # Generate a single checksums.txt over the released binaries and attach it to
+  # the GitHub Release, so users can verify downloads before extracting.
+  checksums:
+    name: Publish checksums
+    needs: [release-please, build-server, build-cli]
+    if: ${{ needs.release-please.outputs.release_created }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh release download "${{ needs.release-please.outputs.tag_name }}" \
+            --repo "${{ github.repository }}" \
+            --pattern 'branedb-*' \
+            --dir dist
+
+      - name: Generate checksums.txt
+        working-directory: dist
+        run: |
+          sha256sum branedb-* > checksums.txt
+          cat checksums.txt
+
+      - name: Upload checksums to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.release-please.outputs.tag_name }}
+          files: dist/checksums.txt

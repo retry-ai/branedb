@@ -19,6 +19,39 @@ Our defensible edge remains the **temporal layer** (snapshots/deltas/ghosts/repo
 
 ---
 
+## 1a. Architecture decisions (2026-06-24)
+
+Agreed after review:
+
+- **Phase 0 → BraneDB core.** It exposes/fixes what already exists.
+- **Phase 2 → BraneDB core**, *except* the two code-index-specific items, which move to the external tool: the **PreToolUse Grep/Glob hook (2.3)** and **`detect_changes` (1.4)** are meaningless without a code index, and the **`mcp install`** agent-config (2.2) ships the *code* server from the tool while the *memory* MCP half stays in core.
+- **Phase 1 → external tool that depends on BraneDB**, never the reverse. It is built **purely as a consumer of the public API** (bulk upsert documents + edges, commit snapshots) — which doubles as a forcing function proving the API is sufficient.
+- **Boundary form:** a **new non-core workspace crate** (e.g. `crates/index/` or a sibling) with a **path dependency** on `branedb-core`, decoupled by discipline (no access to core internals), extractable to its own repo later. No `cargo publish` prerequisite to start.
+
+| Lives in **`branedb` core** | Lives in the **external indexer tool** (path-dep on core) |
+|---|---|
+| 0.1 fix release · 0.2 `branedb` CLI · 0.3 temporal+graph MCP server | tree-sitter parsing (1.1–1.3) |
+| 0.4 publish memory MCP · 0.5 checksums+SLSA | `detect_changes` MCP tool (1.4) |
+| 2.1 `*.db.zst` export/import + `merge=ours` | PreToolUse Grep/Glob hook (2.3) |
+| 2.4 one-line installer · 2.5 Homebrew + crates.io | `mcp install` for the *code* server (memory-MCP half stays core) |
+
+---
+
+## 1b. Implementation status
+
+**Phase 0 — implemented (2026-06-24).**
+
+- **0.1 / 0.2 — `crates/cli/` (`branedb-cli`).** A scriptable query CLI over `branedb-core` (in-process), mirroring the temporal/graph queries: `collections`, `search`, `get`, `expand`, `history` (expand-with-history), `timeline`, `delta`, `snapshots`, `ghosts`, `pagerank`. Emits JSON on stdout. Creating the crate also unblocks the release job that built the previously-nonexistent `branedb-cli`. Bin is named `branedb-cli` (not `branedb`) to avoid a workspace collision with the server bin; `release.yml` rename steps updated to match. Verified end-to-end against a seeded temporal DB.
+- **0.3 — `mcp/retrieval-server/` (`branedb-retrieval-mcp`).** New MCP server exposing the temporal/graph queries over REST as agent tools: `find`, `get`, `expand`, `blast_radius`, `timeline`, `delta`, `snapshots`, `ghosts`, `pagerank`. Verified over stdio with an MCP client.
+- **0.4 — memory MCP publishable.** Dropped `private:true`, added `license`, `files`, `publishConfig.access=public`.
+- **0.5 — release hardening.** `release.yml` now adds SLSA build-provenance attestations for the server + CLI binaries, npm `--provenance` on publishes, and a `checksums` job that attaches `checksums.txt` to the release.
+
+> **Known pre-existing CI drift (not introduced here):** under the current Rust 1.94 toolchain, `cargo fmt --all --check` and `cargo clippy --workspace -- -D warnings` fail on **`branedb-core`** (e.g. `unnecessary_to_owned` in `hnsw.rs`, formatting in `collection.rs`). The new crate is fmt-/clippy-clean; the core drift should be fixed in a separate, focused change so it doesn't muddy this diff.
+
+Phases 1–2 remain as below.
+
+---
+
 ## 2. ADOPT NOW — near-term roadmap
 
 Ordered by leverage-to-effort. Each item maps to a concrete file/area and a confirmed gap.

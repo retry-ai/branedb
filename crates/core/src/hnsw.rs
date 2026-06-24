@@ -166,7 +166,7 @@ impl EmbeddingIndex {
         self.id_to_idx.insert(entity_id.to_string(), idx);
 
         // Single insertion
-        self.hnsw.insert((&embedding.to_vec(), idx));
+        self.hnsw.insert((embedding, idx));
 
         Ok(())
     }
@@ -198,11 +198,7 @@ impl EmbeddingIndex {
     }
 
     /// Get the metadata file path
-    fn metadata_path(
-        base_dir: &Path,
-        collection: &str,
-        snapshot_id: Option<&str>,
-    ) -> PathBuf {
+    fn metadata_path(base_dir: &Path, collection: &str, snapshot_id: Option<&str>) -> PathBuf {
         let collection_dir = base_dir.join(collection);
         let basename = match snapshot_id {
             Some(snap) => format!("snap_{}", snap),
@@ -216,11 +212,8 @@ impl EmbeddingIndex {
     /// Note: The HNSW graph is rebuilt from embeddings on load for simplicity.
     /// This saves the id mappings and configuration.
     pub fn save(&self, base_dir: &Path) -> Result<()> {
-        let meta_path = Self::metadata_path(
-            base_dir,
-            &self.collection,
-            self.snapshot_id.as_deref(),
-        );
+        let meta_path =
+            Self::metadata_path(base_dir, &self.collection, self.snapshot_id.as_deref());
 
         // Ensure directory exists
         if let Some(parent) = meta_path.parent() {
@@ -371,7 +364,11 @@ mod tests {
         assert!(!results.is_empty(), "expected at least one result");
         assert!(results.len() <= 3, "should not exceed k");
         assert_eq!(results[0].0, "doc1");
-        assert!(results[0].1 > 0.99, "Expected high similarity, got {}", results[0].1);
+        assert!(
+            results[0].1 > 0.99,
+            "Expected high similarity, got {}",
+            results[0].1
+        );
     }
 
     #[test]
@@ -391,10 +388,9 @@ mod tests {
         assert!(EmbeddingIndex::exists(tmp.path(), "test", None));
 
         // load_and_rebuild requires embeddings to rebuild the HNSW
-        let loaded =
-            EmbeddingIndex::load_and_rebuild(tmp.path(), "test", None, &embeddings)
-                .unwrap()
-                .unwrap();
+        let loaded = EmbeddingIndex::load_and_rebuild(tmp.path(), "test", None, &embeddings)
+            .unwrap()
+            .unwrap();
 
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded.dimensions(), 3);
@@ -409,15 +405,15 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let embeddings = vec![("doc1".to_string(), normalize(&[1.0, 0.0, 0.0]))];
         let result =
-            EmbeddingIndex::load_and_rebuild(tmp.path(), "nonexistent", None, &embeddings)
-                .unwrap();
+            EmbeddingIndex::load_and_rebuild(tmp.path(), "nonexistent", None, &embeddings).unwrap();
         assert!(result.is_none());
     }
 
     #[test]
     fn test_empty_collection_error() {
         let embeddings: Vec<(String, Vec<f32>)> = vec![];
-        let result = EmbeddingIndex::build_from_embeddings("test", &embeddings, HnswConfig::default());
+        let result =
+            EmbeddingIndex::build_from_embeddings("test", &embeddings, HnswConfig::default());
         assert!(matches!(result, Err(Error::NoEmbeddings(_))));
     }
 
@@ -433,7 +429,10 @@ mod tests {
             EmbeddingIndex::build_from_embeddings("test", &embeddings, HnswConfig::default());
         assert!(matches!(
             result,
-            Err(Error::DimensionMismatch { expected: 3, got: 2 })
+            Err(Error::DimensionMismatch {
+                expected: 3,
+                got: 2
+            })
         ));
     }
 }

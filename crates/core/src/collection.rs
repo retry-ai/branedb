@@ -27,6 +27,7 @@ pub struct FieldDef {
 /// Supported field types
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum FieldType {
     String,
     Number,
@@ -36,13 +37,8 @@ pub enum FieldType {
     /// Reference to another document (edge)
     Reference,
     /// Any type (no validation)
+    #[default]
     Any,
-}
-
-impl Default for FieldType {
-    fn default() -> Self {
-        FieldType::Any
-    }
 }
 
 // Support deserializing from legacy string format
@@ -185,9 +181,7 @@ impl CollectionSchema {
             .map(String::from)
             .or_else(|| self.default_type.clone());
 
-        let type_def = type_name
-            .as_ref()
-            .and_then(|name| self.types.get(name));
+        let type_def = type_name.as_ref().and_then(|name| self.types.get(name));
 
         // No type definition or not strict - always valid
         let Some(type_def) = type_def else {

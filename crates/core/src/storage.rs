@@ -355,10 +355,7 @@ impl Storage {
     /// connection — SQLite does not support nested transactions. Callers that
     /// run inside an existing transaction should use the `_in_batch`-style
     /// helpers that assume an ambient transaction instead.
-    pub(crate) fn in_transaction<T>(
-        &self,
-        f: impl FnOnce(&Self) -> Result<T>,
-    ) -> Result<T> {
+    pub(crate) fn in_transaction<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
         self.conn().execute("BEGIN IMMEDIATE", [])?;
         match f(self) {
             Ok(value) => {

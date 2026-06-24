@@ -80,8 +80,7 @@ async fn main() {
     // Bind address. Defaults to loopback (127.0.0.1): the server is open (no
     // token required) on localhost for zero-config desktop/edge use, but is NOT
     // exposed to the network unless the operator opts in explicitly.
-    let bind_addr = std::env::var("BRANEDB_BIND")
-        .unwrap_or_else(|_| "127.0.0.1".to_string());
+    let bind_addr = std::env::var("BRANEDB_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
     let localhost_only = is_loopback_bind(&bind_addr);
 
     // Refuse to expose an unauthenticated server on the network. Binding to a
@@ -111,7 +110,10 @@ async fn main() {
     let auth_state = AuthState::new(admin_token.clone(), localhost_only);
     let llm_config = LlmConfig::from_env();
     if llm_config.is_ready() {
-        println!("LLM chat enabled with provider: {:?}, model: {}", llm_config.provider, llm_config.model);
+        println!(
+            "LLM chat enabled with provider: {:?}, model: {}",
+            llm_config.provider, llm_config.model
+        );
     } else {
         println!("LLM chat disabled (set BRANEDB_GEMINI_API_KEY to enable)");
     }
@@ -172,7 +174,10 @@ async fn main() {
             get(get_collection).delete(delete_collection),
         )
         // Documents
-        .route("/collections/:collection/documents", get(list_documents).post(create_document))
+        .route(
+            "/collections/:collection/documents",
+            get(list_documents).post(create_document),
+        )
         .route(
             "/collections/:collection/documents/search",
             get(search_documents),
@@ -319,8 +324,18 @@ async fn main() {
                 .collect();
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(allowed))
-                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
-                .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::HeaderName::from_static("x-branedb-api-key")])
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                ])
+                .allow_headers([
+                    header::CONTENT_TYPE,
+                    header::AUTHORIZATION,
+                    header::HeaderName::from_static("x-branedb-api-key"),
+                ])
         }
     } else if localhost_only {
         // Permissive for localhost-only development
@@ -328,7 +343,13 @@ async fn main() {
     } else {
         // Restrictive by default for network-accessible servers
         CorsLayer::new()
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+            ])
             .allow_headers([
                 header::CONTENT_TYPE,
                 header::AUTHORIZATION,
@@ -352,10 +373,7 @@ async fn main() {
     // Apply middleware and state (order matters: outermost first)
     let app = app
         .layer(middleware::from_fn(csrf_protection_layer))
-        .layer(middleware::from_fn_with_state(
-            auth_state,
-            auth::auth_layer,
-        ))
+        .layer(middleware::from_fn_with_state(auth_state, auth::auth_layer))
         .layer(middleware::from_fn_with_state(
             rate_limit_state,
             rate_limit::rate_limit_layer,
@@ -369,9 +387,15 @@ async fn main() {
     // Security warnings. Reaching this point with no token on a network bind
     // means the operator explicitly set BRANEDB_ALLOW_OPEN_NETWORK.
     if !localhost_only && admin_token.is_none() {
-        eprintln!("\n⚠️  SECURITY WARNING: Server is accessible on the network WITHOUT authentication");
-        eprintln!("   (BRANEDB_ALLOW_OPEN_NETWORK is set). Anyone who can reach this port has full");
-        eprintln!("   read/write/admin access. Set BRANEDB_ADMIN_TOKEN to require authentication.\n");
+        eprintln!(
+            "\n⚠️  SECURITY WARNING: Server is accessible on the network WITHOUT authentication"
+        );
+        eprintln!(
+            "   (BRANEDB_ALLOW_OPEN_NETWORK is set). Anyone who can reach this port has full"
+        );
+        eprintln!(
+            "   read/write/admin access. Set BRANEDB_ADMIN_TOKEN to require authentication.\n"
+        );
     }
 
     if !localhost_only {
@@ -409,10 +433,20 @@ impl axum::response::IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
         let (status, code, message) = match &self.0 {
             BraneError::NotFound(msg) => (StatusCode::NOT_FOUND, "NOT_FOUND", msg.clone()),
-            BraneError::InvalidSchema(msg) => (StatusCode::BAD_REQUEST, "INVALID_SCHEMA", msg.clone()),
-            _ => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", self.0.to_string()),
+            BraneError::InvalidSchema(msg) => {
+                (StatusCode::BAD_REQUEST, "INVALID_SCHEMA", msg.clone())
+            }
+            _ => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+                self.0.to_string(),
+            ),
         };
-        (status, Json(json!({ "error": true, "code": code, "message": message }))).into_response()
+        (
+            status,
+            Json(json!({ "error": true, "code": code, "message": message })),
+        )
+            .into_response()
     }
 }
 
@@ -1321,7 +1355,7 @@ async fn generate_topic_report_handler(
             edge_types: None,
             max_nodes: Some(200),
         };
-        match db.expand(&collection, &[body.topic.clone()], opts) {
+        match db.expand(&collection, std::slice::from_ref(&body.topic), opts) {
             Ok(subgraph) => subgraph
                 .nodes
                 .into_iter()

@@ -38,7 +38,10 @@ pub fn router(ui_dir: &str) -> Router<AppState> {
         .route_service("/", ServeFile::new(index_path))
         // Doc-compat: the old /admin/visualize[/:collection] path -> the static
         // visualizer page (which reads ?collection=).
-        .route("/visualize", get(|| async { Redirect::temporary("/admin/visualizer.html") }))
+        .route(
+            "/visualize",
+            get(|| async { Redirect::temporary("/admin/visualizer.html") }),
+        )
         .route(
             "/visualize/:collection",
             get(|Path(c): Path<String>| async move {
@@ -49,14 +52,20 @@ pub fn router(ui_dir: &str) -> Router<AppState> {
         .route("/api/collections", post(create_collection))
         .route("/api/collections/:name", delete(delete_collection))
         // Schema management API
-        .route("/api/collections/:name/schema", get(get_collection_schema).put(update_collection_schema))
+        .route(
+            "/api/collections/:name/schema",
+            get(get_collection_schema).put(update_collection_schema),
+        )
         .route("/api/collections/:name/validate", post(validate_document))
         .route("/api/collections/:name/types", get(get_type_stats))
         .route("/api/collections/:name/analyze-types", post(analyze_types))
         .route("/api/collections/:name/reindex", post(reindex_collection))
         // Document management API
         .route("/api/collections/:name/documents", post(create_document))
-        .route("/api/collections/:name/documents/:id", delete(delete_document))
+        .route(
+            "/api/collections/:name/documents/:id",
+            delete(delete_document),
+        )
         // Edge management API
         .route("/api/collections/:name/edges", post(create_edge))
         // Token management API
@@ -64,11 +73,23 @@ pub fn router(ui_dir: &str) -> Router<AppState> {
         .route("/api/tokens/:id", delete(revoke_token))
         // Visualizer data API
         .route("/api/visualizer/:collection", get(visualizer_data))
-        .route("/api/visualizer/:collection/commit", post(visualizer_commit))
+        .route(
+            "/api/visualizer/:collection/commit",
+            post(visualizer_commit),
+        )
         .route("/api/visualizer/:collection/search", get(visualizer_search))
-        .route("/api/visualizer/:collection/semantic-search", post(visualizer_semantic_search))
-        .route("/api/visualizer/:collection/semantic-search-text", post(visualizer_semantic_search_text))
-        .route("/api/visualizer/:collection/tree", get(visualizer_tree_traverse))
+        .route(
+            "/api/visualizer/:collection/semantic-search",
+            post(visualizer_semantic_search),
+        )
+        .route(
+            "/api/visualizer/:collection/semantic-search-text",
+            post(visualizer_semantic_search_text),
+        )
+        .route(
+            "/api/visualizer/:collection/tree",
+            get(visualizer_tree_traverse),
+        )
         // LLM Chat API
         .route("/api/chat/:collection", post(chat_stream))
         // SPA static files (and index.html fallback for client routes)
@@ -88,23 +109,41 @@ async fn visualizer_data(
     }
 
     if !db.has_temporal(&collection).unwrap_or(false) {
-        return Json(json!({ "error": "Collection does not have temporal enabled" })).into_response();
+        return Json(json!({ "error": "Collection does not have temporal enabled" }))
+            .into_response();
     }
 
     // Edge field names to look for when building graph relationships
     // This should include all relationship types used in the visualizer
     let edge_fields = [
         // Standard relationship types
-        "calls", "uses", "imports", "extends", "implements",
-        "child_of", "belongs_to", "authored_by", "depends_on", "related_to",
-        "references", "contains", "parent", "children", "classified_as",
-        "located_in", "top_contributors", "depended_by",
+        "calls",
+        "uses",
+        "imports",
+        "extends",
+        "implements",
+        "child_of",
+        "belongs_to",
+        "authored_by",
+        "depends_on",
+        "related_to",
+        "references",
+        "contains",
+        "parent",
+        "children",
+        "classified_as",
+        "located_in",
+        "top_contributors",
+        "depended_by",
         // Additional types from visualizer edge popup
-        "owns", "has_domain",
+        "owns",
+        "has_domain",
     ];
 
     // Get all snapshots and sort by effective_at (for historical imports) or created_at
-    let mut snapshots = db.list_snapshots(&collection, None, 1000, 0).unwrap_or_default();
+    let mut snapshots = db
+        .list_snapshots(&collection, None, 1000, 0)
+        .unwrap_or_default();
     // Sort by effective_at if set, otherwise created_at (oldest first for proper timeline)
     snapshots.sort_by(|a, b| {
         let a_time = a.effective_at.unwrap_or(a.created_at);
@@ -116,13 +155,12 @@ async fn visualizer_data(
     let total_snapshots = snapshots.len();
 
     // Get the actual HEAD snapshot ID for fallback logic
-    let head_snapshot_id = db.get_head_snapshot(&collection)
-        .ok()
-        .map(|s| s.id);
+    let head_snapshot_id = db.get_head_snapshot(&collection).ok().map(|s| s.id);
 
     for (idx, snapshot) in snapshots.iter().enumerate() {
         // Get documents at this snapshot
-        let mut docs = db.list_documents_at(&collection, &snapshot.id, 100000, 0)
+        let mut docs = db
+            .list_documents_at(&collection, &snapshot.id, 100000, 0)
             .unwrap_or_default();
 
         // Fallback to live documents if:
@@ -133,19 +171,23 @@ async fn visualizer_data(
         if docs.is_empty() && (is_last || is_head) {
             // Query live documents directly as fallback
             if let Ok(live_docs) = db.list_documents(&collection, 100000, 0) {
-                docs = live_docs.into_iter().map(|d| {
-                    // Inject the id into the data object
-                    let mut data = d.data;
-                    if let serde_json::Value::Object(ref mut obj) = data {
-                        obj.insert("id".to_string(), serde_json::Value::String(d.id));
-                    }
-                    data
-                }).collect();
+                docs = live_docs
+                    .into_iter()
+                    .map(|d| {
+                        // Inject the id into the data object
+                        let mut data = d.data;
+                        if let serde_json::Value::Object(ref mut obj) = data {
+                            obj.insert("id".to_string(), serde_json::Value::String(d.id));
+                        }
+                        data
+                    })
+                    .collect();
             }
         }
 
         // Build node IDs set for edge filtering
-        let node_ids: std::collections::HashSet<String> = docs.iter()
+        let node_ids: std::collections::HashSet<String> = docs
+            .iter()
             .filter_map(|d| d.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
             .collect();
 
@@ -177,9 +219,13 @@ async fn visualizer_data(
                 // Also check any other fields that might be edge arrays (for custom edge types)
                 for (field_name, field_value) in obj.iter() {
                     // Skip known non-edge fields
-                    if field_name == "id" || field_name == "name" || field_name == "type"
-                        || field_name == "code" || field_name == "description"
-                        || edge_fields.contains(&field_name.as_str()) {
+                    if field_name == "id"
+                        || field_name == "name"
+                        || field_name == "type"
+                        || field_name == "code"
+                        || field_name == "description"
+                        || edge_fields.contains(&field_name.as_str())
+                    {
                         continue;
                     }
                     // Check if it's an array of strings that reference other nodes
@@ -206,28 +252,38 @@ async fn visualizer_data(
             let delta_result = match db.get_delta(&collection, &prev_snapshot.id, &snapshot.id) {
                 Ok(delta) => {
                     use branedb_core::DeltaOperation;
-                    let changes: Vec<serde_json::Value> = delta.changes.iter().map(|change| {
-                        let operation = match &change.operation {
-                            DeltaOperation::Created => "created",
-                            DeltaOperation::Modified => "modified",
-                            DeltaOperation::Deleted => "deleted",
-                            DeltaOperation::Renamed => "modified",
-                        };
-                        json!({
-                            "doc_id": change.doc_id,
-                            "operation": operation,
-                            "field_changes": change.field_changes,
-                            "old_data": change.old_data,
-                            "new_data": change.new_data
+                    let changes: Vec<serde_json::Value> = delta
+                        .changes
+                        .iter()
+                        .map(|change| {
+                            let operation = match &change.operation {
+                                DeltaOperation::Created => "created",
+                                DeltaOperation::Modified => "modified",
+                                DeltaOperation::Deleted => "deleted",
+                                DeltaOperation::Renamed => "modified",
+                            };
+                            json!({
+                                "doc_id": change.doc_id,
+                                "operation": operation,
+                                "field_changes": change.field_changes,
+                                "old_data": change.old_data,
+                                "new_data": change.new_data
+                            })
                         })
-                    }).collect();
+                        .collect();
                     json!({ "changes": changes })
                 }
                 Err(_) => serde_json::Value::Null,
             };
 
             // Get LLM diff explanation if available
-            let explanation = db.get_delta_report(&collection, &prev_snapshot.id, &snapshot.id, "diff_explanation")
+            let explanation = db
+                .get_delta_report(
+                    &collection,
+                    &prev_snapshot.id,
+                    &snapshot.id,
+                    "diff_explanation",
+                )
                 .ok()
                 .flatten()
                 .map(|report| report.content);
@@ -238,13 +294,18 @@ async fn visualizer_data(
         };
 
         // Get entity change explanations if available
-        let entity_explanations = db.get_snapshot_report(&collection, &snapshot.id, "entity_changes")
+        let entity_explanations = db
+            .get_snapshot_report(&collection, &snapshot.id, "entity_changes")
             .ok()
             .flatten()
             .map(|report| report.content);
 
         // Build report from snapshot report or metadata
-        let report = match db.get_snapshot_report(&collection, &snapshot.id, "summary").ok().flatten() {
+        let report = match db
+            .get_snapshot_report(&collection, &snapshot.id, "summary")
+            .ok()
+            .flatten()
+        {
             Some(report) => json!({
                 "content": report.content,
                 "created_at": report.created_at,
@@ -450,8 +511,8 @@ async fn visualizer_search(
     let mut all_hits: Vec<serde_json::Value> = Vec::new();
 
     // Check if query looks like a document ID (starts with known prefixes)
-    let query_looks_like_id = query.q.contains(':') && (
-        query.q.starts_with("file:") ||
+    let query_looks_like_id = query.q.contains(':')
+        && (query.q.starts_with("file:") ||
         query.q.starts_with("commit:") ||
         query.q.starts_with("author:") ||
         query.q.starts_with("branch:") ||
@@ -459,20 +520,21 @@ async fn visualizer_search(
         query.q.starts_with("issue:") ||
         query.q.starts_with("pr:") ||
         // Generic pattern: lowercase_word:something
-        query.q.chars().take_while(|c| *c != ':').all(|c| c.is_ascii_lowercase() || c == '_')
-    );
+        query.q.chars().take_while(|c| *c != ':').all(|c| c.is_ascii_lowercase() || c == '_'));
 
     // Search by document ID if: no searchable schema, OR query looks like a document ID
     if !has_searchable_schema || query_looks_like_id {
-        let mut id_matches = db.search_documents_by_id(&collection, &query.q, 500)
+        let mut id_matches = db
+            .search_documents_by_id(&collection, &query.q, 500)
             .unwrap_or_default();
 
         // If query looks like "prefix:filename" but no matches, also try just the filename part
         // e.g., "file:url.js" should also search for "url.js" to match "file:lib/url.js"
         if id_matches.is_empty() && query.q.contains(':') {
-            if let Some(suffix) = query.q.split(':').last() {
+            if let Some(suffix) = query.q.split(':').next_back() {
                 if !suffix.is_empty() {
-                    id_matches = db.search_documents_by_id(&collection, suffix, 500)
+                    id_matches = db
+                        .search_documents_by_id(&collection, suffix, 500)
                         .unwrap_or_default();
                 }
             }
@@ -482,9 +544,10 @@ async fn visualizer_search(
         for doc in &id_matches {
             // Apply type filter if specified
             if let Some(ref filter_str) = query.filter_by {
-                if filter_str.starts_with("type:") {
-                    let filter_type = &filter_str[5..];
-                    let doc_type = doc.data.get("type")
+                if let Some(filter_type) = filter_str.strip_prefix("type:") {
+                    let doc_type = doc
+                        .data
+                        .get("type")
                         .and_then(|v| v.as_str())
                         .unwrap_or_else(|| doc.id.split(':').next().unwrap_or(""));
                     if doc_type != filter_type {
@@ -526,7 +589,8 @@ async fn visualizer_search(
     }
 
     // Get first appearance dates for all matched docs
-    let doc_ids: Vec<String> = all_hits.iter()
+    let doc_ids: Vec<String> = all_hits
+        .iter()
         .filter_map(|h| h.get("id").and_then(|v| v.as_str()).map(String::from))
         .collect();
     let first_dates = db
@@ -537,10 +601,9 @@ async fn visualizer_search(
     for hit in &mut all_hits {
         if let Some(id) = hit.get("id").and_then(|v| v.as_str()) {
             if let Some(&ts) = first_dates.get(id) {
-                hit.as_object_mut().unwrap().insert(
-                    "first_appearance".to_string(),
-                    json!(ts)
-                );
+                hit.as_object_mut()
+                    .unwrap()
+                    .insert("first_appearance".to_string(), json!(ts));
             }
         }
     }
@@ -588,10 +651,12 @@ async fn visualizer_semantic_search(
             return Json(json!({
                 "error": "No embeddings found for this collection",
                 "hint": "Use the embedding API to store vectors for documents before searching."
-            })).into_response();
+            }))
+            .into_response();
         }
         Err(e) => {
-            return Json(json!({ "error": format!("Failed to build index: {}", e) })).into_response();
+            return Json(json!({ "error": format!("Failed to build index: {}", e) }))
+                .into_response();
         }
     };
 
@@ -626,7 +691,8 @@ async fn visualizer_semantic_search(
                     let doc_type = doc.data.get("type").and_then(|v| v.as_str()).unwrap_or("");
                     if filter_val.starts_with('[') && filter_val.ends_with(']') {
                         // Array filter: type:[a,b,c]
-                        let types: Vec<&str> = filter_val[1..filter_val.len()-1].split(',').collect();
+                        let types: Vec<&str> =
+                            filter_val[1..filter_val.len() - 1].split(',').collect();
                         if !types.iter().any(|t| t.trim() == doc_type) {
                             continue;
                         }
@@ -638,7 +704,10 @@ async fn visualizer_semantic_search(
         }
 
         let first_appearance = first_dates.get(&entity_id).copied();
-        let document = db.get_document(&collection, &entity_id).ok().map(|d| d.data);
+        let document = db
+            .get_document(&collection, &entity_id)
+            .ok()
+            .map(|d| d.data);
 
         hits.push(json!({
             "id": entity_id,
@@ -652,7 +721,8 @@ async fn visualizer_semantic_search(
         "found": hits.len(),
         "hits": hits,
         "embedding_count": index.len()
-    })).into_response()
+    }))
+    .into_response()
 }
 
 /// Request body for text-based semantic search (generates embedding server-side)
@@ -676,14 +746,15 @@ async fn visualizer_semantic_search_text(
 ) -> Response {
     // Fetch the cached HNSW index inside a block so the MutexGuard is dropped
     // before the await. The Arc can be held across the await safely.
-    let index_result: Result<(std::sync::Arc<branedb_core::EmbeddingIndex>, usize), Response> = {
-        let db = state.db.lock();
+    let index_result: Result<(std::sync::Arc<branedb_core::EmbeddingIndex>, usize), Response> =
+        {
+            let db = state.db.lock();
 
-        // Check if collection exists
-        if db.get_collection(&collection).is_err() {
-            Err(Json(json!({ "error": "Collection not found" })).into_response())
-        } else {
-            match db.semantic_index(&collection) {
+            // Check if collection exists
+            if db.get_collection(&collection).is_err() {
+                Err(Json(json!({ "error": "Collection not found" })).into_response())
+            } else {
+                match db.semantic_index(&collection) {
                 Ok(Some(idx)) => {
                     let dims = idx.dimensions();
                     Ok((idx, dims))
@@ -697,8 +768,8 @@ async fn visualizer_semantic_search_text(
                     "hint": "No embeddings stored for this collection."
                 })).into_response()),
             }
-        }
-    }; // MutexGuard dropped here before await
+            }
+        }; // MutexGuard dropped here before await
 
     let (index, stored_dims) = match index_result {
         Ok(data) => data,
@@ -760,7 +831,8 @@ async fn visualizer_semantic_search_text(
                 if let Some(filter_val) = filter.strip_prefix("type:") {
                     let doc_type = doc.data.get("type").and_then(|v| v.as_str()).unwrap_or("");
                     if filter_val.starts_with('[') && filter_val.ends_with(']') {
-                        let types: Vec<&str> = filter_val[1..filter_val.len()-1].split(',').collect();
+                        let types: Vec<&str> =
+                            filter_val[1..filter_val.len() - 1].split(',').collect();
                         if !types.iter().any(|t| t.trim() == doc_type) {
                             continue;
                         }
@@ -772,7 +844,10 @@ async fn visualizer_semantic_search_text(
         }
 
         let first_appearance = first_dates.get(&entity_id).copied();
-        let document = db.get_document(&collection, &entity_id).ok().map(|d| d.data);
+        let document = db
+            .get_document(&collection, &entity_id)
+            .ok()
+            .map(|d| d.data);
 
         hits.push(json!({
             "id": entity_id,
@@ -787,7 +862,8 @@ async fn visualizer_semantic_search_text(
         "hits": hits,
         "embedding_count": index.len(),
         "query": req.query
-    })).into_response()
+    }))
+    .into_response()
 }
 
 /// Query parameters for tree traversal
@@ -1042,15 +1118,19 @@ Be thorough but concise."#,
                         // Build time-bucketed results for easy LLM consumption
                         // Include type-specific summary fields for richer context
                         let mut entries: Vec<(String, String, String, String)> = Vec::new(); // (date, id, type, summary)
-                        let mut type_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+                        let mut type_counts: std::collections::HashMap<String, usize> =
+                            std::collections::HashMap::new();
 
                         for hit in result.hits.iter().take(50) {
-                            let date = first_dates.get(&hit.id)
+                            let date = first_dates
+                                .get(&hit.id)
                                 .and_then(|&ts| chrono::DateTime::from_timestamp(ts, 0))
                                 .map(|dt| dt.format("%Y-%m-%d").to_string())
                                 .unwrap_or_else(|| "unknown".to_string());
 
-                            let doc_type = hit.document.get("type")
+                            let doc_type = hit
+                                .document
+                                .get("type")
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("unknown")
                                 .to_string();
@@ -1058,38 +1138,64 @@ Be thorough but concise."#,
                             // Build type-specific summary with key fields
                             let summary = match doc_type.as_str() {
                                 "commit" => {
-                                    let msg = hit.document.get("message")
+                                    let msg = hit
+                                        .document
+                                        .get("message")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("")
-                                        .chars().take(80).collect::<String>();
-                                    let author = hit.document.get("author")
+                                        .chars()
+                                        .take(80)
+                                        .collect::<String>();
+                                    let author = hit
+                                        .document
+                                        .get("author")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("unknown");
                                     format!("'{}' by {}", msg.trim(), author)
                                 }
                                 "file" => {
-                                    let path = hit.document.get("path")
+                                    let path = hit
+                                        .document
+                                        .get("path")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or(&hit.id);
-                                    let lang = hit.document.get("language")
+                                    let lang = hit
+                                        .document
+                                        .get("language")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("");
-                                    if lang.is_empty() { path.to_string() } else { format!("{} ({})", path, lang) }
+                                    if lang.is_empty() {
+                                        path.to_string()
+                                    } else {
+                                        format!("{} ({})", path, lang)
+                                    }
                                 }
                                 "function" | "method" => {
-                                    let name = hit.document.get("name")
+                                    let name = hit
+                                        .document
+                                        .get("name")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or(&hit.id);
-                                    let file = hit.document.get("file")
+                                    let file = hit
+                                        .document
+                                        .get("file")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("");
-                                    if file.is_empty() { name.to_string() } else { format!("{} in {}", name, file) }
+                                    if file.is_empty() {
+                                        name.to_string()
+                                    } else {
+                                        format!("{} in {}", name, file)
+                                    }
                                 }
                                 "class" => {
-                                    let name = hit.document.get("name")
+                                    let name = hit
+                                        .document
+                                        .get("name")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or(&hit.id);
-                                    let methods = hit.document.get("methods")
+                                    let methods = hit
+                                        .document
+                                        .get("methods")
                                         .and_then(|v| v.as_array())
                                         .map(|a| a.len())
                                         .unwrap_or(0);
@@ -1097,7 +1203,8 @@ Be thorough but concise."#,
                                 }
                                 _ => {
                                     // Default: use name or id
-                                    hit.document.get("name")
+                                    hit.document
+                                        .get("name")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or(&hit.id)
                                         .to_string()
@@ -1114,11 +1221,15 @@ Be thorough but concise."#,
                         // Build formatted timeline with rich summaries
                         let mut timeline = String::new();
                         for (date, id, doc_type, summary) in &entries {
-                            timeline.push_str(&format!("{}: [{}] {} - {}\n", date, doc_type, id, summary));
+                            timeline.push_str(&format!(
+                                "{}: [{}] {} - {}\n",
+                                date, doc_type, id, summary
+                            ));
                         }
 
                         // Build type summary
-                        let type_summary: Vec<String> = type_counts.iter()
+                        let type_summary: Vec<String> = type_counts
+                            .iter()
                             .map(|(t, c)| format!("{}: {}", t, c))
                             .collect();
 
@@ -1144,7 +1255,15 @@ Be thorough but concise."#,
                 let id = call.args["id"].as_str().unwrap_or("");
 
                 // Try exact ID first, then common prefixes
-                let prefixes = ["", "domain:", "company:", "subdomain:", "nameserver:", "dns_record:", "toi:"];
+                let prefixes = [
+                    "",
+                    "domain:",
+                    "company:",
+                    "subdomain:",
+                    "nameserver:",
+                    "dns_record:",
+                    "toi:",
+                ];
                 let mut found_doc = None;
 
                 for prefix in prefixes {
@@ -1197,14 +1316,24 @@ Be thorough but concise."#,
 
                 for id in &ids {
                     // Try exact ID first, then common prefixes
-                    let prefixes = ["", "domain:", "company:", "subdomain:", "nameserver:", "commit:", "file:", "function:", "class:"];
+                    let prefixes = [
+                        "",
+                        "domain:",
+                        "company:",
+                        "subdomain:",
+                        "nameserver:",
+                        "commit:",
+                        "file:",
+                        "function:",
+                        "class:",
+                    ];
                     let mut found = false;
 
                     for prefix in prefixes {
-                        let full_id = if prefix.is_empty() {
+                        // Use the id as-is when there's no prefix to add or it
+                        // already carries one; otherwise prepend the prefix.
+                        let full_id = if prefix.is_empty() || id.contains(':') {
                             id.to_string()
-                        } else if id.contains(':') {
-                            id.to_string() // Already has prefix
                         } else {
                             format!("{}{}", prefix, id)
                         };
@@ -1348,19 +1477,25 @@ Be thorough but concise."#,
                 match (doc1, doc2) {
                     (Some(d1), Some(d2)) => {
                         // Find differences between the two versions
-                        let mut added: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
-                        let mut removed: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
-                        let mut changed: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
+                        let mut added: serde_json::Map<String, serde_json::Value> =
+                            serde_json::Map::new();
+                        let mut removed: serde_json::Map<String, serde_json::Value> =
+                            serde_json::Map::new();
+                        let mut changed: serde_json::Map<String, serde_json::Value> =
+                            serde_json::Map::new();
 
                         if let (Some(obj1), Some(obj2)) = (d1.as_object(), d2.as_object()) {
                             // Check for added/changed fields in snapshot2
                             for (key, val2) in obj2 {
                                 match obj1.get(key) {
                                     Some(val1) if val1 != val2 => {
-                                        changed.insert(key.clone(), json!({
-                                            "before": val1,
-                                            "after": val2
-                                        }));
+                                        changed.insert(
+                                            key.clone(),
+                                            json!({
+                                                "before": val1,
+                                                "after": val2
+                                            }),
+                                        );
                                     }
                                     None => {
                                         added.insert(key.clone(), val2.clone());
@@ -1513,10 +1648,7 @@ async fn create_token(
     }))
 }
 
-async fn revoke_token(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> impl IntoResponse {
+async fn revoke_token(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
     let revoked = state.auth.token_manager.revoke(&id);
 
     if revoked {
@@ -1567,7 +1699,9 @@ struct TypeDefRequest {
     search_document_id: bool,
 }
 
-fn default_true_fn() -> bool { true }
+fn default_true_fn() -> bool {
+    true
+}
 
 async fn create_collection(
     State(state): State<AppState>,
@@ -1576,36 +1710,48 @@ async fn create_collection(
     use branedb_core::{CollectionSchema, FieldDef, FieldType, TypeDef};
 
     // Convert legacy fields if provided
-    let legacy_fields: Vec<FieldDef> = req.fields.into_iter().map(|f| FieldDef {
-        name: f.name,
-        field_type: FieldType::from(f.field_type.as_str()),
-        optional: f.optional,
-        facet: f.facet,
-        sortable: f.sortable,
-        searchable: f.searchable,
-        description: f.description,
-    }).collect();
+    let legacy_fields: Vec<FieldDef> = req
+        .fields
+        .into_iter()
+        .map(|f| FieldDef {
+            name: f.name,
+            field_type: FieldType::from(f.field_type.as_str()),
+            optional: f.optional,
+            facet: f.facet,
+            sortable: f.sortable,
+            searchable: f.searchable,
+            description: f.description,
+        })
+        .collect();
 
     // Convert type definitions
-    let types: std::collections::HashMap<String, TypeDef> = req.types.into_iter().map(|(name, t)| {
-        let type_def = TypeDef {
-            name: name.clone(),
-            fields: t.fields.into_iter().map(|f| FieldDef {
-                name: f.name,
-                field_type: FieldType::from(f.field_type.as_str()),
-                optional: f.optional,
-                facet: f.facet,
-                sortable: f.sortable,
-                searchable: f.searchable,
-                description: f.description,
-            }).collect(),
-            strict: t.strict,
-            allow_extra_fields: t.allow_extra_fields,
-            description: t.description,
-            search_document_id: t.search_document_id,
-        };
-        (name, type_def)
-    }).collect();
+    let types: std::collections::HashMap<String, TypeDef> = req
+        .types
+        .into_iter()
+        .map(|(name, t)| {
+            let type_def = TypeDef {
+                name: name.clone(),
+                fields: t
+                    .fields
+                    .into_iter()
+                    .map(|f| FieldDef {
+                        name: f.name,
+                        field_type: FieldType::from(f.field_type.as_str()),
+                        optional: f.optional,
+                        facet: f.facet,
+                        sortable: f.sortable,
+                        searchable: f.searchable,
+                        description: f.description,
+                    })
+                    .collect(),
+                strict: t.strict,
+                allow_extra_fields: t.allow_extra_fields,
+                description: t.description,
+                search_document_id: t.search_document_id,
+            };
+            (name, type_def)
+        })
+        .collect();
 
     let schema = CollectionSchema {
         name: req.name.clone(),
@@ -1647,11 +1793,13 @@ async fn get_collection_schema(
         Ok(schema) => Json(json!({
             "ok": true,
             "schema": schema
-        })).into_response(),
+        }))
+        .into_response(),
         Err(e) => Json(json!({
             "ok": false,
             "message": e.to_string()
-        })).into_response(),
+        }))
+        .into_response(),
     }
 }
 
@@ -1681,29 +1829,30 @@ async fn validate_document(
             "valid": result.valid,
             "doc_type": result.doc_type,
             "errors": result.errors
-        })).into_response(),
+        }))
+        .into_response(),
         Err(e) => Json(json!({
             "ok": false,
             "message": e.to_string()
-        })).into_response(),
+        }))
+        .into_response(),
     }
 }
 
 /// Get type statistics for a collection
-async fn get_type_stats(
-    State(state): State<AppState>,
-    Path(collection): Path<String>,
-) -> Response {
+async fn get_type_stats(State(state): State<AppState>, Path(collection): Path<String>) -> Response {
     let db = state.db.lock();
     match db.get_type_stats(&collection) {
         Ok(stats) => Json(json!({
             "ok": true,
             "types": stats
-        })).into_response(),
+        }))
+        .into_response(),
         Err(e) => Json(json!({
             "ok": false,
             "message": e.to_string()
-        })).into_response(),
+        }))
+        .into_response(),
     }
 }
 
@@ -1726,11 +1875,13 @@ async fn analyze_types(
             "ok": true,
             "types": types,
             "sample_size": sample_size
-        })).into_response(),
+        }))
+        .into_response(),
         Err(e) => Json(json!({
             "ok": false,
             "message": e.to_string()
-        })).into_response(),
+        }))
+        .into_response(),
     }
 }
 
@@ -1821,7 +1972,11 @@ async fn create_edge(
     // Get the source document
     let source_doc = match db.get_document(&collection, &req.source_id) {
         Ok(doc) => doc,
-        Err(e) => return Json(json!({ "ok": false, "message": format!("Source document not found: {}", e) })),
+        Err(e) => {
+            return Json(
+                json!({ "ok": false, "message": format!("Source document not found: {}", e) }),
+            )
+        }
     };
 
     // Verify target document exists
@@ -1845,7 +2000,9 @@ async fn create_edge(
                 }
             }
             Some(_) => {
-                return Json(json!({ "ok": false, "message": format!("Field '{}' exists but is not an array", field) }));
+                return Json(
+                    json!({ "ok": false, "message": format!("Field '{}' exists but is not an array", field) }),
+                );
             }
             None => {
                 // Create new array with the target
@@ -1891,6 +2048,8 @@ fn token_to_display(token: ScopedToken) -> TokenDisplay {
             .join(", "),
         expires_at: token.expires_at.map(|d| d.format("%Y-%m-%d").to_string()),
         created_at: token.created_at.format("%Y-%m-%d %H:%M").to_string(),
-        last_used_at: token.last_used_at.map(|d| d.format("%Y-%m-%d %H:%M").to_string()),
+        last_used_at: token
+            .last_used_at
+            .map(|d| d.format("%Y-%m-%d %H:%M").to_string()),
     }
 }

@@ -20,7 +20,8 @@ const DELTA_SYSTEM: &str = "You summarize how an AI agent's memory changed betwe
 Write a concise, factual summary (2-5 sentences) of what was learned, revised, or removed. \
 Focus on durable facts, decisions, and preferences — not bookkeeping. Use plain prose, no preamble.";
 
-const COMMUNITY_SYSTEM: &str = "You consolidate an AI agent's memories about a single topic into a brief, \
+const COMMUNITY_SYSTEM: &str =
+    "You consolidate an AI agent's memories about a single topic into a brief, \
 factual summary (2-5 sentences) that captures the key facts, decisions, and preferences. \
 Write the consolidated knowledge directly, no preamble.";
 
@@ -133,7 +134,12 @@ pub async fn generate_community_report(
     {
         let guard = db.lock();
         guard
-            .set_snapshot_report(collection, snapshot_id, &format!("topic:{}", topic), &content)
+            .set_snapshot_report(
+                collection,
+                snapshot_id,
+                &format!("topic:{}", topic),
+                &content,
+            )
             .map_err(|e| format!("Failed to store report: {}", e))?;
     }
 

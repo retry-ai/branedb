@@ -150,10 +150,10 @@ impl TokenManager {
     fn generate_token() -> String {
         let mut rng = rand::thread_rng();
         let bytes: [u8; 32] = rng.gen();
-        format!("brn_{}", base64::Engine::encode(
-            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-            bytes
-        ))
+        format!(
+            "brn_{}",
+            base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes)
+        )
     }
 
     /// Hash a token for storage
@@ -243,11 +243,7 @@ mod tests {
     fn test_token_creation_and_validation() {
         let manager = TokenManager::new();
 
-        let result = manager.create_token(
-            "Test token".to_string(),
-            TokenScope::default(),
-            None,
-        );
+        let result = manager.create_token("Test token".to_string(), TokenScope::default(), None);
 
         assert!(result.secret.starts_with("brn_"));
 
@@ -285,11 +281,7 @@ mod tests {
     fn test_token_revocation() {
         let manager = TokenManager::new();
 
-        let result = manager.create_token(
-            "To revoke".to_string(),
-            TokenScope::default(),
-            None,
-        );
+        let result = manager.create_token("To revoke".to_string(), TokenScope::default(), None);
 
         assert!(manager.revoke(&result.token.id));
         assert!(manager.validate(&result.secret).is_none());

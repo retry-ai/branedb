@@ -15,17 +15,17 @@
 //! # Configuration (environment)
 //!
 //! - `BRANEDB_EMBED_BASE_URL`  Base URL of an OpenAI-compatible API.
-//!                             Default `https://api.openai.com/v1`.
-//!                             For local Ollama: `http://localhost:11434/v1`.
+//!   Default `https://api.openai.com/v1`.
+//!   For local Ollama: `http://localhost:11434/v1`.
 //! - `BRANEDB_EMBED_MODEL`     Model name (default `text-embedding-3-small`;
-//!                             for Ollama e.g. `bge-small` / `nomic-embed-text`).
+//!   for Ollama e.g. `bge-small` / `nomic-embed-text`).
 //! - `BRANEDB_EMBED_API_KEY`   API key (falls back to `OPENAI_API_KEY`). Optional
-//!                             for local servers that don't require auth.
+//!   for local servers that don't require auth.
 //! - `BRANEDB_EMBED_DIMENSIONS`        Optional expected dimension (validation).
 //! - `BRANEDB_EMBED_QUERY_PREFIX`      Instruction prepended to *queries* only
-//!                             (bge models want one). Empty to disable.
+//!   (bge models want one). Empty to disable.
 //! - `BRANEDB_EMBED_NORMALIZE` `true`/`false` (default true): L2-normalize vectors
-//!                             so cosine == dot product, matching local models.
+//!   so cosine == dot product, matching local models.
 //!
 //! Legacy `OPENAI_API_KEY` / `EMBEDDING_MODEL` are still honored as fallbacks.
 
@@ -59,8 +59,7 @@ fn default_base_url() -> String {
     "https://api.openai.com/v1".to_string()
 }
 
-const DEFAULT_QUERY_PREFIX: &str =
-    "Represent this sentence for searching relevant passages: ";
+const DEFAULT_QUERY_PREFIX: &str = "Represent this sentence for searching relevant passages: ";
 
 impl EmbeddingConfig {
     /// Build configuration from environment variables.
@@ -94,8 +93,8 @@ impl EmbeddingConfig {
             .ok()
             .and_then(|s| s.parse().ok());
 
-        let query_prefix =
-            env::var("BRANEDB_EMBED_QUERY_PREFIX").unwrap_or_else(|_| DEFAULT_QUERY_PREFIX.to_string());
+        let query_prefix = env::var("BRANEDB_EMBED_QUERY_PREFIX")
+            .unwrap_or_else(|_| DEFAULT_QUERY_PREFIX.to_string());
 
         let normalize = env::var("BRANEDB_EMBED_NORMALIZE")
             .map(|v| v != "false" && v != "0")
@@ -244,7 +243,11 @@ impl EmbeddingService {
     }
 
     /// Generate an embedding for a single text.
-    pub async fn embed(&self, text: &str, kind: EmbedKind) -> Result<EmbeddingResult, EmbeddingError> {
+    pub async fn embed(
+        &self,
+        text: &str,
+        kind: EmbedKind,
+    ) -> Result<EmbeddingResult, EmbeddingError> {
         let prepared = self.prepare(text, kind);
         let mut results = self.embed_request(&[prepared]).await?;
         results
@@ -266,7 +269,10 @@ impl EmbeddingService {
     }
 
     /// POST to the OpenAI-compatible `/embeddings` endpoint.
-    async fn embed_request(&self, inputs: &[String]) -> Result<Vec<EmbeddingResult>, EmbeddingError> {
+    async fn embed_request(
+        &self,
+        inputs: &[String],
+    ) -> Result<Vec<EmbeddingResult>, EmbeddingError> {
         let url = format!("{}/embeddings", self.config.base_url);
         let mut req = self
             .client
@@ -327,10 +333,8 @@ mod tests {
 
     #[test]
     fn test_query_prefix_applied_to_queries_only() {
-        let service = EmbeddingService::new(EmbeddingConfig::new(
-            "bge-small".to_string(),
-            String::new(),
-        ));
+        let service =
+            EmbeddingService::new(EmbeddingConfig::new("bge-small".to_string(), String::new()));
         assert_eq!(service.prepare("hello", EmbedKind::Document), "hello");
         assert_eq!(
             service.prepare("hello", EmbedKind::Query),
@@ -340,10 +344,7 @@ mod tests {
 
     #[test]
     fn test_normalize() {
-        let service = EmbeddingService::new(EmbeddingConfig::new(
-            "m".to_string(),
-            String::new(),
-        ));
+        let service = EmbeddingService::new(EmbeddingConfig::new("m".to_string(), String::new()));
         let v = service.maybe_normalize(vec![3.0, 4.0]);
         let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
         assert!((norm - 1.0).abs() < 1e-6);

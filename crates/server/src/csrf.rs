@@ -43,8 +43,7 @@ pub async fn csrf_protection_layer(req: Request, next: Next) -> Response {
     let has_csrf_header = req
         .headers()
         .get("X-Requested-With")
-        .map(|v| v.to_str().ok())
-        .flatten()
+        .and_then(|v| v.to_str().ok())
         .is_some();
 
     // Also accept Content-Type: application/json as a weak CSRF indicator
@@ -52,8 +51,7 @@ pub async fn csrf_protection_layer(req: Request, next: Next) -> Response {
     let has_json_content_type = req
         .headers()
         .get("Content-Type")
-        .map(|v| v.to_str().ok())
-        .flatten()
+        .and_then(|v| v.to_str().ok())
         .map(|v| v.contains("application/json"))
         .unwrap_or(false);
 

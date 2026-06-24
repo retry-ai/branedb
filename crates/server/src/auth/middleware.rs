@@ -77,6 +77,7 @@ impl AuthState {
 
 /// Result of authentication check
 #[derive(Clone)]
+#[allow(clippy::large_enum_variant)] // Scoped is the common, hot path; boxing would pessimize it
 pub enum AdminAuth {
     /// Full admin access
     Admin,
@@ -240,16 +241,17 @@ pub async fn auth_layer(
 }
 
 /// Determine the authentication level for a request
+#[allow(clippy::result_large_err)] // Err is an axum Response by design (returned straight to the client)
 fn determine_auth(
     auth_state: &AuthState,
     addr: &SocketAddr,
     req: &Request,
 ) -> Result<AdminAuth, Response> {
     // Localhost bypass (if server is in localhost-only mode or no admin token set)
-    if AuthState::is_localhost(addr) {
-        if auth_state.admin_token.is_none() || auth_state.localhost_only {
-            return Ok(AdminAuth::Localhost);
-        }
+    if AuthState::is_localhost(addr)
+        && (auth_state.admin_token.is_none() || auth_state.localhost_only)
+    {
+        return Ok(AdminAuth::Localhost);
     }
 
     // Extract token from request
@@ -345,9 +347,18 @@ mod tests {
     #[test]
     fn rejects_writes_and_unknown_routes() {
         // Mutations are not read-only operations.
-        assert_eq!(scoped_operation(&Method::POST, "/collections/products/documents"), None);
-        assert_eq!(scoped_operation(&Method::DELETE, "/collections/products/documents/abc"), None);
-        assert_eq!(scoped_operation(&Method::POST, "/collections/products/snapshots"), None);
+        assert_eq!(
+            scoped_operation(&Method::POST, "/collections/products/documents"),
+            None
+        );
+        assert_eq!(
+            scoped_operation(&Method::DELETE, "/collections/products/documents/abc"),
+            None
+        );
+        assert_eq!(
+            scoped_operation(&Method::POST, "/collections/products/snapshots"),
+            None
+        );
         // Non-collection routes are never reachable by scoped tokens.
         assert_eq!(scoped_operation(&Method::GET, "/admin"), None);
         assert_eq!(scoped_operation(&Method::GET, "/collections"), None);
@@ -373,9 +384,10 @@ mod tests {
         // Admin / localhost impose no filter.
         assert_eq!(AdminAuth::Admin.apply_filter(None), None);
         assert_eq!(
-            AdminAuth::Admin.apply_filter(Some("status:active".into())).as_deref(),
+            AdminAuth::Admin
+                .apply_filter(Some("status:active".into()))
+                .as_deref(),
             Some("status:active")
         );
     }
 }
-

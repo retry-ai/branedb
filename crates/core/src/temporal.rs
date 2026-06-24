@@ -776,9 +776,13 @@ impl Storage {
 
         // Metadata fields to ignore when computing meaningful changes
         let metadata_fields = [
-            "line_start", "line_end", "lines",
-            "updated_at", "created_at",
-            "_updated_at", "_created_at"
+            "line_start",
+            "line_end",
+            "lines",
+            "updated_at",
+            "created_at",
+            "_updated_at",
+            "_created_at",
         ];
 
         let mut changes = serde_json::Map::new();
@@ -859,7 +863,10 @@ impl Storage {
             let data: Option<String> = row.get(3)?;
 
             // Find the position in chain (lower = more recent)
-            let pos = chain.iter().position(|s| s == &snap_id).unwrap_or(usize::MAX);
+            let pos = chain
+                .iter()
+                .position(|s| s == &snap_id)
+                .unwrap_or(usize::MAX);
             doc_states
                 .entry(doc_id)
                 .or_default()
@@ -1891,7 +1898,8 @@ impl Storage {
             params_vec.push(Box::new(id.clone()));
         }
 
-        let params_refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|b| b.as_ref()).collect();
+        let params_refs: Vec<&dyn rusqlite::ToSql> =
+            params_vec.iter().map(|b| b.as_ref()).collect();
         let mut rows = stmt.query(params_refs.as_slice())?;
 
         let mut result = HashMap::new();

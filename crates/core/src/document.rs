@@ -222,7 +222,7 @@ impl Storage {
         let like_pattern = format!("%{}%", pattern.to_lowercase());
 
         let mut stmt = self.conn().prepare(
-            "SELECT id, data FROM _documents WHERE collection = ?1 AND LOWER(id) LIKE ?2 LIMIT ?3"
+            "SELECT id, data FROM _documents WHERE collection = ?1 AND LOWER(id) LIKE ?2 LIMIT ?3",
         )?;
 
         let mut docs = Vec::new();

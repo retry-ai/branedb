@@ -12,12 +12,12 @@
 //! # Configuration (environment)
 //!
 //! - `BRANEDB_GEN_BASE_URL`  Base URL of an OpenAI-compatible chat API.
-//!                           Default `https://api.openai.com/v1`.
-//!                           For local Ollama: `http://localhost:11434/v1`.
+//!   Default `https://api.openai.com/v1`.
+//!   For local Ollama: `http://localhost:11434/v1`.
 //! - `BRANEDB_GEN_MODEL`     Model name (default `gpt-4o-mini`; for Ollama e.g.
-//!                           `llama3.2` / `qwen2.5` / `minicpm`).
+//!   `llama3.2` / `qwen2.5` / `minicpm`).
 //! - `BRANEDB_GEN_API_KEY`   API key (falls back to `OPENAI_API_KEY`). Optional
-//!                           for local servers without auth.
+//!   for local servers without auth.
 
 use std::env;
 
@@ -62,6 +62,7 @@ impl GenerationConfig {
 }
 
 #[derive(Debug)]
+#[allow(clippy::enum_variant_names)] // names mirror the wire error categories
 pub enum GenerationError {
     HttpError(String),
     ApiError { status: u16, message: String },

@@ -40,19 +40,15 @@ pub struct ExpandOptions {
 /// Direction for tree traversal
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum TraverseDirection {
     /// Traverse up to root (follow parent references)
     ToRoot,
     /// Traverse down to leaves (find children)
     ToLeaves,
     /// Traverse both directions
+    #[default]
     Both,
-}
-
-impl Default for TraverseDirection {
-    fn default() -> Self {
-        TraverseDirection::Both
-    }
 }
 
 /// Options for tree traversal operations
@@ -108,6 +104,10 @@ impl Storage {
         let mut visited: HashSet<String> = HashSet::new();
         let mut node_depths: HashMap<String, usize> = HashMap::new();
         let mut all_edges: Vec<Edge> = Vec::new();
+        // The same edge can surface twice — once when its source is in the
+        // frontier and again when its target later becomes the frontier — so we
+        // dedupe on (source, target, type) to avoid emitting it more than once.
+        let mut seen_edges: HashSet<(String, String, String)> = HashSet::new();
         let mut frontier: Vec<String> = Vec::new();
 
         // Initialize with seeds
@@ -134,15 +134,26 @@ impl Storage {
                 let source_visited = visited.contains(&edge.source);
                 let target_visited = visited.contains(&edge.target);
 
+                let edge_key = (
+                    edge.source.clone(),
+                    edge.target.clone(),
+                    edge.edge_type.clone(),
+                );
+                let is_new_edge = seen_edges.insert(edge_key);
+
                 // Always add edges between visited nodes
                 if source_visited && target_visited {
-                    all_edges.push(edge);
+                    if is_new_edge {
+                        all_edges.push(edge);
+                    }
                     continue;
                 }
 
                 // Add new nodes if we have capacity
                 if visited.len() < max_nodes {
-                    all_edges.push(edge.clone());
+                    if is_new_edge {
+                        all_edges.push(edge.clone());
+                    }
 
                     if !source_visited {
                         visited.insert(edge.source.clone());
@@ -317,24 +328,24 @@ impl Storage {
                     // Support both string fields ("parent": "tol:123") and
                     // array fields ("child_of": ["tol:123"])
                     let parent_id: Option<String> = doc.data.get(parent_field).and_then(|v| {
-                            // If it's a string, use it directly
-                            if let Some(s) = v.as_str() {
-                                if !s.is_empty() {
-                                    return Some(s.to_string());
-                                }
+                        // If it's a string, use it directly
+                        if let Some(s) = v.as_str() {
+                            if !s.is_empty() {
+                                return Some(s.to_string());
                             }
-                            // If it's an array, take the first element
-                            if let Some(arr) = v.as_array() {
-                                if let Some(first) = arr.first() {
-                                    if let Some(s) = first.as_str() {
-                                        if !s.is_empty() {
-                                            return Some(s.to_string());
-                                        }
+                        }
+                        // If it's an array, take the first element
+                        if let Some(arr) = v.as_array() {
+                            if let Some(first) = arr.first() {
+                                if let Some(s) = first.as_str() {
+                                    if !s.is_empty() {
+                                        return Some(s.to_string());
                                     }
                                 }
                             }
-                            None
-                        });
+                        }
+                        None
+                    });
 
                     if let Some(parent_id) = parent_id {
                         // Add edge from child to parent
@@ -429,10 +440,7 @@ impl Storage {
                 "Field name too long (max 64 characters)".into(),
             ));
         }
-        if !field
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-        {
+        if !field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             return Err(crate::Error::InvalidSchema(
                 "Field name must contain only alphanumeric characters and underscores".into(),
             ));
@@ -482,10 +490,7 @@ impl Storage {
             let child_id: String = row.get(0)?;
             let parent_id: String = row.get(1)?;
 
-            children
-                .entry(parent_id)
-                .or_insert_with(Vec::new)
-                .push(child_id);
+            children.entry(parent_id).or_default().push(child_id);
         }
 
         // Second try: array field match (e.g., child_of: ["tol:123"])
@@ -506,10 +511,7 @@ impl Storage {
             let child_id: String = row.get(0)?;
             let parent_id: String = row.get(1)?;
 
-            children
-                .entry(parent_id)
-                .or_insert_with(Vec::new)
-                .push(child_id);
+            children.entry(parent_id).or_default().push(child_id);
         }
 
         Ok(children)

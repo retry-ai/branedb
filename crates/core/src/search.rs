@@ -130,7 +130,11 @@ impl Storage {
             // Append document ID to searchable content
             // Extract just the name part after the type prefix (e.g., "file:test.js" -> "test.js")
             let id_part = doc.id.split(':').skip(1).collect::<Vec<_>>().join(":");
-            let id_to_index = if id_part.is_empty() { &doc.id } else { &id_part };
+            let id_to_index = if id_part.is_empty() {
+                &doc.id
+            } else {
+                &id_part
+            };
             if !content.is_empty() {
                 content.push(' ');
             }
@@ -158,7 +162,9 @@ impl Storage {
         };
 
         // Get document type from _type field or ID prefix
-        let doc_type = doc.data.get("type")
+        let doc_type = doc
+            .data
+            .get("type")
             .or_else(|| doc.data.get("_type"))
             .and_then(|v| v.as_str())
             .unwrap_or_else(|| doc.id.split(':').next().unwrap_or(""));
@@ -240,9 +246,9 @@ impl Storage {
     /// Returns the number of documents reindexed.
     pub fn reindex_collection(&self, collection: &str) -> Result<usize> {
         // Get all documents
-        let mut stmt = self.conn().prepare(
-            "SELECT id, data FROM _documents WHERE collection = ?1"
-        )?;
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id, data FROM _documents WHERE collection = ?1")?;
         let mut rows = stmt.query(params![collection])?;
 
         let mut docs = Vec::new();
@@ -684,10 +690,7 @@ mod tests {
         );
         assert_eq!(tokenize_camel_case("simple"), vec!["simple"]);
         assert_eq!(tokenize_camel_case("PascalCase"), vec!["pascal", "case"]);
-        assert_eq!(
-            tokenize_camel_case("parseURL"),
-            vec!["parse", "url"]
-        );
+        assert_eq!(tokenize_camel_case("parseURL"), vec!["parse", "url"]);
         assert_eq!(
             tokenize_camel_case("test_with_underscores"),
             vec!["test", "with", "underscores"]

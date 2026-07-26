@@ -2,7 +2,7 @@
 
 ### Adaptive Preservation of a Registry-Defined Web Cohort Under Bounded Observation Gaps
 
-## Design Document v0.9
+## Design Document v0.10
 
 **Date:** July 2026
 **Status:** Draft / Proposal
@@ -30,21 +30,24 @@
 > plan. **This document is the architecture and delivery spec**, written for
 > implementers; it assumes the argument rather than making it.
 
-**Changes in v0.9 (sixth review response):** **Hypothesis (A) was refutable from
-its own definitions** and is restated in fixed-budget form (§0.0) — floor-only
-scheduling is render-minimal, so adaptivity is a claim about *allocative
-efficiency of surplus budget*, not about doing less work. Storage split into
-three distinct quantities — canonical change **magnitude**, **encoded** delta
-bytes, **physical** storage — so hypothesis (B) is empirical rather than
-definitional (§0.1). **Estimand tiers** added (§13.5): IPW cannot recover
-unobserved events, and floor renders are deterministic so positivity fails
-outright. Coverage split into **three gaps**, only the scheduled-attempt gap
-guaranteed (§0.7). Provenance schema repaired to **four orthogonal fields**.
-Integrity log now commits to **logical events, not physical projections** —
-recompaction must not look like tampering. DOM stages renamed to distinguish
-`response_bytes` / `parsed_dom` / `executed_dom`. Cost model rebuilt with
-**explicit screenshot stage counts**, making the single-rack claim conditional.
-Phase 0 system boundary frozen. Terminology and cross-reference pass.
+**Changes in v0.10 (independent adversarial review + self-audit):** Fixed
+contradictions that six rounds of local patching had left between distant
+sections. **Condition 2 was `F ≪ F`** — a fossil of the pre-v0.9 comparator, now
+restated as allocative slack and flagged as already marginal. **Experiment 3 now
+specifies its referee**: arms are scored on recall against a nested sentinel
+panel, with a contamination firewall and separately budgeted sentinel renders —
+without which (A) could be "confirmed" by a sampling artifact §0.2 already
+describes. **Estimand tiers and the positivity failure ported into §13.5**, which
+the v0.9 changelog wrongly claimed already contained them. New **§12.1 legal
+basis** — copyright and GDPR were entirely absent and now gate Phase 2. The
+**deterministic capture profile is fingerprintable**, which contradicts the
+threat model and undermines skimmer detection; security captures must run
+`naturalistic`. **Risk class is a class-4 interpretation** carrying the system's
+only hard guarantee, and its accuracy is measured by no experiment. Provenance
+and DOM-stage renaming actually propagated this time. Aspirational ✅ marks in the
+comparison table gated; the orphaned "consent ledger" removed.
+
+**Changes in v0.9:** Hypothesis (A) restated in fixed-budget form after refutation from definitions; storage split into magnitude/encoded/physical; three-gap coverage taxonomy.
 
 **Changes in v0.8:** Estimand made policy-indexed; semantic renamed canonical; randomized observation design; cost model corrected; competitive claims narrowed.
 
@@ -238,7 +241,7 @@ version all four as part of canonicalizer state (§7, §13).
 | # | Condition | Fails if |
 |---|---|---|
 | **1 — Sparsity** | `V_{v,π}(T) + overhead ≪` compressed full canonical captures | Sites change more voluminously than expected, or per-delta overhead dominates at small deltas |
-| **2 — Floor affordability** | `F ≪` the equivalent-guarantee nonadaptive render count | Coverage requirements consume the slack adaptivity needs |
+| **2 — Allocative slack** | Floor cost `≪` total budget, leaving material surplus for signal-steered allocation | Floors consume the budget. **Note this was previously stated as `F ≪` the equivalent-guarantee nonadaptive render count — which is `F ≪ F`, since floor-expiry rendering *is* that policy (§0.0). A fossil of the pre-v0.9 comparator.** Appendix F's illustrative split (floors ~154k of ~200k renders) makes this condition **already marginal** |
 | **3 — Signal value** | Cheap signals carry predictive information at usable recall `ρ`, and transitions persist long enough to intersect an observation | Changes are probe-invisible or transient (§0.5) |
 
 Appendix F shows floors dominating render volume at plausible parameters, so
@@ -294,7 +297,7 @@ measured distributions.
 | **Internet Archive / Wayback** | WARC files + a 20 TB sorted CDX index of `(url, date, pointer)` | Answer anything that isn't "what was at this URL?" Dedup is exact-byte `revisit` records only; the IIPC documented inadequacies here. **Precisely:** WARC 1.1 *does* permit identical-payload `revisit` records referencing captures at different target URIs, so the standard can represent spatial dedup — it is **common indexes, playback tooling and operational practice** that do not support it. Integrity rests on institutional reputation, not proof. |
 | **Common Crawl** | Periodic broad crawl, published for reuse | No JS rendering, truncated fetches, no per-page temporal continuity — each crawl is an unrelated sample. Now also in a legitimacy crisis (June 2026 cease-and-desist; documented misrepresentation of paywall and removal handling). |
 | **HTTP Archive** | Monthly crawl of 15M+ sites → BigQuery; **does include response bodies and execution traces** | Not designed or operated as a *provenance-complete, preservation-grade replay archive* with per-page continuity and bounded capture gaps. Top-sites sample, fixed cadence, warehouse-dependent analysis. (Earlier drafts said "no replayable content" — that was wrong.) |
-| **National legal deposit** (e.g. Kansalliskirjasto) | 300+ TB, annual `.fi` harvest since 2006 | ~**Annual** resolution; access restricted to physical legal-deposit workstations. Storage is the binding constraint on frequency. |
+| **National legal deposit** (Kansalliskirjasto) | 300+ TB; annual `.fi` harvest covering ~600,000 websites | ~**Annual** resolution; access restricted to legal-deposit workstations. *That storage cost is the binding reason for annual cadence is our hypothesis to investigate — legal, staffing and access constraints are equally plausible and the published sources do not settle it.* |
 
 ### 1.2 The field's own diagnosis (IIPC WAC 2026)
 
@@ -456,7 +459,9 @@ Every observation, from any instrument, has the same shape:
 
   "capture_id": "cap_01J…",
   "policy":     { "version": "sched-0.4", "action": "render",
-                  "reason": "floor_expiry", "selection_probability": 0.031 },
+                  "reason": "floor_expiry", "selection_probability": 1.0 },
+                  // deterministic actions carry 0/1 — positivity fails, so these
+                  // observations are excluded from design-based estimation (§13.5)
   "vantage":    { "egress": "fi-hel-1", "capture_profile": "deterministic" },
   "environment":{ "browser": "chromium/141.0.7390.54", "os": "linux",
                   "fonts": "bundled-v3", "locale": "fi-FI", "tz": "Europe/Helsinki" },
@@ -672,8 +677,8 @@ load, however good the diffing.
 
 ### 6.3 Lifecycle stages
 
-Capture DOM at defined stages — `raw`, `domready`, `hydrated`, `consented`,
-`interacted` — rather than one arbitrary moment. Each diffs independently
+Capture at defined stages — `response_bytes`, `parsed_dom`, `executed_dom`,
+`consented_dom`, `interacted_dom` — rather than one arbitrary moment. Each diffs independently
 across cycles, which yields a triage primitive available nowhere else:
 
 > A change present in `hydrated` but absent in `raw` is **runtime injection** —
@@ -752,6 +757,19 @@ Named profiles, recorded in provenance:
 
 The sentinel panel (§13.5) runs a `naturalistic` fraction, so the archive can
 measure how much its own capture profile distorts what it records.
+
+> **The deterministic profile is a beacon, and this undercuts the security
+> story.** A frozen clock is detectable in three lines of JavaScript
+> (`Date.now()` twice); seeded `Math.random` likewise; pinned fonts and blocked
+> ad origins are equally visible. So our most distinctive capture choice makes
+> our renders **trivially fingerprintable** — which means a skimmer operator can
+> serve the clean page to any frozen-clock visitor and defeat detection entirely.
+>
+> This is not a residual risk; it is a direct contradiction of threat H1's claim
+> that a realistic browser fingerprint defeats detection evasion. **Security-motivated
+> captures must run `naturalistic`**, accepting noisier diffs, and the
+> deterministic profile is for stable longitudinal analysis only. Measuring the
+> detectability gap between profiles belongs in Phase 0.
 
 ### 7.3 Governed lossiness
 
@@ -938,8 +956,10 @@ contribution rather than a heuristic.
 
 ### 10.0 The Adaptive Observation Policy
 
-A constrained sequential decision problem — **maximize expected information gain
-under a resource budget, subject to hard coverage constraints.**
+A constrained sequential decision problem — **maximize risk-weighted expected
+detected transition volume under a resource-budget vector, subject to hard
+scheduling-coverage constraints.** (Earlier drafts called the objective
+"information gain"; see below for why that was wrong.)
 
 | Element | Definition |
 |---|---|
@@ -1034,7 +1054,7 @@ if risk_profile > θ_behavioral                 → T2
 else                                           → probe only
 ```
 
-`predicted_change` is a cheap proxy for `IG`, not a calibrated posterior;
+`predicted_change` is a cheap proxy for `R(a,s)`, not a calibrated posterior;
 treating it as one would be false precision.
 
 Properties: **adaptive temporal grain** (fine where history is being made),
@@ -1078,9 +1098,23 @@ scheduler optimizes for change detection and silently sacrifices coverage — an
 coverage is the thing an archive is for. Their cost must be budgeted explicitly
 (Appendix F), not treated as slack.
 
-**Open question:** floors are set by risk class, but risk class is itself
-derived from observations that only exist if we looked. Bootstrapping is
-circular for pages never yet rendered; the initial pass must be uniform.
+**Two unresolved problems with risk class, and they are serious because the
+system's only hard guarantee is routed through it.**
+
+1. **Risk class is a class-4 interpretation** (§3.2) — a model or heuristic
+   judgement, which the taxonomy says is "never evidence." Yet floors depend on
+   it. A misclassified payment page receives a loose floor, and the §10.2
+   adversary wins by attacking *the classifier* rather than the scheduler.
+   **Risk-class assignment accuracy is therefore a first-order metric and is
+   currently measured by no experiment** — it belongs in §13.1.
+2. **Bootstrapping is circular**: risk class derives from observations that only
+   exist if we looked, so the initial pass must be uniform.
+
+**And robots.txt can make the guarantee vacuous.** A site that disallows
+crawling can never satisfy any floor — the scheduled-attempt gap is meaningless
+where attempts are forbidden. What fraction of the cohort disallows archival
+crawlers (a rising figure since 2025) is a cohort-shaping question that Phase 0
+workstream 1 must measure, not an operational footnote.
 
 ## 11. Appraisal
 
@@ -1183,6 +1217,33 @@ preserved is a record rather than a targeting database.
 > door-opener. It is also the exact capability that must never be published as
 > a list.
 
+### 12.1 Legal basis — currently absent, and it gates Phase 2
+
+**Neither document has said the word "copyright" until now, and that is a
+material omission.** The national library harvests under legal-deposit statute.
+This operator has no such standing, and the program proposes to copy, retain
+indefinitely, and — via the published dataset — **redistribute** content from
+155,000 companies' copyrighted websites.
+
+| Question | Status |
+|---|---|
+| **Copyright basis for retention** | Unresolved. EU TDM exceptions plausibly cover *analysis*; they do not clearly cover redistributing the works themselves. Article 4 opt-outs (increasingly machine-readable) would also carve the cohort non-randomly, which is a *sampling* problem as well as a legal one |
+| **Copyright basis for the published dataset** | Unresolved, and this threatens **Paper 2 — the program's most defensible output**. Derived measurements (transition magnitudes, labels, posture facts) are on far safer ground than content, DOM or screenshots |
+| **GDPR lawful basis** | Unresolved. SMB sites carry personal data (names, photos, contact details), and the system builds longitudinal per-company profiles including security posture and inferred distress. Legitimate interest is arguable but must be assessed and documented, not assumed |
+| **Reputational harm beyond vulnerabilities** | §12 restricts *vulnerability* records to aggregates, but the distress-prediction spin-off attaches damaging inferences to identifiable companies with no equivalent restriction |
+
+**Consequence for sequencing.** Legal review was scheduled for Phase 4 — *after*
+Phases 0–3 have already collected the data in question. That ordering is wrong.
+**Copyright and GDPR assessment moves into Phase 0 workstream 5, and gates Phase
+2 (cohort-scale collection).** Phase 0's own sentinel study is small enough to
+proceed under research-exception arguments while the assessment runs, but
+cohort-scale retention should not begin without it.
+
+A plausible mitigation, if content redistribution proves untenable: **publish
+derived measurements and labels rather than content**, with content access
+mediated through a legal-deposit partner. That materially changes Paper 2's
+shape and should be decided early rather than discovered late.
+
 ## 13. Evaluation
 
 ### 13.1 Headline metrics
@@ -1193,7 +1254,7 @@ preserved is a record rather than a targeting database.
 | **Detected utility at fixed budget** | Risk-weighted detected transition utility per resource vector, vs. the §13.6 comparators — **the headline, and the direct test of (A)** |
 | **Redundancy attribution** | Savings from temporal vs. spatial vs. columnar, separately and combined — tests whether the axes are independent or double-counted |
 | **Fetch-to-transition ratio** | Bytes fetched ÷ encoded transition bytes retained, reported per resource — scheduler efficiency and the politeness metric |
-| **Change recall vs. cadence** | What fraction of meaningful changes monthly/annual regimes **miss** |
+| **Change recall vs. cadence** | Fraction of *sentinel-observed canonical transitions* that monthly/annual regimes fail to detect. **Stated relative to the daily reference, never as absolute misses** (§13.5) |
 | **Appraisal precision/recall** | Machine vs. human archivist labels; skimmer subset reported separately |
 | **Replay fidelity** | Reconstructed vs. stored raw; and vs. Wayback replay of the same URL/date |
 | **Proof overhead** | Log growth, proof size, verification latency |
@@ -1208,14 +1269,14 @@ preserved is a record rather than a targeting database.
 | Cohort definition | opportunistic | opportunistic | top-sites | national domain | registry-defined, coverage measured |
 | Observation regime | irregular | discontinuous | monthly | ~annual | **daily probing; adaptive renders; bounded scheduled-attempt gap** (§0.7) |
 | Temporal dedup | revisit only | ❌ | n/a | revisit only | ✅ delta chains |
-| **Spatial dedup** | ❌ | ❌ | n/a | ❌ | ✅ reference–variant |
+| **Spatial dedup** | ❌ | ❌ | n/a | ❌ | ⚠ *proposed, gated* (§8.1) |
 | Canonical transition detection | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Queryable beyond URL | ❌ | ❌ | ✅ cloud | ❌ | ✅ offline |
 | Disappearance modelled | ❌ | ❌ | ❌ | ❌ | ✅ ghosts |
 | Serving posture as facts | incidental | ❌ | partial | incidental | ✅ first-class |
 | Bitemporal | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Tamper-evidence** | ❌ | ❌ | ❌ | ❌ | ✅ |
-| Provenance / consent | ❌ | ❌ | ❌ | legal deposit | ✅ ledger |
+| **Tamper-evidence** | ❌ | ❌ | ❌ | ❌ | ⚠ *internal log Phase 0; witnessed proofs Phase 4* (§9.1) |
+| Provenance record | ❌ | ❌ | ❌ | legal deposit | ✅ per-observation (§3.1). **No consent mechanism exists** — earlier drafts claimed a "consent ledger"; there is none, and one would need a legal basis first (§12.1) |
 | Sovereign / offline | ❌ | ❌ | ❌ | ✅ | ✅ |
 
 ### 13.3 Experiments
@@ -1233,15 +1294,36 @@ the bottom.
    Paper 1's headline figure.* Tests hypothesis (B).
 2. **Transition magnitude, novelty, and probe recall** — daily capture on a stratified
    sample, subsampled to monthly and annual. Measures, *separately*:
-   canonical change volume `V_v(T)`; raw-byte novelty `U(T)`; the distribution
+   canonical change volume `V_{v,π}(T)`; raw-byte novelty `U(T)`; the distribution
    of delta magnitudes (not just counts); **probe recall `ρ` per change class**;
    what each coarser cadence misses; and `M_{v,π}`'s sensitivity to canonicalizer
    aggressiveness across a family of `C_v`. *The single most important experiment
    in this document — it decides conditions 1 and 3 and constrains the form of
    the hypotheses themselves.*
-3. **Scheduler ablation** — fixed vs. probe-driven vs. learned vs. learned+floors,
-   at equal request budget; report change recall, coverage, and requests per
-   detected utility at equal budget. **The direct test of hypothesis (A)**, and it prices the floors.
+3. **Scheduler ablation — the direct test of (A).** Site-level randomization
+   across the §13.6 comparator set, at identical resource *vectors* and identical
+   maximum-gap constraints.
+
+   **The referee must be external to the arms, or the experiment does not test
+   (A).** Detected transition utility is a `V_{v,π}` quantity, and §0.2 forbids
+   comparing those across policies — so arms are **not** compared on their own
+   observation counts. Instead:
+
+   - A **sentinel panel is nested within every arm**, rendered on a fixed
+     high-frequency schedule, defining the reference transition set for those
+     pages.
+   - Each arm is scored on **recall and timeliness against that common reference**
+     — what fraction of sentinel-observed transitions the arm detected, and how
+     quickly.
+   - **Contamination firewall:** arm schedulers must not observe sentinel
+     captures, or the sentinel becomes a free signal and the comparison collapses.
+   - **Sentinel renders are budgeted outside the arms' resource vectors**, and
+     reported separately.
+
+   Without this, (A) could be "confirmed" by a pure sampling artifact: an arm that
+   looks more often records `A→B→C` as two transitions where a slower arm records
+   one merged transition (§0.2), inflating its apparent detected volume over an
+   identical latent trajectory.
 
 **Supporting — validate mechanisms:**
 
@@ -1306,8 +1388,24 @@ Required, and standing up **before** the adaptive policy is trusted:
    force-rendered independently of the model.
 3. **Recorded propensities** — every action stores its selection probability
    (§3.1). Without it, nothing downstream can be reweighted.
-4. **Design-based estimation** — population quantities via inverse-probability
-   weighting or model-assisted estimators, never raw observation counts.
+4. **Design-based estimation where it is valid — and only there.** IPW corrects
+   unequal *selection* when the outcome is observable once selected. It cannot
+   reconstruct an event that occurred and reverted between observations, and does
+   not handle interval censoring, merged transitions, duration-dependent
+   detection, panel discovery/survivorship, or failed captures.
+
+   **Positivity fails for floor renders.** They are deterministic, so their
+   selection probability is 0 or 1 and design-based weighting is simply invalid
+   for them. Only the randomized exploration fraction and the sentinel panel
+   support design-based inference at all.
+
+   Estimands are therefore tiered:
+
+   | Tier | Examples | Method | Status |
+   |---|---|---|---|
+   | **Design-estimable** | Sentinel-panel outcomes; exploration-fraction quantities | Design-based weighting | Defensible as population estimates |
+   | **Model-assisted latent** | Transient-event incidence; true transition count behind merged observations | Interval-censored duration models, canary-calibrated | Model-dependent; report sensitivity, never as fact |
+   | **Policy-relative descriptive** | `V_{v,π}(T)` itself | Direct measurement | **Not a corpus property.** Comparable only across identical `π` |
 5. **Dense subpanel** — a smaller set observed *more* often than daily, to
    estimate short-duration transitions and the persistence distribution that
    §0.5 requires.
@@ -1404,7 +1502,7 @@ dependencies to a critical path that already spans six areas.
 
 | Phase | Scope | Gate |
 |---|---|---|
-| **0** | **Estimand-revision phase — five workstreams, not a site count.** (1) *Cohort and coverage audit*: sample from the 309,714-company PRH population; estimate P(findable domain), join accuracy, P(live site), capture availability, pages discoverable, and sector/size bias in each — producing a population-flow diagram and inclusion weights. (2) *Dense sentinel study*: stratified panel observed **independently of predictions**, plus a high-frequency subpanel; measures persistence, `A→B→A` reversions, probe recall by change class, conditional-GET body-return distribution, mask failures, lifecycle-stage marginal value, p50/p95/p99 costs. **Sample size by power analysis after an instrumentation pilot — not 100 sites because it is convenient.** (3) *Randomized policy trial*: site-level randomization across the §13.6 comparator set at constant resource vector and identical gap guarantees. (4) *Storage frontier on one common capture stream*, including keyframe/index/manifest/dictionary overhead, reconstruction latency and corruption blast radius. (5) *Governance and integrity from the start*: legal and ethics review preceding behavioural probing and vulnerability inference; internal append-only commitments running during the sentinel study | **Expect the hypothesis to be reformulated, not merely confirmed.** Deliverables are the population-flow diagram, the persistence and recall distributions, an design-estimable quantities on the sentinel panel, plus model-assisted latent estimates with stated sensitivity (§13.5), and measured cost distributions replacing Appendix F |
+| **0** | **Estimand-revision phase — five workstreams, not a site count.** (1) *Cohort and coverage audit*: sample from the 309,714-company PRH population; estimate P(findable domain), join accuracy, P(live site), capture availability, pages discoverable, and sector/size bias in each — producing a population-flow diagram and inclusion weights. (2) *Dense sentinel study*: stratified panel observed **independently of predictions**, plus a high-frequency subpanel; measures persistence, `A→B→A` reversions, probe recall by change class, conditional-GET body-return distribution, mask failures, lifecycle-stage marginal value, p50/p95/p99 costs. **Sample size by power analysis after an instrumentation pilot — not 100 sites because it is convenient.** (3) *Randomized policy trial*: site-level randomization across the §13.6 comparator set at constant resource vector and identical gap guarantees. (4) *Storage frontier on one common capture stream*, including keyframe/index/manifest/dictionary overhead, reconstruction latency and corruption blast radius. (5) *Governance and integrity from the start*: legal and ethics review preceding behavioural probing and vulnerability inference; internal append-only commitments running during the sentinel study | **Expect the hypothesis to be reformulated, not merely confirmed.** Deliverables are the population-flow diagram, the persistence and recall distributions, design-estimable quantities on the sentinel panel, plus model-assisted latent estimates with stated sensitivity (§13.5), and measured cost distributions replacing Appendix F |
 | **1** | Observer registry, metadata schema v1 frozen, columnar mirror, provenance end-to-end; spatial clustering experiment | Schema stable enough to commit to; **§8.1 go/no-go on reference–variant encoding** |
 | **2** | Pilot corpus 155k: registry join, full graph, reference–variant at scale | Storage frontier measured for real |
 | **3** | Scheduler, sketches, tiered capture, appraisal, cycle reports | Scheduler + redundancy ablations |
@@ -1425,13 +1523,14 @@ metadata envelopes (§3.1) and is version-pinned (§3.4).
 | `dns-probe` | A/AAAA/NS/MX, SPF, DMARC, DKIM selectors, CAA | recorded | T0 |
 | `header-scan` | CSP, frame options, referrer policy, permissions policy, cookie flags, SRI | recorded | T1 |
 | `network-log` | Third-party origins, request counts, blocking time, form actions | recorded | T1 |
-| `dom-capture` (raw stage) | Server response DOM, pre-JS | content | T1 |
-| `dom-capture` (post-hydration) | DOM after script execution | **content, recorded-class** — see audit | T1 |
-| `sketch` | SimHash/MinHash | **derived** | T1 |
-| `screenshot` | Rendered image per stage | **content, recorded-class** — see audit | T1 |
+| `response-bytes` | Received HTTP body | class 1 · received evidence | T1 |
+| `dom-capture` (`parsed_dom`) | Browser-parsed, pre-script | class 2 · environment-bound (parser-dependent) | T1 |
+| `dom-capture` (`executed_dom`) | DOM after script execution | class 2 · environment-bound | T1 |
+| `sketch` | SimHash/MinHash | class 3 · deterministic derivative | T1 |
+| `screenshot` | Rendered image per stage | class 2 · environment-bound | T1 |
 | `fingerprint` | CMS, framework, libraries, CDN, versions (Wappalyzer OSS signatures) | derived | T1 |
-| `lighthouse-runtime` | Timing, network waterfall, runtime measurements | **recorded** | T1 |
-| `lighthouse-audit` | Categorical audit outcomes, scores, interpretation | derived | T1 |
+| `lighthouse-runtime` | Timing, network waterfall, runtime measurements | class 2 · environment-bound | separate cadence |
+| `lighthouse-audit` | Categorical audit outcomes, scores | class 3 · deterministic derivative | separate cadence |
 | `behavior` | Interaction-triggered requests, listener attachment, form behaviour | recorded | T2 |
 | `cve-join` | Version × oracle → risk verdict, exposure window | derived | async |
 | `appraiser` | Change classification, magnitude, summaries | derived | async |
@@ -1517,8 +1616,8 @@ tractable. Vision via Gemma 4 for screenshot diffing.
 
 **Grant:** Today we photograph the web once a year. This gives it a seismograph —
 continuous monitoring with auditable bounds on what we might have missed, at a
-cost we intend to measure rather than assert, built so the archived can consent
-and the archive can answer questions.
+cost we intend to measure rather than assert, with per-observation provenance and
+robots compliance recorded for every capture.
 
 **Academic:** A measurement and systems study of how much adaptive observation
 and change-relative encoding reduce the cost of preserving a defined web cohort,
@@ -1750,7 +1849,7 @@ dual-use data. It therefore has adversaries of its own.
 
 | # | Adversary | Goal | Mitigation |
 |---|---|---|---|
-| 1 | **Attacker on a compromised site** | Keep the skimmer unobserved | Risk floors (§10.2) defeat the quiet-persistence strategy; realistic browser fingerprint and vantage diversity defeat headless detection; T2 behavioural probes catch interaction-triggered payloads; random mask re-baselining defeats hiding inside volatile regions |
+| 1 | **Attacker on a compromised site** | Keep the skimmer unobserved | Risk floors (§10.2) defeat the quiet-persistence strategy; vantage diversity and **naturalistic capture profiles** raise the cost of cloaking — but note our `deterministic` profile is trivially fingerprintable (§7.2.2), so security-motivated captures must not use it; T2 behavioural probes catch interaction-triggered payloads; random mask re-baselining defeats hiding inside volatile regions |
 | 2 | **Site operator cloaking** | Present a different record to the archive than to users | Vary vantage points and UA; cross-check against independent observers (CT logs, DNS, third-party origins); record vantage in provenance so divergence is at least *attributable* |
 | 3 | **Hostile network position** (MITM, compromised CDN) | Feed us different bytes | TLS chain is `recorded` (§3) precisely for this; cross-vantage sampling; CT log cross-check |
 | 4 | **Supply chain on our observers** — poisoned fingerprint signatures, compromised CVE oracle, malicious dependency in the capture stack | Corrupt metadata at scale | **The nastiest case: the transparency log does not help, because we would faithfully record poisoned data.** Mitigate by pinning and reviewing observer versions, recording oracle snapshots, reproducible builds, and — critically — the fact that `derived` metadata is regenerable, so a poisoned run can be re-derived clean once detected |

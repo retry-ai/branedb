@@ -51,8 +51,8 @@ research-paper-outline.md (academic paper)
 | temporal-graph-rag.md | - | Draft |
 | semantic-git-branehub.md | - | Draft |
 | memory-optimization.md | - | Draft |
-| THESIS-web-seismograph.md | 0.4 | Draft |
-| DESIGN-web-seismograph.md | 0.9 | Draft |
+| THESIS-web-seismograph.md | 0.5 | Draft |
+| DESIGN-web-seismograph.md | 0.10 | Draft |
 
 ## Contributing
 

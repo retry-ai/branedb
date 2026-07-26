@@ -2,7 +2,7 @@
 
 ### The Web Seismograph — thesis summary
 
-**Version 0.4 · July 2026 · ~15 minute read**
+**Version 0.5 · July 2026 · ~15 minute read**
 
 > Companion to [`DESIGN-web-seismograph.md`](./DESIGN-web-seismograph.md), the
 > full architecture and delivery spec. **This document is the argument.** It
@@ -266,7 +266,7 @@ tamper-evident, and running offline on hardware in the order of a single rack
 *under an explicitly stated capture policy* (screenshot stages and probe-record
 retention are the deciding variables, not incidental detail).
 
-And a second output that may outlast the system: the first dataset measuring
+And a second output that may outlast the system: a dataset measuring
 **canonical transition volume and persistence** across a national business-web
 cohort, joined to registry events.
 

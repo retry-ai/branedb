@@ -19,6 +19,7 @@ This folder contains design documents, whitepapers, and research materials for B
 | **[temporal-graph-rag.md](./temporal-graph-rag.md)** | BraneRAG architecture and design | Engineers |
 | **[semantic-git-branehub.md](./semantic-git-branehub.md)** | GitHub/GitLab integration design | Engineers |
 | **[memory-optimization.md](./memory-optimization.md)** | Memory and performance optimization | Engineers |
+| **[DESIGN-web-seismograph.md](./DESIGN-web-seismograph.md)** | Event-sourced web archive + research program (155k `.fi` pilot) | Engineers, Researchers |
 
 ## Document Relationships
 
@@ -49,6 +50,7 @@ research-paper-outline.md (academic paper)
 | temporal-graph-rag.md | - | Draft |
 | semantic-git-branehub.md | - | Draft |
 | memory-optimization.md | - | Draft |
+| DESIGN-web-seismograph.md | 0.1 | Draft |
 
 ## Contributing
 

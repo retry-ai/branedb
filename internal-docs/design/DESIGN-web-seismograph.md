@@ -948,7 +948,7 @@ under a resource budget, subject to hard coverage constraints.**
 | **Cost** `c(a)` | CPU, GPU, bandwidth (Appendix F); `c(probe) ≪ c(render) ≪ c(behavioral)` |
 | **Objective** `R(a, s)` | **Risk-weighted expected detected transition volume** — see below. Deliberately *not* called information gain |
 | **Budget** | **A vector.** `Σ_p c_j(a_p) ≤ B_{j,t}` for each resource `j` ∈ {CPU, GPU, bandwidth, storage, human-hours}. Scalarizing requires shadow prices, and those change as bottlenecks change |
-| **Coverage constraint** | `∀p : t − t_render(p) ≤ F(risk_class(p))` — a **hard constraint**, not a penalty term (§10.3) |
+| **Coverage constraint** | `∀p : t − t_attempt(p) ≤ F(risk_class(p))` — a **hard constraint on scheduling**, not a penalty term. Bounds attempts, not successful observations (§0.7, §10.2) |
 
 ```
 maximize   Σ_p  R(a_p, s_p)
@@ -1017,10 +1017,10 @@ and the constraint is archival coverage. Whether the formulation is novel *as a
 scheduling problem* awaits a proper literature review — and if it is not, the
 right move is to import the existing solution rather than reinvent it.
 
-**We do not solve this optimally.** §10.2 is a greedy heuristic that respects the
+**We do not solve this optimally.** §10.1 is a greedy heuristic that respects the
 constraints; whether a principled policy beats it materially is experiment 3.
 
-### 10.2 The implemented heuristic
+### 10.1 The implemented heuristic
 
 ```
 cheap_signal     = T0 probe ∪ external events (CT log, DNS delta)
@@ -1041,7 +1041,7 @@ Properties: **adaptive temporal grain** (fine where history is being made),
 **polite by construction** (expensive fetches only where change is real), and
 **self-improving** (each cycle refines the model).
 
-### 10.3 The persistent-quiet-compromise failure — why coverage is a hard constraint
+### 10.2 The persistent-quiet-compromise failure — why floors are a hard *scheduling* constraint
 
 The scheduler's core assumption — *stable pages carry little information* — is
 false in precisely the case the security use case cares about most:
@@ -1057,8 +1057,10 @@ scheduler wants exactly this profile — one change, then silence.
 
 Three mitigations, in order of importance:
 
-1. **Risk floor.** Every page has a guaranteed maximum interval between full
-   renders, independent of prediction, set by risk class. Payment pages, login
+1. **Risk floor.** Every page has a bounded maximum interval between scheduled
+   render *attempts*, independent of prediction, set by risk class. **This bounds
+   the scheduled-attempt gap only** — a blocked, failed or budget-starved attempt
+   still leaves an observation hole, recorded as a coverage violation (§0.7). Payment pages, login
    flows and admin surfaces get a tight floor; brochure pages a loose one. The
    floor takes precedence over the model — the model may only make observation
    *more* frequent, never less than the floor. This is the primary defence and
@@ -1094,7 +1096,7 @@ Stated plainly, because it bounds every claim in this section:
 |---|---|
 | Rank and route — order thousands of daily changes so humans see the important ones first | Decide what is preserved. Capture and retention of `recorded` metadata never depend on it |
 | Label changes into a coarse taxonomy (§11.2) | Produce ground truth. Labels are `derived` and regenerable (§3.2) |
-| Escalate suspicious changes for human review and tighter scheduling (§10.3) | Confirm a compromise, or close one out |
+| Escalate suspicious changes for human review and tighter scheduling (§10.2) | Confirm a compromise, or close one out |
 | Draft cycle summaries for human editing | Publish unreviewed findings, ever (§12) |
 
 Its failure mode is therefore **a worse queue ordering**, not a corrupted
@@ -1333,7 +1335,7 @@ identical resource *vectors* and identical gap guarantees:
 | Floor-only | Isolates what coverage alone costs |
 | Classical estimated-change-rate refresh | Established adaptive-crawl prior art |
 | Modern noisy-signal refresh policy | Current adaptive state of the art |
-| Our heuristic (§10.2) | The proposal |
+| Our heuristic (§10.1) | The proposal |
 | Learned policy + floors | The ceiling |
 
 Adaptive refresh scheduling has a substantial literature; a result that beats
@@ -1360,7 +1362,7 @@ trajectory predicts business distress (testable against PRH).
 | Replay fidelity for JS-heavy sites | Field-wide hard problem; lifecycle capture improves it, doesn't solve it — scope honestly |
 | Reference–variant adds a reconstruction dependency | Gated behind a Phase-1 go/no-go (§8.1); if adopted, replicate references aggressively, hash-verify, version as provenance |
 | **Compute, not storage, may bind temporal resolution** | Appendix F sizes it; Phase 0 measures render and inference cost per page before Phase 2 commits to a cadence |
-| **Scheduler under-observes quiet compromises** | Risk floors as a hard bound, persistent risk escalation, randomized re-baselining (§10.3) |
+| **Scheduler under-observes quiet compromises** | Floors bound scheduled attempts; persistent risk escalation; randomized re-baselining (§10.2). Residual risk where captures fail repeatedly — tracked as successful-observation gap (§0.7) |
 | Churn masks are adversarially gameable | Random re-baselining; mask volatility monitored as signal |
 | Anti-bot blocking of archival crawlers | Politeness by construction; contactable UA; institutional legitimacy |
 | Fingerprint bias (hardened sites unfingerprintable) | Confidence scores; `unknown ≠ safe`; report coverage in every statistic |
@@ -1599,7 +1601,7 @@ pages materially change per day · full Lighthouse on every render.
 
 > **The floors cost more renders than the change prediction does.** They are the
 > dominant budget line, which makes floor *policy* — not model accuracy — the
-> main cost lever. This is the right trade (§10.3), but it must be priced
+> main cost lever. This is the right trade (§10.2), but it must be priced
 > deliberately rather than treated as slack.
 
 ### F.3 Inference
@@ -1748,7 +1750,7 @@ dual-use data. It therefore has adversaries of its own.
 
 | # | Adversary | Goal | Mitigation |
 |---|---|---|---|
-| 1 | **Attacker on a compromised site** | Keep the skimmer unobserved | Risk floors (§10.3) defeat the quiet-persistence strategy; realistic browser fingerprint and vantage diversity defeat headless detection; T2 behavioural probes catch interaction-triggered payloads; random mask re-baselining defeats hiding inside volatile regions |
+| 1 | **Attacker on a compromised site** | Keep the skimmer unobserved | Risk floors (§10.2) defeat the quiet-persistence strategy; realistic browser fingerprint and vantage diversity defeat headless detection; T2 behavioural probes catch interaction-triggered payloads; random mask re-baselining defeats hiding inside volatile regions |
 | 2 | **Site operator cloaking** | Present a different record to the archive than to users | Vary vantage points and UA; cross-check against independent observers (CT logs, DNS, third-party origins); record vantage in provenance so divergence is at least *attributable* |
 | 3 | **Hostile network position** (MITM, compromised CDN) | Feed us different bytes | TLS chain is `recorded` (§3) precisely for this; cross-vantage sampling; CT log cross-check |
 | 4 | **Supply chain on our observers** — poisoned fingerprint signatures, compromised CVE oracle, malicious dependency in the capture stack | Corrupt metadata at scale | **The nastiest case: the transparency log does not help, because we would faithfully record poisoned data.** Mitigate by pinning and reviewing observer versions, recording oracle snapshots, reproducible builds, and — critically — the fact that `derived` metadata is regenerable, so a poisoned run can be re-derived clean once detected |

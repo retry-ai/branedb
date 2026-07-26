@@ -260,9 +260,11 @@ workstreams rather than a site count:
 ## 8. If it holds
 
 A registry-defined national business-web archive with **auditable bounds on
-observation gaps**, at materially lower render and canonical-storage cost than
-the equivalent-guarantee nonadaptive policy — queryable as a temporal graph,
-tamper-evident, running offline on a single rack.
+scheduled observation gaps**, detecting materially more risk-weighted change than
+an equivalent-budget nonadaptive policy — queryable as a temporal graph,
+tamper-evident, and running offline on hardware in the order of a single rack
+*under an explicitly stated capture policy* (screenshot stages and probe-record
+retention are the deciding variables, not incidental detail).
 
 And a second output that may outlast the system: the first dataset measuring
 **canonical transition volume and persistence** across a national business-web

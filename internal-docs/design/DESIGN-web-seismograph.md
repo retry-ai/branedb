@@ -1,19 +1,26 @@
 # The Web Seismograph
 
-## Design Document v0.4
+## Design Document v0.5
 
 **Date:** July 2026
 **Status:** Draft / Proposal
 **Classification:** Internal — architecture + research program
 **Pilot corpus:** ~155,000 Finnish limited-company (`Oy`/`Oyj`) websites
 
-**Changes in v0.4 (external review response):** Central claims restated as
-hypotheses with named tests. Spatial reference–variant encoding demoted from
-core storage to an optimization layer behind a Phase-1 go/no-go. Scheduler
-gains a **risk floor** answering the persistent-quiet-compromise failure.
-Appraisal reframed as triage and routing under human oversight, and moved to
-delta-scoped prompts — a ~10× compute difference. New appendices: cost model
-(F), failure modes (G), threat model (H).
+**Changes in v0.5 (second review response):** Central hypothesis elevated to a
+stated **design theorem** with named conditions. New **definitions**
+resolving the circularity in "semantic change rate" — the thesis is anchored to
+a machine-measurable quantity, appraisal to a human-labelled one (§1.4). New
+**contribution taxonomy** separating genuine novelty from thoughtful
+integration (§1.5). Scheduling reframed as expected information gain under
+budget. CQRS lineage named. Experiments tiered by whether they gate the thesis.
+Annotation protocol specified.
+
+**Changes in v0.4:** Claims restated as hypotheses with named tests. Spatial
+reference–variant encoding demoted to an optimization layer behind a Phase-1
+go/no-go. Scheduler gained **risk floors**. Appraisal reframed as triage under
+human oversight and moved to delta-scoped prompts. Appendices F–H (cost,
+failure, threat).
 
 **Changes in v0.3:** Restructured around **two primitives — content and
 metadata**, with a pluggable **observer** registry; provenance, bitemporality,
@@ -22,14 +29,27 @@ Instruments moved to appendices.
 
 ---
 
-> **Hypothesis.** Snapshot archiving costs `O(web size × frequency)`.
-> Change-native archiving should cost `O(semantic change rate)` — and if the
-> semantic change rate of a national web is as small as we expect, that is
-> orders of magnitude cheaper at equal coverage.
+> ### Design theorem (proposed, to be tested)
 >
-> **Nobody has measured that rate**, because nobody has built an archive that
-> can. Establishing it is the first deliverable (§13.3, Phase 0), and every
-> economic claim downstream is conditional on it.
+> **The cost of preserving a web corpus at temporal resolution `R` is bounded
+> by its semantic change rate, not by `|corpus| × R`** — provided that:
+>
+> **(a)** observation is **adaptive** — capture effort follows predicted change,
+> subject to coverage floors;
+> **(b)** storage is **delta-native** — the unit of storage is the change, not
+> the snapshot;
+> **(c)** derived state is **recomputable** — only capture-time-only
+> observations are preserved.
+>
+> **Corollary.** At fixed budget, temporal resolution becomes a *policy choice*
+> rather than a storage constraint.
+>
+> Each condition is a design commitment made in this document — (a) §10,
+> (b) §8, (c) §3.2 — and the theorem is falsifiable: if the measured semantic
+> change rate of a national web is high, or if adaptive observation cannot
+> track it without unacceptable coverage loss, the theorem fails. **Nobody has
+> measured that rate**, because nobody has built an archive that can.
+> Establishing it is the first deliverable (Phase 0).
 
 Today we photograph the web once a year. This design gives it a
 **seismograph**: a continuous, appraised, verifiable, queryable record of every
@@ -40,8 +60,8 @@ consent and the archive can answer questions.
 
 ## Table of Contents
 
-**Part I — Model**
-1. [Problem Statement](#1-problem-statement)
+**Part I — Model** *(the contribution; read this first)*
+1. [Problem Statement](#1-problem-statement) · [Definitions](#14-definitions) · [Novelty vs. integration](#15-what-is-novel-and-what-is-integration)
 2. [Two Primitives](#2-two-primitives)
 3. [Metadata](#3-metadata)
 4. [Temporal Model](#4-temporal-model)
@@ -100,6 +120,52 @@ outright: no gold-standard datasets at **fine temporal resolution**.
 > HTTP Archive measures the web without preserving it.
 > Nobody does both, on the same objects, for a complete population —
 > and nobody can prove their archive hasn't changed since it was written.
+
+## 1.4 Definitions
+
+Precise enough to evaluate against, because two of these terms carry the whole
+thesis.
+
+| Term | Definition |
+|---|---|
+| **Capture event** | One scheduled visit to one URL by one observer set, at one instant. The atomic unit of *work*. |
+| **Observation** | A single metadata envelope (§3.1) emitted by one observer during a capture event. The atomic unit of *record*. |
+| **Archival object** | A `(subject, time)` pair, reconstructible from baseline + delta chain + the observations valid at that time. |
+| **Change event** | A `derived` record produced by comparing two consecutive canonical forms of the same subject. |
+| **Semantic change** | A change event whose difference **survives canonicalization and the subject's volatility mask** (§7). Machine-detectable; requires no judgment. |
+| **Semantic change rate** | Semantic changes per page per unit time. **Measurable without any model.** |
+| **Meaningful change** | A semantic change that a human annotator, following the appraisal rubric (§13.4), labels significant. **Definitionally human-anchored.** |
+
+### The circularity this avoids
+
+The design theorem's central quantity is the **semantic change rate**, which is
+defined by canonicalization and masking — deterministic, versioned code — and is
+therefore measurable independently of any model. Appraisal targets **meaningful
+change**, a strictly narrower, human-labelled construct, for which the model is
+an *estimator* evaluated against annotator ground truth (§13.4).
+
+> Keeping these separate matters: if the thesis were stated in terms of
+> *meaningful* change, its key quantity would be defined by a component under
+> test, and the economic claim would be unfalsifiable. It is not — the storage
+> and scheduling results stand or fall on a quantity no model touches.
+
+## 1.5 What is novel, and what is integration
+
+Reviewers will make this distinction whether or not the document does, so it is
+made here. Claiming novelty for engineering choices would undermine the claims
+that are genuinely new.
+
+| Tier | Contribution |
+|---|---|
+| **Core claim** | Event-sourced archiving — preservation cost scaling with semantic change rather than corpus × frequency (the theorem) |
+| **Novel mechanisms** | The recording rule (recorded vs. derived, §3.2) · semantic-change scheduling with coverage floors (§10) · the two-primitive + observer-registry structuring (§2, §6) |
+| **Novel application of proven constructions** | Transparency logs for archives (CT invented the construction; the application is ours, §9) · bitemporal metadata for archival provenance (standard formalism, §3) · cross-site reference–variant encoding (novel, but **gated**, §8.1) |
+| **Thoughtful integration, not contribution** | Parquet/DuckDB · FastCDC · Zstd dictionaries · Merkle trees · Playwright · rrweb · Wappalyzer · Lighthouse · SimHash · HNSW |
+
+**Reading guide.** Part I is the contribution. Part II is how it is built —
+mostly sound engineering, with the scheduler (§10) as the exception that carries
+novel weight. Part III is the research and delivery program. A reader with
+fifteen minutes should read Part I and §10.
 
 ---
 
@@ -285,8 +351,15 @@ Two rules worth stating explicitly:
 - **Hot and analytical hold the same metadata in two shapes**, because access
   patterns genuinely diverge: *"what does acme.fi look like now, and what links
   to it?"* is a point lookup plus traversal; *"what fraction of TOL 62 sites had
-  DMARC each month of 2026?"* is a single-column scan across all cycles. An
-  ordinary OLTP/OLAP split, not accidental duplication.
+  DMARC each month of 2026?"* is a single-column scan across all cycles.
+
+> **This is CQRS, and the lineage is worth naming.** The archive is an immutable
+> event log; the graph and the columnar mirror are **read models projected from
+> it**, each shaped for its query pattern. Both are rebuildable by replaying the
+> log — which is also the disaster-recovery story (Appendix G) and the reason
+> schema evolution on a read model is cheap while schema change on the log is
+> not. Event sourcing is not a metaphor here; the tier structure is its standard
+> consequence.
 
 ## 6. Capture and Observers
 
@@ -483,6 +556,16 @@ mechanism. It is also the single point where a prediction error becomes a
 permanent hole in the record — there is no going back to re-observe a moment
 that was not captured.
 
+**Framing.** Existing crawlers schedule by fixed interval, popularity, or
+PageRank. This one approximates **maximum expected information gain under a
+resource budget, subject to coverage floors** — the same objective active
+learning and adaptive sampling optimize, applied to observation rather than
+labelling. The terms below are a cheap approximation of that objective, not a
+calibrated posterior; treating them as one would be false precision. Whether a
+properly probabilistic formulation beats the approximation is worth testing
+(§13.3, experiment 4), and is the most likely path to a standalone scheduling
+paper.
+
 ```
 cheap_signal     = T0 probe ∪ external events (CT log, DNS delta)
 sketch_delta     = distance(sketch_now, sketch_last)        # near-free
@@ -676,30 +759,70 @@ preserved is a record rather than a targeting database.
 
 ### 13.3 Experiments
 
+Eleven is too many to run at equal depth. They are tiered: **core** experiments
+gate the theorem and must be run properly; **supporting** experiments validate
+individual mechanisms; **opportunistic** ones are cheap and rhetorically
+valuable but prove nothing structural. If resources compress, cut upward from
+the bottom.
+
+**Core — these gate the theorem (1, 3, 4):**
+
 1. **Compression frontier** — re-encode N months as snapshots / WARC+revisit /
    CDC / temporal / temporal+spatial / +dictionaries. *The crossover curve is
-   Paper 1's headline figure.*
-2. **Redundancy ablation** — each axis alone and combined, to attribute savings
-   honestly and detect overlap.
-3. **Missed-change study** — daily capture on a stratified sample, subsampled to
-   monthly and annual; measure what each coarser cadence loses. *Quantifies the
-   national-archive gap directly.*
-4. **Scheduler ablation** — fixed vs. probe-driven vs. learned, at equal request
-   budget.
-5. **Appraisal agreement** — 1–2k human-labelled diffs, multi-annotator with κ;
-   ablate thinking mode, graph context, template reference.
-6. **Query battery** — ~30 real analyst questions scored answerable / partial /
-   not for each incumbent. Qualitative but devastating.
+   Paper 1's headline figure.* Tests condition (b).
+3. **Semantic change rate + missed-change study** — daily capture on a
+   stratified sample, subsampled to monthly and annual; establishes **the
+   theorem's central quantity** and measures what each coarser cadence loses.
+   *The single most important experiment in this document.*
+4. **Scheduler ablation** — fixed vs. probe-driven vs. learned vs. learned+floors,
+   at equal request budget; report change recall, coverage, and requests per
+   captured change. Tests condition (a), and prices the floors.
+
+**Supporting — validate mechanisms:**
+
+5. **Redundancy ablation** — each storage axis alone and combined, to attribute
+   savings honestly and detect overlap. Decides the §8.1 gate.
+6. **Appraisal agreement** — against the annotation protocol in §13.4; ablate
+   thinking mode, graph context, template reference.
 7. **Replay round-trip** — reconstruct k historical versions from
    reference+variant+deltas, byte-compare against raw, report failure taxonomy.
 8. **Integrity cost** — proof sizes, verification latency; adversarial test
    attempting an undetected retroactive edit.
-9. **Offline analytics benchmark** — corpus-wide aggregates on DuckDB+Parquet,
-   single machine, vs. the warehouse-shaped alternative.
-10. **Security case study** — known Finnish incidents: would the pipeline have
+
+**Opportunistic — cheap, high rhetorical value, structurally unimportant:**
+
+9. **Query battery** — ~30 real analyst questions scored answerable / partial /
+   not for each incumbent.
+10. **Offline analytics benchmark** — corpus-wide aggregates on DuckDB+Parquet,
+    single machine, vs. the warehouse-shaped alternative.
+11. **Security case study** — known Finnish incidents: would the pipeline have
     caught them, how early?
-11. **Finnish NLP eval** — embedding and appraisal quality vs. English baseline,
-    gap reported honestly.
+12. **Finnish NLP eval** — embedding and appraisal quality vs. English baseline,
+    gap reported honestly. *(Blocks nothing structural, but blocks Paper 3.)*
+
+### 13.4 Annotation protocol
+
+**The empirical bottleneck of the whole program.** Paper 3 evaluates against
+these labels and Paper 2's dataset value *is* these labels, so quality here
+bounds two of four outputs.
+
+- **Rubric first.** Written guidelines with worked examples, designed with an
+  archivist rather than by engineers alone — "meaningful" is a term of art in
+  appraisal theory, not a common-sense notion.
+- **Multi-annotator.** 2–3 annotators per item, inter-annotator agreement (κ)
+  reported, disagreements adjudicated and *retained* as a hard-cases subset.
+  Where humans cannot agree, no model result should be trusted either.
+- **Stratified, not random.** A random sample of diffs is ~90% trivial content
+  updates and would teach nothing. Stratify by sketch distance, sector, and
+  template, oversampling likely-significant changes — then **correct for the
+  sampling bias** when estimating population rates.
+- **Bootstrapping.** Pre-filter with cheap signals (sketch distance, structural
+  distance) to concentrate annotator effort. This is a labelling-efficiency
+  measure only; it must not enter the evaluation set's ground truth, or the
+  estimator would be scored against its own prior.
+- **Budget.** ~1–2k diffs × 3 annotators × ~2 min ≈ **100–200 person-hours**.
+  Real, tractable, and to be planned in Phase 3 rather than discovered in
+  Phase 5.
 
 ## 14. Research Program
 
@@ -707,7 +830,7 @@ preserved is a record rather than a targeting database.
 |---|---|---|---|
 | **1** | VLDB / JCDL / WebSci | *Event-Sourced Web Archiving: Redundancy in a National Web Corpus* | Architecture + compression/resolution frontier. Delta compression, CDC and columnar storage are individually mature; we are unaware of prior work composing them into an archive with semantic canonicalization above and a temporal graph on top. Plus cross-site reference–variant encoding *if §8.1's gate passes*, and — the contribution that holds regardless — the first measurement of a national web's semantic change rate. |
 | **2** | NeurIPS D&B | *FIN-WEB-Δ: A Fine-Grained Temporal Web Change Corpus with Appraisal Labels* | The gold standard the semantic-change community says it lacks: fine temporal resolution, human-verified labels, multi-modal, complete national population, PRH ground-truth business events. Distributed as Parquet. |
-| **3** | SIGIR / TPDL / IIPC | *Machine-Assisted Archival Appraisal* | Can a consumer-GPU local model match human archivists on meaningful-change judgments? Framed in archival science's own vocabulary. |
+| **3** | SIGIR / TPDL / IIPC | *Machine-Assisted Archival Appraisal* | Can a consumer-GPU local model match human archivists on meaningful-change judgments? Framed in archival science's own vocabulary. **Highest empirical risk** — its result is bounded by annotation quality (§13.4), not by model capability. |
 | **4** | IIPC / iPRES / security | *Verifiable Web Archives: Transparency Logs for Tamper-Evident Preservation* | CT-style logs for archival storage: construction, overhead, the erasure tension. Small, self-contained, addresses a gap **every** web archive shares. Lowest-risk paper here — the construction is proven elsewhere, so only the application and its costs are novel. |
 
 **Spin-offs:** national mean-time-to-patch (a metric no CERT produces); the

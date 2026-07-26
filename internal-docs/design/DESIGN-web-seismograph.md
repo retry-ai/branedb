@@ -1362,7 +1362,7 @@ The capability table flatters us, so state the counterweight plainly.
 | **Wayback** | Essentially none. A capture is a WARC record; the index is a sorted `(url, date, pointer)` tuple | **Scales to ~10¹² captures.** The architecture is cheap per page precisely *because* it declines to model per-page policy, guarantees or relationships |
 | **Common Crawl** | None | Scales to web-scale batch |
 | **HTTP Archive** | None between cycles | Scales to 15M+ sites; buys that by having no continuity |
-| **Seismograph** | Scheduler state, churn mask, risk class, propensity history, graph edges, selective embeddings — **all per page** | **Unknown above ~10⁷ pages, and probably breaks first at the graph and vector layers** (§9.6). The per-page guarantees and queryability *are* the per-page state; they are the same fact seen from two sides |
+| **Seismograph** | Scheduler state, churn mask, risk class, propensity history, graph edges, selective embeddings — **all per page** | **Unknown above ~10⁷ pages, and probably breaks first at the graph and vector layers** (Appendix B.4). The per-page guarantees and queryability *are* the per-page state; they are the same fact seen from two sides |
 
 > **The honest architectural trade: we buy per-page guarantees, provenance and
 > queryability by carrying per-page state, and that state is exactly what caps

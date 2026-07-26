@@ -1,25 +1,35 @@
 # The Web Seismograph
 
-## Design Document v0.3
+## Design Document v0.4
 
 **Date:** July 2026
 **Status:** Draft / Proposal
 **Classification:** Internal — architecture + research program
 **Pilot corpus:** ~155,000 Finnish limited-company (`Oy`/`Oyj`) websites
 
+**Changes in v0.4 (external review response):** Central claims restated as
+hypotheses with named tests. Spatial reference–variant encoding demoted from
+core storage to an optimization layer behind a Phase-1 go/no-go. Scheduler
+gains a **risk floor** answering the persistent-quiet-compromise failure.
+Appraisal reframed as triage and routing under human oversight, and moved to
+delta-scoped prompts — a ~10× compute difference. New appendices: cost model
+(F), failure modes (G), threat model (H).
+
 **Changes in v0.3:** Restructured around **two primitives — content and
-metadata**. The former posture / composition / quality / verdict layers are now
-one metadata model with a pluggable **observer** registry; provenance,
-bitemporality, confidence and the recording rule are properties of the metadata
-envelope rather than separate sections. Specific instruments and techniques
-moved to appendices. Main body roughly halved.
+metadata**, with a pluggable **observer** registry; provenance, bitemporality,
+confidence and the recording rule became properties of the metadata envelope.
+Instruments moved to appendices.
 
 ---
 
-> **Thesis.** Snapshot archiving costs `O(web size × frequency)`.
-> Change-native archiving costs `O(semantic change rate)`.
-> The semantic change rate of a national web is small — and nobody has
-> measured it, because nobody has built an archive that can.
+> **Hypothesis.** Snapshot archiving costs `O(web size × frequency)`.
+> Change-native archiving should cost `O(semantic change rate)` — and if the
+> semantic change rate of a national web is as small as we expect, that is
+> orders of magnitude cheaper at equal coverage.
+>
+> **Nobody has measured that rate**, because nobody has built an archive that
+> can. Establishing it is the first deliverable (§13.3, Phase 0), and every
+> economic claim downstream is conditional on it.
 
 Today we photograph the web once a year. This design gives it a
 **seismograph**: a continuous, appraised, verifiable, queryable record of every
@@ -56,7 +66,10 @@ consent and the archive can answer questions.
 [B: Implementation notes](#appendix-b--implementation-notes) ·
 [C: Pitches](#appendix-c--pitches) ·
 [D: Related work](#appendix-d--related-work) ·
-[E: Design method](#appendix-e--design-method)
+[E: Design method](#appendix-e--design-method) ·
+[F: Cost model](#appendix-f--cost-model) ·
+[G: Failure modes](#appendix-g--failure-modes) ·
+[H: Threat model](#appendix-h--threat-model)
 
 ---
 
@@ -102,10 +115,10 @@ Everything in the archive is one of two things.
 | **Storage** | Delta-encoded (§8.1) | Columnar (§8.2) |
 | **Examples** | Raw payloads, canonical DOM, screenshots | TLS certificate, CMS fingerprint, audit result, change event, appraisal label, CVE verdict |
 
-This is the whole data model. Posture, composition, quality, security manifests,
-risk verdicts, triage labels and change events were separate concepts in earlier
-drafts; they are all **metadata**, differing only in which observer produced
-them and whether they are recorded or derived (§3.2).
+Posture, composition, quality, security manifests, risk verdicts, triage labels
+and change events were separate concepts in earlier drafts. They are all
+**metadata**, differing only in which observer produced them and whether they
+are recorded or derived (§3.2).
 
 **Consequence:** adding a new signal is a new *observer*, never a new
 architecture. The design extends without redesign.
@@ -366,20 +379,32 @@ The two primitives have two redundancy profiles, so two strategies.
 periodic keyframes bounding reconstruction cost. Raw bytes stay in the cold tier
 under content-defined chunking, so exact replay is always possible.
 
-**Spatial** (different sites, same template): a large fraction of 155k Finnish
-SMB sites run a small number of WordPress themes. Cluster by fingerprint and
-sketch similarity, derive a **reference skeleton** per cluster, store each site
-as a **variant** against it. Borrowed from reference-genome variant calling,
-which solved the identical problem of storing millions of near-identical
-sequences.
+**Spatial** (different sites, same template) — **an optimization layer, not a
+dependency.** A large fraction of 155k Finnish SMB sites run a small number of
+WordPress themes. Cluster by fingerprint and sketch similarity, derive a
+**reference skeleton** per cluster, store each site as a **variant** against it.
+Borrowed from reference-genome variant calling, which solved the identical
+problem of storing millions of near-identical sequences.
 
-A page is therefore `reference → site variant → temporal delta chain`.
+A page is then `reference → site variant → temporal delta chain`; without the
+layer it is simply `baseline → temporal delta chain`, and everything else in the
+design is unaffected.
 
-> **Novel contribution.** Temporal delta storage for archives has prior art.
-> Cross-site template-relative encoding at national scale does not — and it
-> targets exactly the "spatial duplicates" gap the IIPC documents in WARC.
-> **Open question:** how much do the two axes overlap? If templates are stable,
-> spatial encoding may recover savings temporal encoding already had (§13.3).
+> **Proposed contribution, not an assumption.** Temporal delta storage for
+> archives has prior art; to our knowledge cross-site template-relative encoding
+> at national scale does not, and it targets the "spatial duplicates" gap the
+> IIPC documents in WARC.
+>
+> **It is also the highest-risk idea here, and it is gated.** Two things could
+> kill it: (a) canonicalization may already remove most cross-site similarity,
+> leaving little to encode; (b) spatial savings may substantially overlap
+> temporal savings, since stable templates barely contribute to delta chains
+> anyway. Neither is knowable without measurement.
+>
+> **Phase-1 go/no-go:** run the clustering and ablation on the 100-site sample
+> (§13.3 experiments 1–2). Adopt only on a material, non-overlapping saving.
+> The added reconstruction dependency — a corrupted reference damages every
+> variant — is not worth paying for a marginal win.
 
 ### 8.2 Metadata — columnar
 
@@ -454,7 +479,9 @@ event. **Needs legal review before Phase 4.**
 ## 10. Scheduling
 
 The scheduler allocates capture budget and is the system's central novel
-mechanism.
+mechanism. It is also the single point where a prediction error becomes a
+permanent hole in the record — there is no going back to re-observe a moment
+that was not captured.
 
 ```
 cheap_signal     = T0 probe ∪ external events (CT log, DNS delta)
@@ -462,6 +489,7 @@ sketch_delta     = distance(sketch_now, sketch_last)        # near-free
 predicted_change = f(change history, mask volatility,
                      sector/template priors, cheap_signal, sketch_delta)
 
+if elapsed_since_render > floor(risk_class)    → T1   # risk floor, wins first
 if cheap_signal or predicted_change > θ_render → T1
 if risk_profile > θ_behavioral                 → T2
 else                                           → probe only
@@ -471,9 +499,44 @@ Properties: **adaptive temporal grain** (fine where history is being made),
 **polite by construction** (expensive fetches only where change is real), and
 **self-improving** (each cycle refines the model).
 
-Random re-baselining — a small fraction force-rendered regardless of prediction
-— guards against model drift, adversarial exploitation of predicted stability,
-and churn-mask blind spots.
+### 10.1 The persistent-quiet-compromise failure
+
+The scheduler's core assumption — *stable pages carry little information* — is
+false in precisely the case the security use case cares about most:
+
+> A site is compromised on day 1, and then **stays quiet**. The injected
+> skimmer persists unchanged for months. Prediction sees a page that changed
+> once and settled, concludes it is stable, and stops rendering it. The
+> compromise is never re-observed, and the exposure window in the record is
+> wrong.
+
+Worse, it is adversarially exploitable: an attacker who understands the
+scheduler wants exactly this profile — one change, then silence.
+
+Three mitigations, in order of importance:
+
+1. **Risk floor.** Every page has a guaranteed maximum interval between full
+   renders, independent of prediction, set by risk class. Payment pages, login
+   flows and admin surfaces get a tight floor; brochure pages a loose one. The
+   floor takes precedence over the model — the model may only make observation
+   *more* frequent, never less than the floor. This is the primary defence and
+   it is a hard bound, not a heuristic.
+2. **Escalate on the transition, not the state.** A `suspicious` appraisal, a
+   new third-party origin, or a posture regression should raise the page's risk
+   class — and therefore tighten its floor — *persistently*, not just trigger a
+   single re-check. A site that once looked compromised stays watched.
+3. **Randomized re-baselining.** A sampled fraction force-rendered regardless of
+   prediction, guarding against model drift, churn-mask blind spots, and
+   correlated failures the floor did not anticipate.
+
+**The floors are what turn a cost optimizer into an archive.** Without them the
+scheduler optimizes for change detection and silently sacrifices coverage — and
+coverage is the thing an archive is for. Their cost must be budgeted explicitly
+(Appendix F), not treated as slack.
+
+**Open question:** floors are set by risk class, but risk class is itself
+derived from observations that only exist if we looked. Bootstrapping is
+circular for pages never yet rendered; the initial pass must be uniform.
 
 ## 11. Appraisal
 
@@ -481,20 +544,41 @@ and churn-mask blind spots.
 preservation infrastructure and break the offline-corpus requirement. Model
 stack in [Appendix A](#appendix-a--observer-registry).
 
+### 11.0 What the model is trusted to do
+
+Stated plainly, because it bounds every claim in this section:
+
+| The model **does** | The model **does not** |
+|---|---|
+| Rank and route — order thousands of daily changes so humans see the important ones first | Decide what is preserved. Capture and retention of `recorded` metadata never depend on it |
+| Label changes into a coarse taxonomy (§11.2) | Produce ground truth. Labels are `derived` and regenerable (§3.2) |
+| Escalate suspicious changes for human review and tighter scheduling (§10.1) | Confirm a compromise, or close one out |
+| Draft cycle summaries for human editing | Publish unreviewed findings, ever (§12) |
+
+Its failure mode is therefore **a worse queue ordering**, not a corrupted
+archive. If the GPU is unavailable for a week, capture continues and the backlog
+drains later (Appendix G).
+
 ### 11.1 The four archival functions
 
-Framing the AI contribution in archival science's own vocabulary — **appraisal**
-is *the* loaded term of art in that field, which is why this framing lands:
+Framing the contribution in archival science's own vocabulary — **appraisal** is
+*the* loaded term of art in that field, and note the word is *assisted*
+throughout:
 
 | Function | Machine assistance |
 |---|---|
-| **Selection** | The change model decides what to crawl next (§10) |
-| **Appraisal** | Judge whether a change is *meaningful* — the exact capability IIPC researchers are asking for |
-| **Description** | Summaries, entity graphs, manifests as first-class archival metadata |
+| **Selection** | The change model proposes what to crawl next, bounded by risk floors (§10) |
+| **Appraisal** | Rank changes by likely significance — the capability IIPC researchers are asking for, as triage rather than verdict |
+| **Description** | Draft summaries, entity graphs, manifests as `derived` archival metadata |
 | **Access** | RAG over the temporal graph instead of a URL box |
 
-Appraisal also drives **retention fidelity**: what the model judges significant
-stays at full fidelity.
+Appraisal also informs **retention fidelity** — what is kept at full fidelity
+versus base fidelity (Appendix B). Note this is the one place a model decision
+has irreversible consequences, so fidelity demotion runs on a lag, applies only
+to `derived` and bulk-content tiers, and never drops `recorded` metadata.
+
+**Whether it could do more than triage is Paper 3's open question (§14) — not an
+assumption this architecture rests on.**
 
 ### 11.2 Triage
 
@@ -509,12 +593,21 @@ At 155k sites, even 2% per-cycle change is thousands of diffs — machine triage
 is not optional, it is the only thing that makes the archive legible. Labelled
 deltas power the per-cycle "notable changes" surface.
 
-### 11.3 Context assembly
+### 11.3 Context assembly — delta-scoped, not document-scoped
 
-Graph expansion builds the prompt: company node, domain edges, prior summary,
-prior incident labels, before/after canonical DOM, and the **template
-reference** — so the model sees site-specific change rather than boilerplate.
-The archive's own graph is what makes the judgment well-informed.
+Graph expansion builds the prompt from the **typed delta** plus surrounding
+context: company node, domain edges, prior summary, prior incident labels, and
+the template reference — so the model sees site-specific change rather than
+boilerplate.
+
+> **This is an economic constraint, not a style preference.** Feeding
+> before/after canonical DOM runs ~20–50k tokens per triage; the delta plus
+> context runs ~2–5k. At national scale that is roughly a **10× difference in
+> GPU fleet size** (Appendix F). Bulk triage is delta-scoped by design.
+
+Full-document and long-context prompting is reserved for **escalated** cases,
+where the volume is small enough that the cost is irrelevant and the extra
+context earns its keep.
 
 **Open risk:** no published Finnish evals for the model stack. Build a Finnish
 eval set from the corpus before committing. Finnish morphology is brutal and
@@ -612,10 +705,10 @@ preserved is a record rather than a targeting database.
 
 | # | Venue | Working title | Contribution |
 |---|---|---|---|
-| **1** | VLDB / JCDL / WebSci | *Event-Sourced Web Archiving: Redundancy in a National Web Corpus* | Architecture + compression/resolution frontier. Delta compression, CDC and columnar storage are individually mature; never composed into an archive with semantic canonicalization above and a temporal graph on top. Plus cross-site reference–variant encoding, and the first measurement of a national web's semantic change rate. |
+| **1** | VLDB / JCDL / WebSci | *Event-Sourced Web Archiving: Redundancy in a National Web Corpus* | Architecture + compression/resolution frontier. Delta compression, CDC and columnar storage are individually mature; we are unaware of prior work composing them into an archive with semantic canonicalization above and a temporal graph on top. Plus cross-site reference–variant encoding *if §8.1's gate passes*, and — the contribution that holds regardless — the first measurement of a national web's semantic change rate. |
 | **2** | NeurIPS D&B | *FIN-WEB-Δ: A Fine-Grained Temporal Web Change Corpus with Appraisal Labels* | The gold standard the semantic-change community says it lacks: fine temporal resolution, human-verified labels, multi-modal, complete national population, PRH ground-truth business events. Distributed as Parquet. |
 | **3** | SIGIR / TPDL / IIPC | *Machine-Assisted Archival Appraisal* | Can a consumer-GPU local model match human archivists on meaningful-change judgments? Framed in archival science's own vocabulary. |
-| **4** | IIPC / iPRES / security | *Verifiable Web Archives: Transparency Logs for Tamper-Evident Preservation* | CT-style logs for archival storage: construction, overhead, the erasure tension. Small, self-contained, addresses a gap **every** web archive shares. |
+| **4** | IIPC / iPRES / security | *Verifiable Web Archives: Transparency Logs for Tamper-Evident Preservation* | CT-style logs for archival storage: construction, overhead, the erasure tension. Small, self-contained, addresses a gap **every** web archive shares. Lowest-risk paper here — the construction is proven elsewhere, so only the application and its costs are novel. |
 
 **Spin-offs:** national mean-time-to-patch (a metric no CERT produces); the
 agentic-web adoption curve captured contemporaneously; whether web-quality
@@ -627,7 +720,9 @@ trajectory predicts business distress (testable against PRH).
 |---|---|
 | Canonicalization is lossy and version-fragile | Raw tier permits re-derivation; version per delta; round-trip CI |
 | Replay fidelity for JS-heavy sites | Field-wide hard problem; lifecycle capture improves it, doesn't solve it — scope honestly |
-| Reference–variant adds a reconstruction dependency | A corrupted reference damages every variant: replicate aggressively, hash-verify, version as provenance |
+| Reference–variant adds a reconstruction dependency | Gated behind a Phase-1 go/no-go (§8.1); if adopted, replicate references aggressively, hash-verify, version as provenance |
+| **Compute, not storage, may bind temporal resolution** | Appendix F sizes it; Phase 0 measures render and inference cost per page before Phase 2 commits to a cadence |
+| **Scheduler under-observes quiet compromises** | Risk floors as a hard bound, persistent risk escalation, randomized re-baselining (§10.1) |
 | Churn masks are adversarially gameable | Random re-baselining; mask volatility monitored as signal |
 | Anti-bot blocking of archival crawlers | Politeness by construction; contactable UA; institutional legitimacy |
 | Fingerprint bias (hardened sites unfingerprintable) | Confidence scores; `unknown ≠ safe`; report coverage in every statistic |
@@ -651,8 +746,8 @@ transparency roots for maximum witness value without third-party dependency.
 
 | Phase | Scope | Gate |
 |---|---|---|
-| **0** | Prototype: 1 site → 100. Capture, canonicalizer, temporal index | **The real temporal compression ratio**, and whether lifecycle diffing earns its complexity. Everything downstream is gated here |
-| **1** | Observer registry, metadata schema v1 frozen, columnar mirror, provenance end-to-end; first spatial clustering experiment | Schema stable enough to commit to |
+| **0** | Prototype: 1 site → 100. Capture, canonicalizer, temporal index | **The real temporal compression ratio**, the observed change rate, and measured render + inference cost per page (Appendix F). Whether lifecycle diffing earns its complexity. Everything downstream is gated here |
+| **1** | Observer registry, metadata schema v1 frozen, columnar mirror, provenance end-to-end; spatial clustering experiment | Schema stable enough to commit to; **§8.1 go/no-go on reference–variant encoding** |
 | **2** | Pilot corpus 155k: registry join, full graph, reference–variant at scale | Storage frontier measured for real |
 | **3** | Scheduler, sketches, tiered capture, appraisal, cycle reports | Scheduler + redundancy ablations |
 | **4** | Transparency log, proof API, WACZ export, legal review, institutional conversations | Third-party verification demonstrated |
@@ -798,6 +893,132 @@ because it outperformed domain-internal brainstorming.
 archives), IR index compression (posting-list techniques for the metadata
 index), digital forensics (chain-of-custody for the evidence tier),
 epidemiology (sampling design for the change-rate estimate).
+
+## Appendix F — Cost model
+
+**Illustrative order-of-magnitude estimates, not measurements.** Every number
+below is replaced by Phase 0 results. They exist because compute — not storage —
+may turn out to be the binding constraint on temporal resolution, in which case
+the central hypothesis fails for reasons unrelated to compression.
+
+**Assumptions:** 155k sites · 30 tracked pages/site = 4.65M pages · 1–3% of
+pages materially change per day · full Lighthouse on every render.
+
+### F.1 Capture
+
+| Tier | Volume/day | Unit cost | Total |
+|---|---|---|---|
+| T0 probe | 4.65M conditional requests | ~0 CPU, ~1 KB | ~5 GB/day, 54 req/s, ~30 req/domain/day |
+| T1 render | ~200k (see F.2) | ~35 CPU-s (browser + observers + Lighthouse) | ~1,950 CPU-h/day ≈ **81 cores sustained** |
+| T2 behavioral | ~2k | ~60 CPU-s | ~33 CPU-h/day (negligible) |
+| Bandwidth | 200k × ~2 MB | — | ~400 GB/day ≈ **37 Mbps sustained** |
+
+### F.2 Where renders actually come from
+
+| Driver | Renders/day |
+|---|---|
+| Predicted / signalled change (2% of pages) | ~93k |
+| **Risk floors** (5 key pages/site at 7-day floor; remainder at 90-day) | ~154k |
+| Overlap | ~-45k |
+| **Total** | **~200k** |
+
+> **The floors cost more renders than the change prediction does.** They are the
+> dominant budget line, which makes floor *policy* — not model accuracy — the
+> main cost lever. This is the right trade (§10.1), but it must be priced
+> deliberately rather than treated as slack.
+
+### F.3 Inference
+
+| Workload | Volume/day | Per unit | Total |
+|---|---|---|---|
+| Bulk triage, **delta-scoped** (~3k tokens) | ~93k | ~2 s batched | ~52 GPU-h/day ≈ **2.2 GPUs** |
+| *Same, document-scoped (~30k tokens)* | *93k* | *~10 s* | *~258 GPU-h/day ≈ **11 GPUs*** |
+| Escalations (full context + thinking) | ~1.5k | ~30 s | ~12 GPU-h/day |
+| Embeddings (EmbeddingGemma 308M) | ~93k | ms | fraction of a GPU |
+
+**The delta-scoped vs. document-scoped row is the 10× in §11.3.** It is the
+single largest architectural lever on inference cost.
+
+### F.4 Storage per year
+
+| Component | Estimate |
+|---|---|
+| Raw content, change-driven (200k × 600 KB × 365) | ~44 TB/yr before dedup |
+| — after CDC dedup (most bytes unchanged even on changed pages) | ~2–4 TB/yr |
+| Canonical + temporal deltas (warm) | ~5% of the above |
+| Screenshots (200k × 150 KB), with perceptual-hash skip | ~1 TB/yr |
+| Metadata, columnar | ~12–36 GB/yr (rounding error) |
+| **Total** | **~3–6 TB/yr** |
+
+**For comparison:** a single annual full harvest of the same 4.65M pages is
+~2.8 TB. So the hypothesis reduces to: *roughly annual-harvest storage, for
+~100× the temporal resolution.* A hypothetical daily full-snapshot regime would
+be ~1 PB/yr — which is precisely why archives crawl annually.
+
+**Sanity check:** the Finnish Web Archive holds 300+ TB accumulated over ~20
+years for the entire `.fi` domain without JS rendering or screenshots. Our
+3–6 TB/yr for a rendered 155k-site subset sits in a plausible band.
+
+### F.5 Footprint and sensitivities
+
+**~80–100 CPU cores · ~3 GPUs (24 GB class) · ~50–100 TB usable with
+replication · <50 Mbps.** One rack, or a handful of colo servers.
+
+Most sensitive to, in order: (1) the **change rate** — the whole thesis;
+(2) **Lighthouse cost per render**, which dominates CPU and may warrant running
+it on a subset cadence; (3) **risk-floor policy**, which dominates render
+volume; (4) **screenshot retention**, the largest storage line after content.
+
+## Appendix G — Failure modes
+
+The two-primitive model provides failure isolation for free: `recorded`
+metadata is independent per observer, `derived` metadata is regenerable, and
+**capture never blocks on analysis**. Most failures below degrade rather than
+corrupt.
+
+| Failure | Blast radius | Response |
+|---|---|---|
+| Chromium/Playwright breaking change | Capture stops, or silently changes behaviour | Pin versions; golden-page regression suite gates every upgrade; version in provenance so a behaviour shift reads as a tool event, not a web-wide change |
+| Single observer crashes or times out | That metadata type missing for that capture | Observers isolated; partial captures are valid; **failure recorded as metadata** — never abort the session |
+| Renderer deadlock | Worker stuck | Hard timeouts; persist partial state; mark capture incomplete |
+| GPU unavailable | No triage | Capture and storage continue; queue drains later; only queue *ordering* degrades (§11.0) |
+| Oracle unavailable (CVE feed down) | Derived verdicts go stale | `recorded` facts unaffected; verdicts regenerate on return; `asserted_at` makes the gap visible in the record |
+| Columnar schema change | Old files unreadable | Additive-only policy; schema version in file; migration tests in CI |
+| Merkle log corruption | Integrity unverifiable | Replicate the log; roots published externally, so corruption is detectable and recoverable from witnesses rather than silent |
+| Reference corruption (if §8.1 adopted) | Every variant in the cluster unreconstructable | Replicate references aggressively; hash-verify before use; raw tier is the ultimate fallback — **this risk is why the layer is gated** |
+| Canonicalizer bug | History semantics corrupted going forward | Version per delta; round-trip CI; raw tier permits full re-derivation |
+| Disk exhaustion | Writes fail | Degrade to probe-only; prioritise raw tier over derived; alert |
+| Registry join drift (PRH/Traficom format change) | Entity graph degrades | Join is its own stage with its own eval; confidence scores absorb partial failure |
+| **Target blocks the crawler** | Coverage hole | Recorded explicitly as a `capture.blocked` fact |
+
+> **Absence of observation must never be recorded as observation of absence.**
+> A blocked, timed-out or skipped capture is a distinct state from "unchanged"
+> and from "the feature was gone." Collapsing them would silently corrupt every
+> longitudinal statistic the archive produces — this is a data-model
+> requirement, not an operational nicety.
+
+## Appendix H — Threat model
+
+The archive detects adversarial change, runs untrusted code at scale, and holds
+dual-use data. It therefore has adversaries of its own.
+
+| # | Adversary | Goal | Mitigation |
+|---|---|---|---|
+| 1 | **Attacker on a compromised site** | Keep the skimmer unobserved | Risk floors (§10.1) defeat the quiet-persistence strategy; realistic browser fingerprint and vantage diversity defeat headless detection; T2 behavioural probes catch interaction-triggered payloads; random mask re-baselining defeats hiding inside volatile regions |
+| 2 | **Site operator cloaking** | Present a different record to the archive than to users | Vary vantage points and UA; cross-check against independent observers (CT logs, DNS, third-party origins); record vantage in provenance so divergence is at least *attributable* |
+| 3 | **Hostile network position** (MITM, compromised CDN) | Feed us different bytes | TLS chain is `recorded` (§3) precisely for this; cross-vantage sampling; CT log cross-check |
+| 4 | **Supply chain on our observers** — poisoned fingerprint signatures, compromised CVE oracle, malicious dependency in the capture stack | Corrupt metadata at scale | **The nastiest case: the transparency log does not help, because we would faithfully record poisoned data.** Mitigate by pinning and reviewing observer versions, recording oracle snapshots, reproducible builds, and — critically — the fact that `derived` metadata is regenerable, so a poisoned run can be re-derived clean once detected |
+| 5 | **Us** — insider, breach, or legal coercion | Alter the record retroactively | The transparency log (§9); this is the threat it exists for |
+| 6 | **Consumer of our output** | Use the archive as a targeting database | Access tiers and aggregate-only publication (§12) |
+| 7 | **Crawler traps** — zip bombs, infinite URL spaces, decompression bombs, huge media | Exhaust our resources | Fetch size caps (Common Crawl's truncation exists for exactly this), per-site page and time budgets, URL-space heuristics |
+| 8 | **Malicious content executing in our infrastructure** | Pivot from the capture fleet into us | We run untrusted JavaScript ~200k times/day: sandboxed ephemeral containers, no credentials in the capture environment, restricted egress, **every capture worker treated as compromised by default** |
+| 9 | **Coercive erasure demand** | Remove inconvenient records | Erasure as a recorded, provable event (§9.3); jurisdictional planning; legal review before Phase 4 |
+
+**Residual risk we accept:** a sufficiently resourced adversary who cloaks
+perfectly to all our vantage points is undetectable by us alone. Cross-archive
+comparison — the same page as seen by us, the Wayback Machine and a national
+harvest — is the only real defence, and it is an argument for federation rather
+than something a single operator can solve.
 
 ---
 

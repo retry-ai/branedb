@@ -2,7 +2,7 @@
 
 ### The Web Seismograph — thesis summary
 
-**Version 0.1 · July 2026 · ~15 minute read**
+**Version 0.2 · July 2026 · ~15 minute read**
 
 > Companion to [`DESIGN-web-seismograph.md`](./DESIGN-web-seismograph.md), which
 > is the full architecture and delivery spec. **This document is the argument.**
@@ -35,50 +35,78 @@ Under that assumption, annual harvesting isn't a choice — it's arithmetic.
 
 ## 2. The claim
 
-> **Design theorem (proposed).** The cost of preserving a web corpus at temporal
-> resolution `R` is bounded by its **semantic change rate**, not by
-> `|corpus| × R`, provided observation is adaptive, storage is delta-native, and
-> derived state is recomputable.
->
-> **Corollary.** At fixed budget, temporal resolution becomes a *policy choice*
-> rather than a storage constraint.
+> **Hypothesis.** For a cohort whose semantic changes are **sparse, sufficiently
+> persistent, and partly predictable from low-cost signals**, adaptive full
+> capture combined with delta-native canonical storage reduces the **dominant
+> render and canonical-storage costs** relative to fixed-cadence capture — while
+> hard revisit floors provide a **measurable bound on observation gaps**.
 
-Precisely, with `N` pages, `Λ_v` the corpus semantic change rate, `s_c` bytes per
-full capture, `δ_c ≪ s_c` bytes per delta, `c_p ≪ c_r` compute per probe versus
-render, and `R_f` the guaranteed coverage-floor rate:
+The instinct behind it is that an archive should pay for *change*, not for
+*looking*. But stated that simply the claim is wrong in three ways, and the
+corrections are what make it defensible.
+
+**First, resources don't sum.** Bytes and CPU-seconds cannot go in one equation.
+Each is accounted separately, with `V_v(T)` the encoded canonical change volume,
+`U(T)` the retained raw-byte novelty, and `P/F/A` the probe, floor-render and
+adaptive-render counts:
 
 ```
-Cost_snapshot(R)  =  Θ( N · R · T · s_c )
-
-Cost_eventsourced =  Θ( N · s_c )  +  Θ( Λ_v · T · δ_c )
-                  +  Θ( N · R_f · T · c_r )  +  Θ( N · R · T · c_p )
+Canonical storage = B_c + Θ(V_v(T))      Render compute = Θ(F+A)
+Raw storage       = B_r + Θ(U(T))        Probe compute  = Θ(P)
+Metadata storage  = Θ(P + F + A)         Fixed cadence  = Θ(N·R·T) renders
 ```
 
-The `R` dependence does not disappear. **It survives only in the two cheap
-terms** — probes, and coverage floors at `R_f ≪ R`. We do not escape scaling
-with resolution; we move the resolution-scaled work onto operations that cost
-orders of magnitude less.
+**Second, rate is not volume.** A corrected typo and a full redesign are both one
+"semantic change." Storage follows `V_v(T)` — change *volume* — so a low change
+rate proves nothing if each change is large.
 
-The theorem therefore holds **iff both**:
+**Third, and most importantly: only the canonical layer obeys the bound.** Raw
+evidence storage follows raw-byte novelty, which is a different quantity — a page
+with rotating nonces and churning third-party payloads can have *zero* semantic
+change while accumulating novel bytes at every capture. Since we retain raw bytes
+at every render (they are what keeps the change rate re-measurable under a future
+canonicalizer), **raw storage scales with render count, and therefore with the
+coverage floors.**
 
-1. `Λ_v · δ_c ≪ N · R · s_c` — most pages are semantically stable at resolution `R`
-2. `R_f ≪ R` — coverage floors can stay loose enough to be cheap
+So the claim is narrower than "preservation cost is bounded by semantic change."
+It holds under three empirical conditions:
+
+| | Condition | Fails if |
+|---|---|---|
+| **1** | **Sparsity** — `V_v(T) ≪ N·R·T·s_c` | Finnish sites change more, or more voluminously, than expected |
+| **2** | **Floor affordability** — `F ≪ N·R·T` | Coverage requirements force floors near fixed cadence, and the design degenerates into a snapshot regime with extra machinery |
+| **3** | **Observability** — cheap signals detect changes at usable recall, and changes persist long enough to be seen | See below; this one is information-theoretic |
 
 ## 3. Why this is falsifiable, and what would kill it
 
-Both conditions are empirical, and **neither has ever been measured** — because
-measuring `Λ_v` requires continuously observing a complete population at fine
+All three conditions are empirical, and **none has ever been measured** — because
+measuring `Λ_v` requires continuously observing a full cohort at fine
 resolution, which requires an archive built on this assumption. The measurement
-is the first deliverable, not a byproduct.
-
-| Condition | Fails if | Consequence |
-|---|---|---|
-| 1 | Finnish business sites change far more often than expected | The economic argument weakens sharply; the archive still works, but is no cheaper than a snapshot regime |
-| 2 | Security or completeness requirements force floors close to `R` | The design degenerates toward a snapshot regime with extra machinery |
+is the first deliverable, not a byproduct — and Phase 0 is explicitly a
+**theorem-revision phase**, not implementation validation. The equations above
+are expected to change once the numbers arrive.
 
 Our own cost modelling already suggests **condition 2 is the tighter
 constraint**: at plausible parameters, coverage floors generate more renders than
-change prediction does. That is the honest headline risk.
+change prediction does — and because raw retention follows render count, floors
+govern both the compute *and* the storage budget. That is the honest headline
+risk.
+
+**Condition 3 deserves its own note, because no engineering fixes it.** A page can
+change semantically without altering any cheap signal — no `ETag` shift, no
+sitemap update, no certificate event. A change can also appear and revert
+entirely between two renders. No scheduler recovers an unobserved past event.
+What the system can therefore offer is **expected detection bounded by the
+maximum observation gap**, never complete detection. Changes shorter-lived than
+that gap may never be observed at all, and the archive cannot know they occurred.
+
+This is also why we refuse the phrase "daily archive." A page receiving daily
+*probes* and 90-day *renders* is not observed daily in any archival sense.
+Resolution is reported as a tuple — probe cadence, render cadence, behavioural
+cadence, maximum guaranteed gap, and expected detection delay per change class —
+and headline claims use the guaranteed quantity. The defensible summary is
+*daily corpus-wide monitoring with adaptively selected full-fidelity captures and
+a bounded maximum render interval.*
 
 **One definitional guard matters.** `Λ_v` is defined by canonicalization —
 deterministic, versioned code — so it is measurable *without any model*. A
@@ -97,13 +125,18 @@ Three commitments, each corresponding to a condition of the theorem.
 **(a) Adaptive observation — the scheduler.** Formally: maximize expected
 information gain under a resource budget, subject to **hard coverage
 constraints**. This is a budgeted active-sensing problem, closest in shape to
-restless bandits, but distinguished by those constraints — a bandit may starve
-an unpromising arm forever, whereas an archive that starves a page has destroyed
+restless bandits and age-of-information scheduling, and distinguished by those
+constraints being hard rather than penalties — a bandit may starve an
+unpromising arm forever, whereas an archive that starves a page has destroyed
 the record irreversibly. The constraints exist for a concrete adversarial reason:
 a site compromised once and then quiet is exactly the profile a pure
 change-predictor stops observing.
 
-*This is the novel algorithm, and probably what the work will be remembered for.*
+*This is the novel mechanism, and probably what the work will be remembered for
+— though the novelty is claimed at the application-and-objective level: adjacent
+formulations exist in age-of-information scheduling, persistent monitoring and
+minimum-service bandits, and a proper literature review may well find the right
+solution already published.*
 
 **(b) Delta-native storage.** The unit of storage is the change, not the
 snapshot. Canonicalization makes deltas meaningful — volatile values become typed
@@ -124,8 +157,13 @@ observations.
 **One consequence worth stating:** the archive becomes queryable and verifiable
 almost incidentally. Observations are typed facts, so the index is part of the
 archive rather than a bolted-on afterthought; and because everything written is
-committed to an append-only Merkle log, third parties can verify the record has
-not been altered without trusting the operator.
+committed to an append-only Merkle log, third parties can verify **that we
+committed to particular bytes by a witnessed time, and that the log has not been
+rewritten** — without trusting the operator. Note the boundary: that is not proof
+the site served those bytes, nor that our timestamp is truthful, nor that the
+crawler was uncompromised. Stronger evidentiary claims need capture attestation,
+trusted timestamping and independent vantage points, which are roadmap items
+rather than current properties.
 
 ## 5. What is new, and what is borrowed
 
@@ -141,11 +179,15 @@ the claims that are genuinely new.
 
 ## 6. Why this corpus, and why now
 
-**~155,000 Finnish limited-company websites.** Large enough that the economics
-are real and the result generalizes; small enough for one team to run completely.
-Uniquely, it can be joined against a national business registry, which supplies
-ground-truth events — bankruptcies, acquisitions, status changes — that turn a
-web corpus into a labelled longitudinal dataset.
+**~155,000 Finnish limited-company websites** — precisely, a *registry-defined
+national business-web cohort*: companies whose domains can be identified through
+an imperfect, confidence-scored join, whose page sets can be discovered, and
+whose sites permit capture, tracked at a bounded sample of ~30–50 pages each.
+Coverage is measured and reported, not assumed. Large enough that the economics
+are real and the result generalizes; small enough for one team to run. Uniquely,
+it joins to a national business registry supplying ground-truth events —
+bankruptcies, acquisitions, status changes — that turn a web corpus into a
+labelled longitudinal dataset.
 
 Three things make the timing right. Local models now perform useful triage on
 consumer GPUs, so the entire pipeline runs offline — a requirement, not a
@@ -173,10 +215,11 @@ Phase 0 runs these on 1 → 100 sites before any commitment to national scale. I
 
 ## 8. If it holds
 
-A national web archive at daily resolution for roughly the storage of one annual
-harvest — queryable as a temporal graph, verifiable by third parties, running
-offline on a single rack. Roughly 190 national libraries share the architecture
-and the budget constraint this addresses.
+A national business-web archive providing daily corpus-wide monitoring and
+adaptive full-fidelity capture with bounded observation gaps, at storage volume
+comparable to a single annual harvest — queryable as a temporal graph,
+tamper-evident, running offline on a single rack. Roughly 190 national libraries
+share the architecture and the budget constraint this addresses.
 
 And a second output that may outlast the system: **FIN-WEB-Δ**, the first
 fine-grained temporal web-change corpus with appraisal labels and registry ground

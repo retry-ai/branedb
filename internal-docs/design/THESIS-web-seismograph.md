@@ -2,12 +2,21 @@
 
 ### The Web Seismograph — thesis summary
 
-**Version 0.5 · July 2026 · ~15 minute read**
+**Version 0.6 · July 2026 · ~15 minute read**
 
 > Companion to [`DESIGN-web-seismograph.md`](./DESIGN-web-seismograph.md), the
 > full architecture and delivery spec. **This document is the argument.** It
 > states what is claimed, what is deliberately not claimed, and what would prove
 > it wrong.
+
+> **What this is, and what Finland is.** The contribution is a **method** —
+> an archival architecture and a measurement protocol for adaptive web
+> preservation. The Finnish business web is the **control**, not the product: a
+> bounded population with a complete registry denominator and an existing
+> legal-deposit archive to compare against. You cannot measure how much a web
+> changes without a population to measure it in, and "the web" has no
+> denominator. Finland supplies the first parameter set; §7 states what a second
+> cohort would need to reproduce it.
 
 > **On the framing.** Earlier versions titled this *"Preservation Cost as a
 > Function of Semantic Change"* and stated a design *theorem*. Both were wrong.
@@ -19,6 +28,11 @@
 ---
 
 ## 1. The gap
+
+**The web's history is mostly missing between photographs, and that is an
+artifact of an assumption nobody has revisited: that archiving means
+snapshotting.** Under it, cost scales with corpus size × capture frequency, so
+national archives harvest annually — not by choice but by arithmetic.
 
 Four systems hold the world's memory of the web. Stated precisely, because
 overclaiming here has been a recurring failure of earlier drafts:
@@ -41,9 +55,11 @@ None offers cryptographic tamper-evidence as a routine property, though this is
 not untouched ground either: WACZ supports package digests and optional signing,
 and archival-fixity work such as ARCHANGEL predates us.
 
-**The shared assumption worth testing** is that an archive is a sequence of
-snapshots, so cost scales with cohort size × capture frequency. Under it, annual
-harvesting is not a choice but arithmetic.
+**None of this is a Finnish problem.** It is the standing architecture of web
+preservation worldwide, and the alternative — continuous cheap observation with
+adaptive full capture and stated bounds on what may have been missed — has never
+been built or measured, because measuring it requires a controlled population
+that global crawls cannot provide.
 
 ## 2. The hypothesis
 
@@ -210,7 +226,7 @@ What appears genuinely unmeasured is the **specific combination**:
 That is sufficient. The absolute claims — "nobody," "first," "never measured" —
 are unnecessary and vulnerable.
 
-## 6. The cohort
+## 6. Why Finland is the control
 
 There were **309,714 Finnish limited liability companies** in the Trade Register
 on 9 January 2026. A ~155,000-site cohort is therefore roughly half the company
@@ -225,9 +241,29 @@ fixed set and page-level rates conditioned on initial discovery would carry
 survivorship bias. Admission and retirement rules, and a rediscovery cadence, are
 part of the design.
 
-What the cohort buys is a real denominator and a join to registry ground-truth
-events — bankruptcies, acquisitions, status changes — which is what turns a web
-corpus into a labelled longitudinal dataset.
+What the cohort buys is what a controlled experiment needs: a **real
+denominator**, a **join to registry ground-truth events** (bankruptcies,
+acquisitions, status changes), and an **existing annual legal-deposit archive of
+the same domain** to compare observation regimes against. No global crawl offers
+any of the three.
+
+### What generalizes, and what is a Finnish parameter
+
+Claiming a general method obliges us to say which findings transfer.
+
+| Universal — the method | Finland-specific — the parameters |
+|---|---|
+| The estimand is observation-policy-dependent (§3) | The measured transition volume and persistence distributions |
+| The recording rule and four provenance classes | Template homogeneity, which sets how much spatial dedup pays |
+| Coverage floors and the three-gap taxonomy | Probe recall, which depends on the hosting and CMS mix |
+| The adaptive-observation formulation | Registry join quality — Finnish open company data is unusually good |
+| The sentinel-referee measurement design | The legal regime, and the robots-exclusion rate |
+| The storage tier design (Appendix B) | Language, affecting only the NLP components |
+
+**A second cohort needs:** a registry or equivalent population frame, a
+domain-level denominator, capture consent or legal basis, and one high-frequency
+sentinel panel. Nothing else in the method is Finland-shaped. Roughly 190
+national libraries have the first two already.
 
 ## 7. Evidence plan
 
@@ -259,12 +295,18 @@ workstreams rather than a site count:
 
 ## 8. If it holds
 
-A registry-defined national business-web archive with **auditable bounds on
-scheduled observation gaps**, detecting materially more risk-weighted change than
-an equivalent-budget nonadaptive policy — queryable as a temporal graph,
-tamper-evident, and running offline on hardware in the order of a single rack
-*under an explicitly stated capture policy* (screenshot stages and probe-record
-retention are the deciding variables, not incidental detail).
+**A method other archives can run, and one cohort that proves it.** Concretely:
+an archive with **auditable bounds on scheduled observation gaps**, detecting
+materially more risk-weighted change than an equivalent-budget nonadaptive
+policy — queryable as a temporal graph, tamper-evident, and running offline on
+hardware in the order of a single rack *under an explicitly stated capture
+policy*.
+
+The transferable output is not the Finnish archive. It is the **measurement
+protocol** — how to establish an archive's observation-gap guarantees and its
+change parameters — plus the architecture that acts on them. Any national
+library facing the same storage-versus-frequency wall can run it on its own
+domain and get its own numbers.
 
 And a second output that may outlast the system: a dataset measuring
 **canonical transition volume and persistence** across a national business-web

@@ -1,15 +1,23 @@
 # The Web Seismograph
 
-### Adaptive Preservation of a Registry-Defined Web Cohort Under Bounded Observation Gaps
+### A method for adaptive web preservation — and its first controlled measurement
 
-## Design Document v0.11
+## Design Document v0.12
 
 **Date:** July 2026
 **Status:** Draft / Proposal
 **Classification:** Internal — architecture + research program
 **Pilot cohort:** ~155,000 Finnish limited-company (`Oy`/`Oyj`) websites
 
-> **What the cohort is, precisely.** A *registry-defined national business-web
+> **The cohort is the control, not the subject.** The contribution is the method
+> — architecture plus measurement protocol — which is domain-general. Finland
+> supplies the first parameter set because measuring change requires a bounded
+> population with a denominator, which global crawls do not offer. What transfers
+> and what is a Finnish parameter is stated in the thesis companion; a second
+> cohort needs a population frame, a domain denominator, a legal basis, and one
+> sentinel panel.
+>
+> **Precisely, the cohort is** a *registry-defined national business-web
 > cohort*. There were **309,714 Finnish limited liability companies** in the
 > Trade Register on 9 January 2026, so a ~155,000-site cohort is roughly half the
 > company population. **That shortfall is selection to be modelled, not a caveat
@@ -29,6 +37,12 @@
 > a ~15-minute statement of the claim, its failure conditions, and the evidence
 > plan. **This document is the architecture and delivery spec**, written for
 > implementers; it assumes the argument rather than making it.
+
+**Changes in v0.12:** Reframed. The contribution is a **method** — architecture
+plus measurement protocol — and the Finnish cohort is the **control**, not the
+subject. Added an explicit split between what generalizes and what is a Finnish
+parameter, plus the replication requirements a second cohort needs. Paper titles
+and pitches no longer read as a regional product.
 
 **Changes in v0.11:** Storage design for the two tiers that dominate the cost
 model. Raw payloads **size-tiered** — small text inline in Parquet with a trained
@@ -1459,10 +1473,17 @@ only uniform cadence demonstrates nothing.
 
 | # | Venue | Working title | Contribution |
 |---|---|---|---|
-| **1** | VLDB / JCDL / WebSci | *Adaptive Observation and Change-Relative Storage for a Registry-Defined Web Cohort* | **Hypotheses (A) and (B), the scheduler, and the measurement of `M_{v,π}`. Nothing else.** Storage is enabling infrastructure, reported as evidence for condition (b); appraisal, transparency logs, Finnish NLP, fingerprinting and the product surface are all **out of scope** and belong to Papers 2–4. A reader should finish able to state both hypotheses, their failure conditions, and whether the cohort satisfies them. |
-| **2** | NeurIPS D&B | *FIN-WEB-Δ: A Fine-Grained Temporal Web Change Corpus with Appraisal Labels* | The gold standard the semantic-change community says it lacks: fine temporal resolution, human-verified labels, multi-modal, a registry-defined national cohort with measured coverage, PRH ground-truth business events. Distributed as Parquet. |
+| **1** | VLDB / JCDL / WebSci | *Adaptive Observation and Change-Relative Storage for Web Archives: Method and First Measurement* | **Hypotheses (A) and (B), the scheduler, and the measurement of `M_{v,π}`. Nothing else.** Storage is enabling infrastructure, reported as evidence for condition (b); appraisal, transparency logs, Finnish NLP, fingerprinting and the product surface are all **out of scope** and belong to Papers 2–4. A reader should finish able to state both hypotheses, their failure conditions, and whether the cohort satisfies them. |
+| **2** | NeurIPS D&B | *FIN-WEB-Δ: A Fine-Grained Temporal Web Change Corpus with Appraisal Labels* — released with the **protocol** so other national domains can produce comparable corpora | The gold standard the semantic-change community says it lacks: fine temporal resolution, human-verified labels, multi-modal, a registry-defined national cohort with measured coverage, PRH ground-truth business events. Distributed as Parquet. |
 | **3** | SIGIR / TPDL / IIPC | *Machine-Assisted Archival Appraisal* | Can a consumer-GPU local model match human archivists on meaningful-change judgments? Framed in archival science's own vocabulary. **Highest empirical risk** — its result is bounded by annotation quality (§13.4), not by model capability. |
 | **4** | IIPC / iPRES / security | *Verifiable Web Archives: Transparency Logs for Tamper-Evident Preservation* | CT-style logs for archival storage: construction, overhead, the erasure tension. Small, self-contained, addresses a gap **every** web archive shares. Lowest-risk paper here — the construction is proven elsewhere, so only the application and its costs are novel. |
+
+**External validity is a deliverable, not a caveat.** Each paper states which
+findings are method-level (transferable) and which are Finnish parameters, and
+Paper 1 ships the replication requirements: a population frame, a domain
+denominator, a legal basis, and one sentinel panel. A method that cannot be
+re-run elsewhere is a case study; the difference is whether we publish the
+protocol at the same standard as the result.
 
 **Spin-offs:** national mean-time-to-patch (a metric no CERT produces); the
 agentic-web adoption curve captured contemporaneously; whether web-quality
@@ -1697,18 +1718,19 @@ so the pixels are the evidence and the container is merely our storage choice.
 
 ## Appendix C — Pitches
 
-**Elevator (30 seconds).** National web archives capture once a year, because
-storing full snapshots of everything more often is unaffordable. We're building
-one for the Finnish business web — 155,000 companies — that probes everything
-daily and spends its capture budget where change actually happens, with a
-guaranteed maximum interval so nothing goes unwatched. It's queryable as a
-temporal graph rather than a URL lookup, it's tamper-evident, and it runs
-entirely offline. And because it's joined to the business registry, it produces
-something nobody has: a measured record of how a national business web actually
-changes over time.
+**Elevator (30 seconds).** Web archives worldwide capture once a year, because
+storing full snapshots more often is unaffordable — so most of the web's history
+is missing between photographs. That's an artifact of an assumption nobody has
+revisited: that archiving means snapshotting. We're building the alternative —
+continuous cheap monitoring, full capture steered to where change actually
+happens, and an auditable bound on what might have been missed — and proving it
+on the Finnish business web, 155,000 companies with a complete registry
+denominator, because you cannot measure how much a web changes without a
+controlled population to measure it in. The method transfers to any national
+domain; Finland supplies the first numbers.
 
-**One line.** A seismograph for the Finnish business web — continuous
-monitoring, adaptive capture, and an auditable bound on what we might have
+**One line.** A seismograph for the web, calibrated on one country — continuous
+monitoring and adaptive capture with an auditable bound on what we might have
 missed, where today's archives take one photograph a year.
 
 **Grant:** Today we photograph the web once a year.  This gives it a seismograph —

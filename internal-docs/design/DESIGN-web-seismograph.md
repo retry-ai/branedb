@@ -1,14 +1,29 @@
 # The Web Seismograph
 
-## Design Document v0.5
+## Design Document v0.6
 
 **Date:** July 2026
 **Status:** Draft / Proposal
 **Classification:** Internal — architecture + research program
 **Pilot corpus:** ~155,000 Finnish limited-company (`Oy`/`Oyj`) websites
 
-**Changes in v0.5 (second review response):** Central hypothesis elevated to a
-stated **design theorem** with named conditions. New **definitions**
+> **Start with [`THESIS-web-seismograph.md`](./THESIS-web-seismograph.md)** —
+> a ~15-minute statement of the claim, its failure conditions, and the evidence
+> plan. **This document is the architecture and delivery spec**, written for
+> implementers; it assumes the argument rather than making it.
+
+**Changes in v0.6 (third review response):** Theorem stated **formally**, with
+cost expressions, two named failure conditions, and the admission that `R`
+dependence survives in the probe and floor terms. Semantic change redefined as
+**equivalence classes under canonicalizer `C_v`**, with the residual dependency
+stated. Scheduler promoted to a formal **Adaptive Observation Policy** (state,
+action, cost, reward, budget, hard coverage constraint) with the implemented
+heuristic separated from it. Paper 1 scoped to theorem + scheduler +
+measurement, everything else explicitly out. **Companion thesis document split
+out** for reviewers and funders.
+
+**Changes in v0.5:** Central hypothesis elevated to a stated **design theorem**
+with named conditions. New **definitions**
 resolving the circularity in "semantic change rate" — the thesis is anchored to
 a machine-measurable quantity, appraisal to a human-labelled one (§1.4). New
 **contribution taxonomy** separating genuine novelty from thoughtful
@@ -43,13 +58,51 @@ Instruments moved to appendices.
 >
 > **Corollary.** At fixed budget, temporal resolution becomes a *policy choice*
 > rather than a storage constraint.
->
-> Each condition is a design commitment made in this document — (a) §10,
-> (b) §8, (c) §3.2 — and the theorem is falsifiable: if the measured semantic
-> change rate of a national web is high, or if adaptive observation cannot
-> track it without unacceptable coverage loss, the theorem fails. **Nobody has
-> measured that rate**, because nobody has built an archive that can.
-> Establishing it is the first deliverable (Phase 0).
+
+Each condition is a design commitment made below — (a) §10, (b) §8, (c) §3.2.
+
+### Stated precisely
+
+| Symbol | Meaning |
+|---|---|
+| `N` | pages in corpus |
+| `R` | target observations per page per unit time |
+| `T` | observation period |
+| `Λ_v` | corpus semantic change rate under canonicalizer `C_v` (§1.4) |
+| `s_c`, `δ_c` | bytes per full content capture vs. per delta, `δ_c ≪ s_c` |
+| `c_r`, `c_p` | compute per render vs. per probe, `c_p ≪ c_r` |
+| `R_f` | coverage-floor rate (guaranteed renders per page per unit time, §10.1) |
+
+```
+Cost_snapshot(R)  =  Θ( N · R · T · s_c )
+
+Cost_eventsourced =  Θ( N · s_c )        one-time baselines
+                  +  Θ( Λ_v · T · δ_c )  the changes themselves
+                  +  Θ( N · R_f · T · c_r )   coverage floors
+                  +  Θ( N · R  · T · c_p )    probes
+```
+
+**The `R` dependence does not vanish — it survives only in the two cheap terms**
+(probes at `c_p ≈ 0`, floors at `R_f ≪ R`). That is the whole mechanism, stated
+honestly: we do not escape scaling with resolution, we move the resolution-scaled
+work onto operations that cost three orders of magnitude less.
+
+The theorem holds — i.e. `Cost_snapshot / Cost_eventsourced ≫ 1` — **iff both**:
+
+1. `Λ_v · δ_c ≪ N · R · s_c` — most pages are semantically stable at resolution `R`
+2. `R_f ≪ R` — coverage floors can be loose enough to stay cheap, without
+   sacrificing the guarantees in §10.1
+
+**Falsification.** Condition 1 fails if Finnish business sites change far more
+often than expected. Condition 2 fails if security or completeness requirements
+force floors close to `R`, at which point the design degenerates toward a
+snapshot regime with extra machinery. **Both are empirical and neither has been
+measured** — nobody has, because nobody has built an archive that can.
+Establishing `Λ_v` is the first deliverable (Phase 0).
+
+> Note that Appendix F's cost model already shows floors dominating render
+> volume at plausible parameters. Condition 2 is therefore the tighter
+> constraint, and the more likely of the two to fail.
 
 Today we photograph the web once a year. This design gives it a
 **seismograph**: a continuous, appraised, verifiable, queryable record of every
@@ -132,22 +185,39 @@ thesis.
 | **Observation** | A single metadata envelope (§3.1) emitted by one observer during a capture event. The atomic unit of *record*. |
 | **Archival object** | A `(subject, time)` pair, reconstructible from baseline + delta chain + the observations valid at that time. |
 | **Change event** | A `derived` record produced by comparing two consecutive canonical forms of the same subject. |
-| **Semantic change** | A change event whose difference **survives canonicalization and the subject's volatility mask** (§7). Machine-detectable; requires no judgment. |
-| **Semantic change rate** | Semantic changes per page per unit time. **Measurable without any model.** |
+| **Semantic change** | A transition between **equivalence classes under canonicalizer `C_v`**: two observations of a subject are equivalent iff `C_v` maps them to the same canonical form. Machine-detectable; requires no judgment. |
+| **Semantic change rate `Λ_v`** | Semantic changes per page per unit time under `C_v`. **Measurable without any model — but always relative to a canonicalizer version.** |
 | **Meaningful change** | A semantic change that a human annotator, following the appraisal rubric (§13.4), labels significant. **Definitionally human-anchored.** |
 
 ### The circularity this avoids
 
-The design theorem's central quantity is the **semantic change rate**, which is
-defined by canonicalization and masking — deterministic, versioned code — and is
-therefore measurable independently of any model. Appraisal targets **meaningful
-change**, a strictly narrower, human-labelled construct, for which the model is
-an *estimator* evaluated against annotator ground truth (§13.4).
+The design theorem's central quantity is the **semantic change rate**, defined
+by deterministic, versioned code and therefore measurable independently of any
+model. Appraisal targets **meaningful change**, a strictly narrower,
+human-labelled construct, for which the model is an *estimator* evaluated
+against annotator ground truth (§13.4).
 
 > Keeping these separate matters: if the thesis were stated in terms of
 > *meaningful* change, its key quantity would be defined by a component under
 > test, and the economic claim would be unfalsifiable. It is not — the storage
 > and scheduling results stand or fall on a quantity no model touches.
+
+### The residual dependency, stated plainly
+
+`Λ_v` is model-independent but **not** canonicalizer-independent: an aggressive
+canonicalizer suppresses more variation and reports a lower change rate. So the
+theorem is properly read as *"holds under `C_v`"*, and two consequences follow:
+
+- **Every reported change rate carries its canonicalizer version.** Comparing
+  `Λ_v` across versions is invalid without re-derivation.
+- **The raw tier is what makes `Λ` re-computable for a future `C_v′`** (§8).
+  This is the strongest practical argument for never discarding raw bytes: it
+  keeps the theorem's central quantity re-measurable rather than frozen at
+  whatever the 2026 canonicalizer happened to suppress.
+
+An adversarial reading — "tune the canonicalizer until the numbers look good" —
+is answered by publishing `C_v` alongside results and reporting sensitivity of
+`Λ_v` to canonicalizer aggressiveness as part of experiment 3.
 
 ## 1.5 What is novel, and what is integration
 
@@ -556,15 +626,42 @@ mechanism. It is also the single point where a prediction error becomes a
 permanent hole in the record — there is no going back to re-observe a moment
 that was not captured.
 
-**Framing.** Existing crawlers schedule by fixed interval, popularity, or
-PageRank. This one approximates **maximum expected information gain under a
-resource budget, subject to coverage floors** — the same objective active
-learning and adaptive sampling optimize, applied to observation rather than
-labelling. The terms below are a cheap approximation of that objective, not a
-calibrated posterior; treating them as one would be false precision. Whether a
-properly probabilistic formulation beats the approximation is worth testing
-(§13.3, experiment 4), and is the most likely path to a standalone scheduling
-paper.
+Existing crawlers schedule by fixed interval, popularity, or PageRank. This is a
+different problem, and stating it formally is what makes it a research
+contribution rather than a heuristic.
+
+### 10.0 The Adaptive Observation Policy
+
+A constrained sequential decision problem — **maximize expected information gain
+under a resource budget, subject to hard coverage constraints.**
+
+| Element | Definition |
+|---|---|
+| **State** `s_p(t)` | Per page: time since last render, change-event history, mask volatility, risk class, last sketch, sector/template priors, latest cheap signals |
+| **Action** `a ∈ A` | `{probe, render, behavioral, skip}` |
+| **Cost** `c(a)` | CPU, GPU, bandwidth (Appendix F); `c(probe) ≪ c(render) ≪ c(behavioral)` |
+| **Reward** `IG(a, s)` | Expected information gain — for `render`, the probability the page underwent a semantic change since last observation, weighted by expected magnitude |
+| **Budget** | `Σ_p c(a_p) ≤ B` per cycle |
+| **Coverage constraint** | `∀p : t − t_render(p) ≤ F(risk_class(p))` — a **hard constraint**, not a penalty term (§10.1) |
+
+```
+maximize   Σ_p  IG(a_p, s_p)
+subject to Σ_p  c(a_p) ≤ B                              (budget)
+           t − t_render(p) ≤ F(risk_class(p))  ∀p        (coverage)
+```
+
+This is a **budgeted active-sensing problem with hard per-arm revisit
+constraints** — closest in shape to restless bandits and active learning, but
+distinguished by the coverage constraints, which have no analogue in either.
+Those constraints exist because this is an archive: a bandit may starve an
+unpromising arm forever, whereas an archive that starves a page has destroyed
+the record irreversibly.
+
+**We do not solve this optimally.** §10.2 is a greedy heuristic that respects the
+constraints; whether a principled policy beats it materially is experiment 4 and
+the most likely path to a standalone scheduling paper.
+
+### 10.2 The implemented heuristic
 
 ```
 cheap_signal     = T0 probe ∪ external events (CT log, DNS delta)
@@ -572,17 +669,20 @@ sketch_delta     = distance(sketch_now, sketch_last)        # near-free
 predicted_change = f(change history, mask volatility,
                      sector/template priors, cheap_signal, sketch_delta)
 
-if elapsed_since_render > floor(risk_class)    → T1   # risk floor, wins first
+if elapsed_since_render > F(risk_class)        → T1   # coverage: hard, wins
 if cheap_signal or predicted_change > θ_render → T1
 if risk_profile > θ_behavioral                 → T2
 else                                           → probe only
 ```
 
+`predicted_change` is a cheap proxy for `IG`, not a calibrated posterior;
+treating it as one would be false precision.
+
 Properties: **adaptive temporal grain** (fine where history is being made),
 **polite by construction** (expensive fetches only where change is real), and
 **self-improving** (each cycle refines the model).
 
-### 10.1 The persistent-quiet-compromise failure
+### 10.3 The persistent-quiet-compromise failure — why coverage is a hard constraint
 
 The scheduler's core assumption — *stable pages carry little information* — is
 false in precisely the case the security use case cares about most:
@@ -828,7 +928,7 @@ bounds two of four outputs.
 
 | # | Venue | Working title | Contribution |
 |---|---|---|---|
-| **1** | VLDB / JCDL / WebSci | *Event-Sourced Web Archiving: Redundancy in a National Web Corpus* | Architecture + compression/resolution frontier. Delta compression, CDC and columnar storage are individually mature; we are unaware of prior work composing them into an archive with semantic canonicalization above and a temporal graph on top. Plus cross-site reference–variant encoding *if §8.1's gate passes*, and — the contribution that holds regardless — the first measurement of a national web's semantic change rate. |
+| **1** | VLDB / JCDL / WebSci | *Event-Sourced Web Archiving: Preservation Cost as a Function of Semantic Change* | **The theorem, the scheduler, and the measurement of `Λ_v`. Nothing else.** Storage is enabling infrastructure, reported as evidence for condition (b); appraisal, transparency logs, Finnish NLP, fingerprinting and the product surface are all **out of scope** and belong to Papers 2–4. A reader should finish able to state the theorem, its two failure conditions, and whether `.fi` satisfies them. |
 | **2** | NeurIPS D&B | *FIN-WEB-Δ: A Fine-Grained Temporal Web Change Corpus with Appraisal Labels* | The gold standard the semantic-change community says it lacks: fine temporal resolution, human-verified labels, multi-modal, complete national population, PRH ground-truth business events. Distributed as Parquet. |
 | **3** | SIGIR / TPDL / IIPC | *Machine-Assisted Archival Appraisal* | Can a consumer-GPU local model match human archivists on meaningful-change judgments? Framed in archival science's own vocabulary. **Highest empirical risk** — its result is bounded by annotation quality (§13.4), not by model capability. |
 | **4** | IIPC / iPRES / security | *Verifiable Web Archives: Transparency Logs for Tamper-Evident Preservation* | CT-style logs for archival storage: construction, overhead, the erasure tension. Small, self-contained, addresses a gap **every** web archive shares. Lowest-risk paper here — the construction is proven elsewhere, so only the application and its costs are novel. |

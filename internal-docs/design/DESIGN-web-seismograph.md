@@ -2,7 +2,7 @@
 
 ### Adaptive Preservation of a Registry-Defined Web Cohort Under Bounded Observation Gaps
 
-## Design Document v0.10
+## Design Document v0.11
 
 **Date:** July 2026
 **Status:** Draft / Proposal
@@ -29,6 +29,16 @@
 > a ~15-minute statement of the claim, its failure conditions, and the evidence
 > plan. **This document is the architecture and delivery spec**, written for
 > implementers; it assumes the argument rather than making it.
+
+**Changes in v0.11:** Storage design for the two tiers that dominate the cost
+model. Raw payloads **size-tiered** — small text inline in Parquet with a trained
+dictionary, large payloads by reference — driven by the ~10M objects/day
+small-files problem rather than by compression. Screenshots encoded as
+**lossless video timelines** (FFV1/Matroska, an accepted archival format), with
+tile-hash dedup for cross-site sharing; both are exact, so both are compatible
+with the evidence tier. New rule: **integrity commitments hash decoded pixels,
+not container bytes**, so storage encoding stays migratable — the opposite of the
+rule for received payloads. Elevator pitch added.
 
 **Changes in v0.10 (independent adversarial review + self-audit):** Fixed
 contradictions that six rounds of local patching had left between distant
@@ -878,6 +888,12 @@ log, never to its projections:**
 | Versioned derivation manifests | Compaction and rebuild artifacts |
 | Deletion and correction events | — |
 
+**What a leaf commits to differs by evidence type.** For received payloads it is
+the exact bytes. For artifacts we generate — screenshots above all — it must be
+the **canonical decoded form** (the pixel buffer), never our chosen container, or
+the archive is locked into its first encoding forever and any storage migration
+invalidates historical proofs (Appendix B.3).
+
 Each cycle publishes a **Merkle root** where it is widely witnessed (RFC 3161
 timestamping, partner cross-signing, or a public log; no blockchain).
 **Inclusion proofs** verify a specific capture existed at a specific time;
@@ -1573,6 +1589,73 @@ tractable. Vision via Gemma 4 for screenshot diffing.
 
 ## Appendix B — Implementation notes
 
+### B.1 Raw payload storage — size-tiered
+
+The driver is **the small-files problem, not compression**: ~200k renders/day ×
+~50 subresources is on the order of **10M objects/day**, which as individual
+files defeats any filesystem or object store. Parquet as a *container* fixes that
+regardless of what it does to bytes.
+
+| Payload | Storage |
+|---|---|
+| Small and text-like (HTML, JSON, CSS, JS; under ~256 KB–1 MB) | **Inline binary column in Parquet**, cycle-batched, compressed with a **Zstd dictionary trained on the corpus** — Finnish SMB HTML is heavily self-similar, so dictionary training should pay disproportionately |
+| Large or binary (images, fonts, large bundles) | **Content-addressed store**; Parquet holds only `hash + pointer` |
+
+Two consequences worth having: `url / status / content_type / hash` become
+scannable columns without touching payload bytes at all; and **CDC is applied
+only at the large end**, since on a 20 KB HTML page chunk overhead eats the
+benefit — whole-content hash dedup suffices for small payloads.
+
+### B.2 Screenshot storage — treat the timeline as video, not as images
+
+A page's screenshot history is a sequence of near-identical frames, which is
+exactly what inter-frame compression exists for. Encode each page's screenshot
+timeline as a **lossless video stream with keyframes plus delta frames**: a page
+that changed one headline costs a small delta rather than another ~150 KB image.
+
+- **This is the keyframe/delta model already accepted for DOM** (§8.1), applied
+  to a second modality — architecturally consistent rather than a new concept.
+- **FFV1 in Matroska is an accepted archival preservation format**, already used
+  by film and AV archives. That matters for institutional credibility in a way
+  that a bespoke scheme would not.
+- **Caveat: test screen-content-coding settings.** Codecs tuned for natural video
+  underperform on text and flat UI regions; AV1 and HEVC have screen-content
+  tools that must be enabled deliberately.
+- Random access to a single frame requires decoding from its keyframe — the same
+  tradeoff already accepted for delta chains.
+
+**Complementary lever — tile-hash dedup.** Split each screenshot into tiles, hash
+each tile, store unique tiles with the grid as a manifest. This captures
+**cross-site** sharing: a small number of shared themes means thousands of sites
+carry pixel-identical headers and footers. It is the spatial reference–variant
+idea (§8.1) applied to images, and it may pay off *better* there, because visual
+boilerplate is more literally identical than markup.
+
+Crucially, **tile hashing is exact**, so unlike perceptual skipping it is
+compatible with the evidence tier (F.4.1).
+
+**Floor option.** If neither is built, lossless WebP or JPEG XL instead of PNG
+buys roughly 25–35% for a one-line configuration change.
+
+### B.3 Commit to pixels, not to containers
+
+A direct consequence of §9 that governs both of the above:
+
+> **Screenshot integrity commitments must hash the decoded pixel buffer, not the
+> encoded file bytes.**
+
+If the Merkle leaf is a PNG's bytes, the archive is locked into PNG forever —
+any re-encode, including the video migration above, breaks every historical
+proof. Hashing pixels makes storage encoding a free variable that can be migrated
+later without touching the integrity record.
+
+**Note this is the opposite rule from HTTP payloads**, where the exact received
+bytes *are* the evidence and must be committed as-is. The distinction: a response
+body is something the world sent us; a screenshot is an artifact *we produced*,
+so the pixels are the evidence and the container is merely our storage choice.
+
+### B.4 Other implementation notes
+
 - **Content-defined chunking** (FastCDC-class) in the cold tier — transparent
   byte-level dedup beneath the WARC abstraction.
 - **Trained compression dictionaries** — Zstd dictionaries trained on the corpus
@@ -1614,7 +1697,21 @@ tractable. Vision via Gemma 4 for screenshot diffing.
 
 ## Appendix C — Pitches
 
-**Grant:** Today we photograph the web once a year. This gives it a seismograph —
+**Elevator (30 seconds).** National web archives capture once a year, because
+storing full snapshots of everything more often is unaffordable. We're building
+one for the Finnish business web — 155,000 companies — that probes everything
+daily and spends its capture budget where change actually happens, with a
+guaranteed maximum interval so nothing goes unwatched. It's queryable as a
+temporal graph rather than a URL lookup, it's tamper-evident, and it runs
+entirely offline. And because it's joined to the business registry, it produces
+something nobody has: a measured record of how a national business web actually
+changes over time.
+
+**One line.** A seismograph for the Finnish business web — continuous
+monitoring, adaptive capture, and an auditable bound on what we might have
+missed, where today's archives take one photograph a year.
+
+**Grant:** Today we photograph the web once a year.  This gives it a seismograph —
 continuous monitoring with auditable bounds on what we might have missed, at a
 cost we intend to measure rather than assert, with per-observation provenance and
 robots compliance recorded for every capture.
@@ -1730,6 +1827,7 @@ because it is the largest controllable line.
 | Canonical + deltas | ~5% of retained raw | ~0.1–0.2 TB/yr |
 | **Screenshots — 1 stage** | 200k × 150 KB × 365 | **~11 TB/yr** |
 | **Screenshots — 3 stages** | ×3 | **~33 TB/yr** |
+| — *with temporal video encoding (B.2)* | unmeasured; near-static pages should collapse hard | **potentially the largest single saving available — measure in Phase 0** |
 | Metadata — renders | 200k × 5 KB × 365 → columnar | ~15–40 GB/yr |
 | Metadata — probes | 1.70 × 10⁹ events/yr, realistic provenance record | **~0.2–1.7 TB/yr**, not 54 GB |
 

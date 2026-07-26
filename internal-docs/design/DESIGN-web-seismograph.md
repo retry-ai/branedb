@@ -2,7 +2,7 @@
 
 ### Adaptive Preservation of a Registry-Defined Web Cohort Under Bounded Observation Gaps
 
-## Design Document v0.8
+## Design Document v0.9
 
 **Date:** July 2026
 **Status:** Draft / Proposal
@@ -30,26 +30,23 @@
 > plan. **This document is the architecture and delivery spec**, written for
 > implementers; it assumes the argument rather than making it.
 
-**Changes in v0.8 (fifth review response — the deepest):** The claim is no
-longer a "theorem" and no longer about "semantic change." **The estimand is
-policy-dependent** (§0.2): the archive samples rather than observing a
-trajectory, so transition counts and volumes are properties of *the corpus as
-observed under policy π*, and adaptive sampling makes the measurement endogenous.
-The machine quantity is renamed **canonical transition** (§0.3). Storage
-expressions gain the **overhead terms** (keyframes, indexes, manifests,
-dictionaries) whose omission made the old claim look stronger than it was.
-Scheduler: **vector budgets** (the old scalar contradicted §0.1), sequential
-probe→render decisions, the objective renamed from "information gain" to
-**risk-weighted expected detected transition volume**, and horizon-aware
-feasibility. New **§13.5 observation design** — sentinel panel, exploration
-allocation, recorded propensities, IPW — without which every population estimate
-is biased. New **§13.6 comparator set** against adaptive-crawl prior art. Binary
-recorded/derived replaced by **four provenance classes**. Cost model **corrected**
-(screenshots were understated ~11×; probe metadata omitted entirely). Screenshot
-perceptual-skipping resolved as a contradiction with evidence classification.
-Competitive claims about HTTP Archive, WARC and the Finnish Web Archive
-corrected. Novelty bounded against named prior art. Phase 0 restructured into
-**five workstreams**.
+**Changes in v0.9 (sixth review response):** **Hypothesis (A) was refutable from
+its own definitions** and is restated in fixed-budget form (§0.0) — floor-only
+scheduling is render-minimal, so adaptivity is a claim about *allocative
+efficiency of surplus budget*, not about doing less work. Storage split into
+three distinct quantities — canonical change **magnitude**, **encoded** delta
+bytes, **physical** storage — so hypothesis (B) is empirical rather than
+definitional (§0.1). **Estimand tiers** added (§13.5): IPW cannot recover
+unobserved events, and floor renders are deterministic so positivity fails
+outright. Coverage split into **three gaps**, only the scheduled-attempt gap
+guaranteed (§0.7). Provenance schema repaired to **four orthogonal fields**.
+Integrity log now commits to **logical events, not physical projections** —
+recompaction must not look like tampering. DOM stages renamed to distinguish
+`response_bytes` / `parsed_dom` / `executed_dom`. Cost model rebuilt with
+**explicit screenshot stage counts**, making the single-rack claim conditional.
+Phase 0 system boundary frozen. Terminology and cross-reference pass.
+
+**Changes in v0.8:** Estimand made policy-indexed; semantic renamed canonical; randomized observation design; cost model corrected; competitive claims narrowed.
 
 **Changes in v0.7:** Theorem repaired after dimensional-validity failure; change volume replaced change rate; observability added; observer registry audited.
 
@@ -89,32 +86,52 @@ Instruments moved to appendices.
 
 > ### Adaptive-preservation hypothesis (not a theorem — nothing here is proved)
 >
-> **(A) Scheduling.** For a defined cohort, canonicalizer, resource-budget
-> vector and maximum-render-gap policy, an observation policy using
-> change-indicating signals can reduce **expected render work** relative to *the
-> best nonadaptive policy satisfying the same coverage constraints* — when those
-> signals carry predictive information and the floors leave allocative slack.
+> **(A) Scheduling — fixed-budget form.** Subject to **identical maximum-gap
+> constraints and the same resource-budget vector**, an adaptive observation
+> policy detects **greater risk-weighted transition utility** than the best
+> nonadaptive policy.
+> *Dual:* at a fixed detection-utility target, adaptive requires less render work
+> than the best nonadaptive policy reaching that target.
 >
-> **(B) Encoding.** On the resulting capture stream, change-relative canonical
-> encoding can reduce **canonical storage** relative to independently compressed
-> full canonical captures — when observed canonical transitions are sufficiently
-> sparse, *net of keyframe, index, manifest and dictionary overhead*.
+> **(B) Encoding.** Change-relative canonical encoding yields **lower total
+> physical storage** than strong snapshot baselines — conditional on measured
+> transition properties, and counting keyframes, indexes, dictionaries, manifests
+> and fragmentation.
 >
 > **Excluded from both.** Raw-evidence storage, probe traffic and metadata are
-> governed by raw-byte novelty and observation count. They are measured, not
-> bounded by change.
+> governed by raw-byte novelty and observation count.
 
-The two claims are deliberately separable: either can fail without the other.
 Design commitments: (A) §10, (B) §8, provenance discipline §3.
 
-> **Why this is no longer called a theorem.** Earlier drafts stated
-> "preservation cost is bounded by semantic change rate" as a design theorem.
-> Three things were wrong with it. The cost expression added bytes to
-> CPU-seconds. The quantity is not *semantic* but *canonical* (§0.3). And most
-> seriously, it is not a property of the corpus at all but of **the corpus as
-> observed under a policy** (§0.2) — which also made the storage claim close to
-> true-by-construction rather than an empirical scaling law. What remains is a
-> measurement study with a falsifiable hypothesis.
+### 0.0 Why (A) was restated — a refutation from definitions
+
+Versions up to v0.8 claimed adaptive scheduling *reduces render work* relative to
+the best nonadaptive policy with the same coverage guarantees. **This was false by
+construction and required no experiment to refute.**
+
+If the only service constraint is a maximum render gap, then *render each page
+exactly when its floor expires* is **render-minimal** — it performs the fewest
+renders compatible with the constraint. Any policy that honours the same floors
+and additionally reacts to signals performs **at least** as many renders, and in
+practice more.
+
+The corrected framing exposes the real mechanism. Floor cost is common to all
+compliant policies; the question is how the **surplus budget above the floor
+minimum** is allocated:
+
+| Policy | Surplus allocation | Detection |
+|---|---|---|
+| Floor-only | None; surplus unspent | Limited to floor cadence |
+| Nonadaptive + surplus | Uniform or fixed-prior | Better, undirected |
+| **Adaptive** | Steered by change-indicating signals | **The claim under test** |
+
+**Adaptivity is a claim about allocative efficiency, not about doing less work.**
+It is falsifiable in the obvious way: if cheap signals carry no predictive
+information, adaptive allocation performs no better than uniform allocation of
+the same surplus.
+
+> **Earlier drafts also over-promised on coverage.** "Hard guarantee" conflates
+> three distinct quantities — see §0.7.
 
 ### 0.1 Resource accounting
 
@@ -125,22 +142,40 @@ asymptotic claim.
 | Symbol | Meaning |
 |---|---|
 | `X_p(t)` | latent page state — **not continuously observable** |
-| `Y_{p,v}(t) = C_{v}(X_p(t))` | canonical state under canonicalizer `C_v` |
+| `Y_{p,v}(t) = C_{v,m,p,t}(X_p(t))` | canonical state under canonicalizer + mask + profile |
 | `τ_{p,0}, τ_{p,1}, …` | observation times **chosen by policy `π`** |
-| `V_{v,π}(T) = Σ_i ‖Δ(Y(τ_{p,i−1}), Y(τ_{p,i}))‖` | **observed** canonical transition volume |
+| `M_{v,π}(T)` | **canonical-state change magnitude** — encoder-independent (tree edit distance / changed-node count / token distance) |
+| `E^{enc}_{v,π}(T)` | **encoded delta bytes** under a specific versioned encoder `enc` |
+| `S_phys(T)` | **total physical storage** — encoded deltas *plus* keyframes, indexes, dictionaries, manifests, fragmentation |
 | `U(T)` | retained raw-byte novelty after dedup |
 | `P, F, A` | probe, floor-render and adaptive-render counts |
 
+**Three storage quantities, deliberately distinct.** Earlier drafts used a single
+`V` that silently meant both "how much the page changed" and "how many delta bytes
+we wrote," which made the storage claim nearly definitional — of course storage
+equals delta bytes plus overhead.
+
+- `M` characterizes **the corpus**: how much canonical state actually moves,
+  measured without reference to any encoder. This is the scientifically
+  interesting quantity and it is what Phase 0 reports.
+- `E^{enc}` characterizes **an encoder** applied to that corpus.
+- `S_phys` is **what the disks hold**, and is the only quantity a cost claim may
+  use.
+
+Hypothesis (B) is therefore empirical, not tautological: *does `S_phys` under
+change-relative encoding beat `S_phys` under strong snapshot baselines,
+conditional on measured `M`?* A corpus with large `M` may well answer no.
+
 ```
-Canonical storage  =  B_c + V_{v,π}(T) + h·|E_observed|      bytes
-                        + K(T)·s_keyframe + I(T) + D(T)
-Raw storage        =  B_r + Θ( U(T) )                        bytes
-Metadata storage   =  Θ( P + F + A )                         bytes
-Render compute     =  Θ( F + A )                             CPU-s
-Probe compute      =  Θ( P )                                 CPU-s
-Inference compute  =  Θ( |observed transitions| )            GPU-s
-Network            =  Θ( (F+A)·s_page + P·s_probe )          bytes
-Human review       =  Θ( |escalations| )                     hours
+Canonical storage  =  B_c + E^{enc}_{v,π}(T) + h·|E_observed|      bytes
+                        + K(T)·s_keyframe + I(T) + D(T) + frag
+Raw storage        =  B_r + Θ( U(T) )                              bytes
+Metadata storage   =  Θ( P + F + A )                               bytes
+Render compute     =  Θ( F + A )                                   CPU-s
+Probe compute      =  Θ( P )                                       CPU-s
+Inference compute  =  Θ( |observed transitions| )                  GPU-s
+Network            =  Θ( (F+A)·s_page + P·s_probe )                bytes
+Human review       =  Θ( |escalations| )                           hours
 ```
 
 The overhead terms are load-bearing, not decoration: `h` per-event framing,
@@ -233,6 +268,23 @@ re-measurability for periods a future canonicalizer would have seen differently.
 **Decision: retain raw at every render**, control it through render *count*
 (floor policy), and state plainly that raw storage is outside claim (B).
 
+### 0.7 Coverage: three gaps, only one of them guaranteed
+
+The design repeatedly called the maximum render interval a *hard guarantee* while
+elsewhere admitting blocks, timeouts, resource exhaustion and recorded coverage
+violations. Both cannot be true. Three quantities must be kept distinct:
+
+| Gap | Determined by | Guaranteed? |
+|---|---|---|
+| **Scheduled-attempt gap** | Policy alone | **Yes** — the only hard bound the system can offer |
+| **Successful-observation gap** | Capture success, target accessibility, blocks, timeouts, budget | No — bounded only under stated assumptions, and violations are recorded facts |
+| **Detection delay** | The above, plus transition persistence and probe visibility (§0.5) | No — **unbounded** for transient or probe-invisible transitions |
+
+A persistent, visible transition has bounded detection delay *conditional on
+successful capture*. A transient one has no bound at all. Public claims use the
+scheduled-attempt gap and state the conditionality; the other two are reported as
+measured distributions.
+
 ## 1. Problem Statement
 
 ### 1.1 The state of the art
@@ -297,20 +349,20 @@ model is an *estimator* evaluated against annotator ground truth (§13.4).
 
 ### The residual dependency, stated plainly
 
-`Λ_v` is model-independent but **not** canonicalizer-independent: an aggressive
+`M_{v,π}` is model-independent but **not** canonicalizer-independent: an aggressive
 canonicalizer suppresses more variation and reports a lower change rate. So the
 theorem is properly read as *"holds under `C_v`"*, and two consequences follow:
 
 - **Every reported change rate carries its canonicalizer version.** Comparing
-  `Λ_v` across versions is invalid without re-derivation.
+  `M` across canonicalizer versions is invalid without re-derivation.
 - **The raw tier is what makes `Λ` re-computable for a future `C_v′`** (§8).
   This is the strongest practical argument for never discarding raw bytes: it
-  keeps the theorem's central quantity re-measurable rather than frozen at
+  keeps the study's central quantity re-measurable rather than frozen at
   whatever the 2026 canonicalizer happened to suppress.
 
 An adversarial reading — "tune the canonicalizer until the numbers look good" —
 is answered by publishing `C_v` alongside results and reporting sensitivity of
-`Λ_v` to canonicalizer aggressiveness as part of experiment 3.
+`M_{v,π}` to canonicalizer aggressiveness as part of experiment 2.
 
 ## 1.5 What is novel, and what is integration
 
@@ -389,7 +441,10 @@ Every observation, from any instrument, has the same shape:
 {
   "subject":    "page:acme.fi/palvelut",
   "type":       "tls.certificate",
-  "class":      "recorded",
+  "provenance_class":  "received_evidence",
+  "retention_policy":  "immutable",
+  "derivation_status": "source",
+  "reproducibility_requirements": [],
   "value":      { "issuer": "…", "sans": ["acme.fi"], "not_after": "…" },
   "confidence": 0.99,
 
@@ -412,10 +467,16 @@ Every observation, from any instrument, has the same shape:
 }
 ```
 
-Five properties are carried by *every* fact, which is what lets the rest of the
-system stay simple:
+Every fact carries the same envelope, which is what lets the rest of the system
+stay simple:
 
-- **`class`** — `recorded` or `derived` (§3.2). Governs retention and trust.
+- **Provenance, as four orthogonal fields** rather than one overloaded enum
+  (§3.2). `provenance_class` says *what kind of thing this is*;
+  `retention_policy` says *how long we keep it*; `derivation_status` says
+  *whether we computed it*; `reproducibility_requirements` names the code,
+  oracle, runtime or environment needed to reproduce it. Collapsing preservation
+  status, epistemic status and derivation status into a single value was what
+  forced the earlier awkward `recorded-class content` hybrid.
 - **`confidence`** — **optional and calibrated, with method-specific semantics.**
   Exact protocol facts (a TLS version, a response header) carry none; an
   arbitrary `0.99` on them is worse than no field. Heuristic classifications
@@ -431,10 +492,10 @@ system stay simple:
   receipt** later binds the hash to a tree size, signed root, inclusion proof and
   witness (§9).
 - **Capture context** — `capture_id`, policy version, **the action taken and why**,
-  **selection probability** (required for unbiased population estimates, §13.5),
+  **selection probability** (required for design-based estimation, §13.5),
   vantage and capture profile, full environment, completion and error state,
-  manifest reference, access and retention class. Without the action reason and
-  propensity, the archive cannot later reconstruct why it looked when it did.
+  manifest reference, access class. Without the action reason and propensity, the
+  archive cannot later reconstruct why it looked when it did.
 
 ### 3.2 The recording rule, and the four provenance classes
 
@@ -782,12 +843,27 @@ tampering publicly detectable *without trusting the operator*. Note the irony
 that this design already consumes CT as a signal source while ignoring its
 architecture.
 
-**Construction.** Every stored object — content chunk, delta, metadata row
-group, appraisal — is hashed as a leaf. Each cycle publishes a **Merkle root**
-where it is widely witnessed (RFC 3161 timestamping, partner cross-signing, or
-a public log; no blockchain). **Inclusion proofs** verify a specific capture
-existed at a specific time; **consistency proofs** verify the log is
-append-only.
+**Construction — and what it commits to.** Earlier drafts made *every stored
+object* a leaf, including Parquet row groups and graph projections. **That was
+an architectural error.** Those are rebuildable physical projections: routine
+recompaction or a rebuilt read model produces different bytes for an unchanged
+logical archive, so normal maintenance would register as historical alteration.
+
+This is the CQRS structure of §5 applied to integrity — **commit to the event
+log, never to its projections:**
+
+| Committed as log leaves | Covered by operational manifests only |
+|---|---|
+| Capture events | Parquet files and row groups |
+| Received-evidence hashes | Graph read models, indexes |
+| Immutable logical metadata events | HNSW structures, caches |
+| Versioned derivation manifests | Compaction and rebuild artifacts |
+| Deletion and correction events | — |
+
+Each cycle publishes a **Merkle root** where it is widely witnessed (RFC 3161
+timestamping, partner cross-signing, or a public log; no blockchain).
+**Inclusion proofs** verify a specific capture existed at a specific time;
+**consistency proofs** verify the log is append-only.
 
 | Property | Consequence |
 |---|---|
@@ -942,7 +1018,7 @@ scheduling problem* awaits a proper literature review — and if it is not, the
 right move is to import the existing solution rather than reinvent it.
 
 **We do not solve this optimally.** §10.2 is a greedy heuristic that respects the
-constraints; whether a principled policy beats it materially is experiment 4.
+constraints; whether a principled policy beats it materially is experiment 3.
 
 ### 10.2 The implemented heuristic
 
@@ -1018,7 +1094,7 @@ Stated plainly, because it bounds every claim in this section:
 |---|---|
 | Rank and route — order thousands of daily changes so humans see the important ones first | Decide what is preserved. Capture and retention of `recorded` metadata never depend on it |
 | Label changes into a coarse taxonomy (§11.2) | Produce ground truth. Labels are `derived` and regenerable (§3.2) |
-| Escalate suspicious changes for human review and tighter scheduling (§10.1) | Confirm a compromise, or close one out |
+| Escalate suspicious changes for human review and tighter scheduling (§10.3) | Confirm a compromise, or close one out |
 | Draft cycle summaries for human editing | Publish unreviewed findings, ever (§12) |
 
 Its failure mode is therefore **a worse queue ordering**, not a corrupted
@@ -1112,9 +1188,9 @@ preserved is a record rather than a targeting database.
 | Metric | Why |
 |---|---|
 | **Bytes per observation** | Direct test of the thesis |
-| **Temporal resolution at fixed budget** | Observations/page/year per TB — the headline |
+| **Detected utility at fixed budget** | Risk-weighted detected transition utility per resource vector, vs. the §13.6 comparators — **the headline, and the direct test of (A)** |
 | **Redundancy attribution** | Savings from temporal vs. spatial vs. columnar, separately and combined — tests whether the axes are independent or double-counted |
-| **Fetch-to-novelty ratio** | Bytes fetched ÷ bits of semantic novelty — scheduler efficiency, and the politeness metric |
+| **Fetch-to-transition ratio** | Bytes fetched ÷ encoded transition bytes retained, reported per resource — scheduler efficiency and the politeness metric |
 | **Change recall vs. cadence** | What fraction of meaningful changes monthly/annual regimes **miss** |
 | **Appraisal precision/recall** | Machine vs. human archivist labels; skimmer subset reported separately |
 | **Replay fidelity** | Reconstructed vs. stored raw; and vs. Wayback replay of the same URL/date |
@@ -1128,7 +1204,7 @@ preserved is a record rather than a targeting database.
 | Content preserved & replayable | ✅ | partial | ❌ | ✅ | ✅ |
 | JS-rendered capture | partial | ❌ | ✅ | partial | ✅ + lifecycle |
 | Cohort definition | opportunistic | opportunistic | top-sites | national domain | registry-defined, coverage measured |
-| Temporal resolution | irregular | discontinuous | monthly | ~annual | **adaptive, daily** |
+| Observation regime | irregular | discontinuous | monthly | ~annual | **daily probing; adaptive renders; bounded scheduled-attempt gap** (§0.7) |
 | Temporal dedup | revisit only | ❌ | n/a | revisit only | ✅ delta chains |
 | **Spatial dedup** | ❌ | ❌ | n/a | ❌ | ✅ reference–variant |
 | Canonical transition detection | ❌ | ❌ | ❌ | ❌ | ✅ |
@@ -1143,48 +1219,48 @@ preserved is a record rather than a targeting database.
 ### 13.3 Experiments
 
 Eleven is too many to run at equal depth. They are tiered: **core** experiments
-gate the theorem and must be run properly; **supporting** experiments validate
+gate the hypotheses and must be run properly; **supporting** experiments validate
 individual mechanisms; **opportunistic** ones are cheap and rhetorically
 valuable but prove nothing structural. If resources compress, cut upward from
 the bottom.
 
-**Core — these gate the theorem (1, 3, 4):**
+**Core — these gate the hypotheses (1–3):**
 
 1. **Compression frontier** — re-encode N months as snapshots / WARC+revisit /
    CDC / temporal / temporal+spatial / +dictionaries. *The crossover curve is
-   Paper 1's headline figure.* Tests condition (b).
-3. **Change volume, novelty, and probe recall** — daily capture on a stratified
+   Paper 1's headline figure.* Tests hypothesis (B).
+2. **Transition magnitude, novelty, and probe recall** — daily capture on a stratified
    sample, subsampled to monthly and annual. Measures, *separately*:
    canonical change volume `V_v(T)`; raw-byte novelty `U(T)`; the distribution
    of delta magnitudes (not just counts); **probe recall `ρ` per change class**;
-   what each coarser cadence misses; and `Λ_v`'s sensitivity to canonicalizer
+   what each coarser cadence misses; and `M_{v,π}`'s sensitivity to canonicalizer
    aggressiveness across a family of `C_v`. *The single most important experiment
    in this document — it decides conditions 1 and 3 and constrains the form of
-   the theorem itself.*
-4. **Scheduler ablation** — fixed vs. probe-driven vs. learned vs. learned+floors,
+   the hypotheses themselves.*
+3. **Scheduler ablation** — fixed vs. probe-driven vs. learned vs. learned+floors,
    at equal request budget; report change recall, coverage, and requests per
-   captured change. Tests condition (a), and prices the floors.
+   detected utility at equal budget. **The direct test of hypothesis (A)**, and it prices the floors.
 
 **Supporting — validate mechanisms:**
 
-5. **Redundancy ablation** — each storage axis alone and combined, to attribute
+4. **Redundancy ablation** — each storage axis alone and combined, to attribute
    savings honestly and detect overlap. Decides the §8.1 gate.
-6. **Appraisal agreement** — against the annotation protocol in §13.4; ablate
+5. **Appraisal agreement** — against the annotation protocol in §13.4; ablate
    thinking mode, graph context, template reference.
-7. **Replay round-trip** — reconstruct k historical versions from
+6. **Replay round-trip** — reconstruct k historical versions from
    reference+variant+deltas, byte-compare against raw, report failure taxonomy.
-8. **Integrity cost** — proof sizes, verification latency; adversarial test
+7. **Integrity cost** — proof sizes, verification latency; adversarial test
    attempting an undetected retroactive edit.
 
 **Opportunistic — cheap, high rhetorical value, structurally unimportant:**
 
-9. **Query battery** — ~30 real analyst questions scored answerable / partial /
+8. **Query battery** — ~30 real analyst questions scored answerable / partial /
    not for each incumbent.
-10. **Offline analytics benchmark** — corpus-wide aggregates on DuckDB+Parquet,
+9. **Offline analytics benchmark** — corpus-wide aggregates on DuckDB+Parquet,
     single machine, vs. the warehouse-shaped alternative.
-11. **Security case study** — known Finnish incidents: would the pipeline have
+10. **Security case study** — known Finnish incidents: would the pipeline have
     caught them, how early?
-12. **Finnish NLP eval** — embedding and appraisal quality vs. English baseline,
+11. **Finnish NLP eval** — embedding and appraisal quality vs. English baseline,
     gap reported honestly. *(Blocks nothing structural, but blocks Paper 3.)*
 
 ### 13.4 Annotation protocol
@@ -1247,7 +1323,7 @@ Required, and standing up **before** the adaptive policy is trusted:
 
 Comparing against "daily full snapshots" is dramatic and unfair — it does not
 hold service constant. **The fair comparator is the best nonadaptive policy with
-the same risk-class maximum gaps.** The ablation (experiment 4) runs, at
+the same risk-class maximum gaps.** The ablation (experiment 3) runs, at
 identical resource *vectors* and identical gap guarantees:
 
 | Policy | Role |
@@ -1267,7 +1343,7 @@ only uniform cadence demonstrates nothing.
 
 | # | Venue | Working title | Contribution |
 |---|---|---|---|
-| **1** | VLDB / JCDL / WebSci | *Event-Sourced Web Archiving: Preservation Cost as a Function of Semantic Change* | **The theorem, the scheduler, and the measurement of `Λ_v`. Nothing else.** Storage is enabling infrastructure, reported as evidence for condition (b); appraisal, transparency logs, Finnish NLP, fingerprinting and the product surface are all **out of scope** and belong to Papers 2–4. A reader should finish able to state the theorem, its two failure conditions, and whether `.fi` satisfies them. |
+| **1** | VLDB / JCDL / WebSci | *Adaptive Observation and Change-Relative Storage for a Registry-Defined Web Cohort* | **Hypotheses (A) and (B), the scheduler, and the measurement of `M_{v,π}`. Nothing else.** Storage is enabling infrastructure, reported as evidence for condition (b); appraisal, transparency logs, Finnish NLP, fingerprinting and the product surface are all **out of scope** and belong to Papers 2–4. A reader should finish able to state both hypotheses, their failure conditions, and whether the cohort satisfies them. |
 | **2** | NeurIPS D&B | *FIN-WEB-Δ: A Fine-Grained Temporal Web Change Corpus with Appraisal Labels* | The gold standard the semantic-change community says it lacks: fine temporal resolution, human-verified labels, multi-modal, a registry-defined national cohort with measured coverage, PRH ground-truth business events. Distributed as Parquet. |
 | **3** | SIGIR / TPDL / IIPC | *Machine-Assisted Archival Appraisal* | Can a consumer-GPU local model match human archivists on meaningful-change judgments? Framed in archival science's own vocabulary. **Highest empirical risk** — its result is bounded by annotation quality (§13.4), not by model capability. |
 | **4** | IIPC / iPRES / security | *Verifiable Web Archives: Transparency Logs for Tamper-Evident Preservation* | CT-style logs for archival storage: construction, overhead, the erasure tension. Small, self-contained, addresses a gap **every** web archive shares. Lowest-risk paper here — the construction is proven elsewhere, so only the application and its costs are novel. |
@@ -1284,7 +1360,7 @@ trajectory predicts business distress (testable against PRH).
 | Replay fidelity for JS-heavy sites | Field-wide hard problem; lifecycle capture improves it, doesn't solve it — scope honestly |
 | Reference–variant adds a reconstruction dependency | Gated behind a Phase-1 go/no-go (§8.1); if adopted, replicate references aggressively, hash-verify, version as provenance |
 | **Compute, not storage, may bind temporal resolution** | Appendix F sizes it; Phase 0 measures render and inference cost per page before Phase 2 commits to a cadence |
-| **Scheduler under-observes quiet compromises** | Risk floors as a hard bound, persistent risk escalation, randomized re-baselining (§10.1) |
+| **Scheduler under-observes quiet compromises** | Risk floors as a hard bound, persistent risk escalation, randomized re-baselining (§10.3) |
 | Churn masks are adversarially gameable | Random re-baselining; mask volatility monitored as signal |
 | Anti-bot blocking of archival crawlers | Politeness by construction; contactable UA; institutional legitimacy |
 | Fingerprint bias (hardened sites unfingerprintable) | Confidence scores; `unknown ≠ safe`; report coverage in every statistic |
@@ -1306,9 +1382,27 @@ transparency roots for maximum witness value without third-party dependency.
 
 ## 16. Roadmap
 
+**Phase 0 system boundary is frozen.** The scheduler cannot be evaluated until
+page identity, capture instruments, canonicalization, the sentinel panel, cost
+models and legal clearance all exist — so everything not on that critical path is
+**excluded from the gating build**:
+
+| In the Phase 0 system | Deferred until (A) and (B) survive |
+|---|---|
+| Registry and domain sampling | Spatial reference–variant encoding |
+| Deterministic + naturalistic capture profiles | Behavioural (T2) probing |
+| `response_bytes` + one canonical representation | Appraisal models and triage |
+| Sentinel panel and exploration design | Temporal graph / RAG surface |
+| 2–3 scheduler baselines | CVE joins and vulnerability inference |
+| Snapshot / CDC / temporal-delta storage comparison | Public transparency witnessing and proof APIs |
+| Immutable event manifests | Product surfaces |
+
+Deferring these is not a judgement on their value — it is that each adds
+dependencies to a critical path that already spans six areas.
+
 | Phase | Scope | Gate |
 |---|---|---|
-| **0** | **Estimand-revision phase — five workstreams, not a site count.** (1) *Cohort and coverage audit*: sample from the 309,714-company PRH population; estimate P(findable domain), join accuracy, P(live site), capture availability, pages discoverable, and sector/size bias in each — producing a population-flow diagram and inclusion weights. (2) *Dense sentinel study*: stratified panel observed **independently of predictions**, plus a high-frequency subpanel; measures persistence, `A→B→A` reversions, probe recall by change class, conditional-GET body-return distribution, mask failures, lifecycle-stage marginal value, p50/p95/p99 costs. **Sample size by power analysis after an instrumentation pilot — not 100 sites because it is convenient.** (3) *Randomized policy trial*: site-level randomization across the §13.6 comparator set at constant resource vector and identical gap guarantees. (4) *Storage frontier on one common capture stream*, including keyframe/index/manifest/dictionary overhead, reconstruction latency and corruption blast radius. (5) *Governance and integrity from the start*: legal and ethics review preceding behavioural probing and vulnerability inference; internal append-only commitments running during the sentinel study | **Expect the hypothesis to be reformulated, not merely confirmed.** Deliverables are the population-flow diagram, the persistence and recall distributions, an unbiased estimate of `V_{v,π}` with propensity weights, and measured cost distributions replacing Appendix F |
+| **0** | **Estimand-revision phase — five workstreams, not a site count.** (1) *Cohort and coverage audit*: sample from the 309,714-company PRH population; estimate P(findable domain), join accuracy, P(live site), capture availability, pages discoverable, and sector/size bias in each — producing a population-flow diagram and inclusion weights. (2) *Dense sentinel study*: stratified panel observed **independently of predictions**, plus a high-frequency subpanel; measures persistence, `A→B→A` reversions, probe recall by change class, conditional-GET body-return distribution, mask failures, lifecycle-stage marginal value, p50/p95/p99 costs. **Sample size by power analysis after an instrumentation pilot — not 100 sites because it is convenient.** (3) *Randomized policy trial*: site-level randomization across the §13.6 comparator set at constant resource vector and identical gap guarantees. (4) *Storage frontier on one common capture stream*, including keyframe/index/manifest/dictionary overhead, reconstruction latency and corruption blast radius. (5) *Governance and integrity from the start*: legal and ethics review preceding behavioural probing and vulnerability inference; internal append-only commitments running during the sentinel study | **Expect the hypothesis to be reformulated, not merely confirmed.** Deliverables are the population-flow diagram, the persistence and recall distributions, an design-estimable quantities on the sentinel panel, plus model-assisted latent estimates with stated sensitivity (§13.5), and measured cost distributions replacing Appendix F |
 | **1** | Observer registry, metadata schema v1 frozen, columnar mirror, provenance end-to-end; spatial clustering experiment | Schema stable enough to commit to; **§8.1 go/no-go on reference–variant encoding** |
 | **2** | Pilot corpus 155k: registry join, full graph, reference–variant at scale | Storage frontier measured for real |
 | **3** | Scheduler, sketches, tiered capture, appraisal, cycle reports | Scheduler + redundancy ablations |
@@ -1419,22 +1513,23 @@ tractable. Vision via Gemma 4 for screenshot diffing.
 
 ## Appendix C — Pitches
 
-**Grant:** Today we photograph the web once a year. This gives it a seismograph
-— a continuous, appraised, verifiable record of every meaningful tremor, at a
-fraction of the cost, built so the archived can consent and the archive can
-answer questions.
+**Grant:** Today we photograph the web once a year. This gives it a seismograph —
+continuous monitoring with auditable bounds on what we might have missed, at a
+cost we intend to measure rather than assert, built so the archived can consent
+and the archive can answer questions.
 
 **Academic:** A measurement and systems study of how much adaptive observation
 and change-relative encoding reduce the cost of preserving a defined web cohort,
 while maintaining explicit, auditable bounds on observation gaps.
 
-**Customer:** We know what every Finnish company's website said, ran and exposed
-— every day, not every year. And we can prove we didn't change the record.
+**Customer:** Continuous monitoring of the Finnish business web with bounded,
+auditable observation gaps — and a tamper-evident record of what we committed to,
+and when.
 
 **Institution:** The same capture that preserves the page records how it was
 served, what it was built from and how well it worked — none of which is
-recoverable if you don't record it today — and every byte of it is
-tamper-evident.
+recoverable if you don't record it today — and the archive commits to its own
+history in a witnessed, append-only log.
 
 ## Appendix D — Related work
 
@@ -1504,7 +1599,7 @@ pages materially change per day · full Lighthouse on every render.
 
 > **The floors cost more renders than the change prediction does.** They are the
 > dominant budget line, which makes floor *policy* — not model accuracy — the
-> main cost lever. This is the right trade (§10.1), but it must be priced
+> main cost lever. This is the right trade (§10.3), but it must be priced
 > deliberately rather than treated as slack.
 
 ### F.3 Inference
@@ -1519,44 +1614,52 @@ pages materially change per day · full Lighthouse on every render.
 **The delta-scoped vs. document-scoped row is the 10× in §11.3.** It is the
 single largest architectural lever on inference cost.
 
-### F.4 Storage per year — corrected
+### F.4 Storage per year — with explicit stage counts
 
-External audit found the previous version understated two lines badly. Corrected,
-with the arithmetic shown:
+The previous revision fixed a ~11× screenshot understatement but left a new
+inconsistency: it costed **one** screenshot per render while the architecture
+proposes captures at several lifecycle stages. Stage count is now explicit,
+because it is the largest controllable line.
 
 | Component | Arithmetic | Estimate |
 |---|---|---|
-| Bytes **fetched** | 200k × 2 MB × 365 | **~146 TB/yr** (transferred, not retained) |
-| Raw evidence **retained** | 200k × 600 KB × 365 | **~44 TB/yr** before dedup |
-| — after chunk dedup | assumed 10–20× | ~2–4 TB/yr **(assumption, must be measured)** |
+| Bytes **fetched** | 200k × 2 MB × 365 | ~146 TB/yr transferred |
+| Raw evidence **retained** | 200k × 600 KB × 365 | ~44 TB/yr before dedup |
+| — after chunk dedup *(assumed 10–20×, unmeasured)* | | ~2–4 TB/yr |
 | Canonical + deltas | ~5% of retained raw | ~0.1–0.2 TB/yr |
-| **Screenshots** | 200k × 150 KB × 365 × *stages* | **~11 TB/yr for one image per render** — was previously stated as ~1 TB/yr, which is wrong by ~11× |
-| Metadata — renders | 200k × 5 KB × 365 | ~0.4 TB/yr JSON → ~15–40 GB columnar |
-| **Metadata — probes** | 4.65M/day = **1.70 billion events/yr**; even 32 B/event | **~54 GB/yr minimum** — previously omitted entirely |
-| **Total** | | **~13–18 TB/yr** as designed |
+| **Screenshots — 1 stage** | 200k × 150 KB × 365 | **~11 TB/yr** |
+| **Screenshots — 3 stages** | ×3 | **~33 TB/yr** |
+| Metadata — renders | 200k × 5 KB × 365 → columnar | ~15–40 GB/yr |
+| Metadata — probes | 1.70 × 10⁹ events/yr, realistic provenance record | **~0.2–1.7 TB/yr**, not 54 GB |
 
-Two corrections change the picture materially:
+| Configuration | Total | Footprint verdict |
+|---|---|---|
+| 1 screenshot stage, probe-event suppression | **~14–18 TB/yr** | One rack holds a few years |
+| 3 screenshot stages, full probe records | **~37–43 TB/yr** | **Single-rack claim fails** past year one with replication |
 
-- **Screenshots dominate everything except raw evidence.** Reaching the earlier
-  ~1 TB/yr figure would require eliminating ~91% of screenshots — and the
-  multi-stage lifecycle (§6.3) means the honest figure counts *several* images
-  per render, not one.
-- **Probe metadata is not a rounding error.** 1.7 billion events per year is a
-  physical-schema design problem in its own right; the columnar estimate needs a
-  benchmark, and probe-event suppression (store only transitions, not every
-  negative probe) is likely required.
+**The single-rack framing is therefore conditional, not a property.** It holds
+only under an explicitly reduced capture policy — one screenshot stage, probe-event
+suppression storing transitions rather than every negative probe. Those are
+legitimate choices, but they must be *stated as reductions in what is preserved*,
+not assumed silently.
 
-**Open assumptions flagged for measurement, not to be quoted as results:**
-`600 KB` retained out of `2 MB` fetched needs justification (why is 70%
-discarded, and is discarding it consistent with class-1 evidence?); the 10–20×
-dedup ratio is unmeasured; `1 KB` per probe assumes conditional GETs return `304`,
-whereas absent or ignored validators return full bodies — this must be measured
-as a *distribution*; and `35 CPU-s` per render leaves no allowance for retries,
-browser startup variance, pathological sites or peak scheduling.
+**Assumptions still load-bearing and unmeasured** — quotable as sensitivity
+placeholders only:
 
-**Lighthouse cadence.** Running a full Lighthouse audit on every render conflicts
-with "one pass, many observers" — it is an additional, stochastic, audited page
-load. It likely needs its own cadence, decoupled from the render schedule.
+- **600 KB retained of 2 MB fetched.** Discarding 70% sits awkwardly with the
+  rule to preserve received source evidence (§3.2, class 1). Either the retention
+  rule or the number is wrong; Phase 0 must resolve which.
+- **10–20× dedup ratio** — assumed, never measured.
+- **1 KB per probe** — assumes `304` responses. Absent, ignored or changed
+  validators return full bodies; must be measured as a *distribution*.
+- **35 CPU-s per render** — no allowance for retries, timeouts, browser startup
+  variance, pathological sites or peak scheduling.
+- **Probe metadata at 32 B/event** was unrealistically small; a complete
+  provenance record (§3.1) is far larger, hence the corrected range above.
+
+**Lighthouse needs its own cadence.** It is an additional, stochastic, audited
+page load — not a free rider on the original render, and treating it as one
+contradicts "one pass, many observers." Decouple it from the render schedule.
 
 ### F.4.1 The screenshot contradiction
 
@@ -1645,7 +1748,7 @@ dual-use data. It therefore has adversaries of its own.
 
 | # | Adversary | Goal | Mitigation |
 |---|---|---|---|
-| 1 | **Attacker on a compromised site** | Keep the skimmer unobserved | Risk floors (§10.1) defeat the quiet-persistence strategy; realistic browser fingerprint and vantage diversity defeat headless detection; T2 behavioural probes catch interaction-triggered payloads; random mask re-baselining defeats hiding inside volatile regions |
+| 1 | **Attacker on a compromised site** | Keep the skimmer unobserved | Risk floors (§10.3) defeat the quiet-persistence strategy; realistic browser fingerprint and vantage diversity defeat headless detection; T2 behavioural probes catch interaction-triggered payloads; random mask re-baselining defeats hiding inside volatile regions |
 | 2 | **Site operator cloaking** | Present a different record to the archive than to users | Vary vantage points and UA; cross-check against independent observers (CT logs, DNS, third-party origins); record vantage in provenance so divergence is at least *attributable* |
 | 3 | **Hostile network position** (MITM, compromised CDN) | Feed us different bytes | TLS chain is `recorded` (§3) precisely for this; cross-vantage sampling; CT log cross-check |
 | 4 | **Supply chain on our observers** — poisoned fingerprint signatures, compromised CVE oracle, malicious dependency in the capture stack | Corrupt metadata at scale | **The nastiest case: the transparency log does not help, because we would faithfully record poisoned data.** Mitigate by pinning and reviewing observer versions, recording oracle snapshots, reproducible builds, and — critically — the fact that `derived` metadata is regenerable, so a poisoned run can be re-derived clean once detected |
@@ -1653,7 +1756,7 @@ dual-use data. It therefore has adversaries of its own.
 | 6 | **Consumer of our output** | Use the archive as a targeting database | Access tiers and aggregate-only publication (§12) |
 | 7 | **Crawler traps** — zip bombs, infinite URL spaces, decompression bombs, huge media | Exhaust our resources | Fetch size caps (Common Crawl's truncation exists for exactly this), per-site page and time budgets, URL-space heuristics |
 | 8 | **Malicious content executing in our infrastructure** | Pivot from the capture fleet into us | We run untrusted JavaScript ~200k times/day: sandboxed ephemeral containers, no credentials in the capture environment, restricted egress, **every capture worker treated as compromised by default** |
-| 9 | **Coercive erasure demand** | Remove inconvenient records | Erasure as a recorded, provable event (§9.3); jurisdictional planning; legal review before Phase 4 |
+| 9 | **Coercive erasure demand** | Remove inconvenient records | Erasure as a recorded, provable event (§9); jurisdictional planning; legal review before Phase 4 |
 
 **Residual risk we accept:** a sufficiently resourced adversary who cloaks
 perfectly to all our vantage points is undetectable by us alone. Cross-archive

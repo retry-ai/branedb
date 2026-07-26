@@ -2,7 +2,7 @@
 
 ### The Web Seismograph — thesis summary
 
-**Version 0.3 · July 2026 · ~15 minute read**
+**Version 0.4 · July 2026 · ~15 minute read**
 
 > Companion to [`DESIGN-web-seismograph.md`](./DESIGN-web-seismograph.md), the
 > full architecture and delivery spec. **This document is the argument.** It
@@ -47,27 +47,50 @@ harvesting is not a choice but arithmetic.
 
 ## 2. The hypothesis
 
-Two claims, deliberately separable so that one can fail without the other.
-
-> **(A) Scheduling.** For a defined cohort, canonicalizer, resource-budget
-> vector and maximum-render-gap policy, an observation policy using
-> change-indicating signals can reduce **expected render work** relative to *the
-> best nonadaptive policy satisfying the same coverage constraints* — when those
-> signals carry predictive information and the floors leave allocative slack.
+> **(A) Scheduling — fixed-budget form.** Subject to **identical maximum-gap
+> constraints and the same resource-budget vector**, an adaptive observation
+> policy detects **greater risk-weighted transition utility** than the best
+> nonadaptive policy.
+>
+> *Dual (fixed-utility) form:* subject to identical gap constraints and a
+> pre-specified detection-utility target, an adaptive policy requires less render
+> work than the best nonadaptive policy reaching the same target.
 
 > **(B) Encoding.** On the resulting capture stream, change-relative canonical
-> encoding can reduce **canonical storage** relative to independently compressed
-> full canonical captures — when observed canonical transitions are sufficiently
-> sparse, *net of keyframe, index, manifest and dictionary overhead*.
+> encoding yields **lower total physical storage** than strong snapshot
+> baselines — conditional on measured transition properties, and counting
+> keyframes, indexes, dictionaries, manifests and fragmentation.
 
-> **Excluded from both.** Raw-evidence storage, probe traffic and metadata remain
+> **Excluded from both.** Raw-evidence storage, probe traffic and metadata are
 > governed by raw-byte novelty and observation count. They are measured, not
 > bounded by change.
 
-Note what changed. The comparator in (A) is no longer "daily full snapshots" —
-that is dramatic but does not hold service constant. It is the **best
-nonadaptive policy offering the same maximum-gap guarantees**. The resulting
-factor is smaller and defensible.
+### Why (A) had to be restated
+
+Earlier drafts claimed adaptive scheduling *reduces render work* relative to the
+best nonadaptive policy with the same coverage guarantees. **That is false by
+construction.** If the only service constraint is a maximum render gap, the
+cheapest valid nonadaptive policy is *render each page exactly when its floor
+expires* — which is render-minimal by definition. Any policy that also honours
+the floors and additionally reacts to signals can only perform **more** renders,
+never fewer.
+
+The claim was refutable from its own definitions, without running anything.
+
+The corrected framing makes the actual mechanism visible. Both policies must
+satisfy the floors, so floor cost is common. The real question is how to allocate
+the **surplus budget above that floor minimum**:
+
+| Policy | Allocation of surplus |
+|---|---|
+| Floor-only | None — surplus unspent, detection limited to floor cadence |
+| Nonadaptive with surplus | Uniform or fixed-prior extra renders |
+| **Adaptive** | Extra renders steered by change-indicating signals |
+
+So adaptivity is a claim about **allocative efficiency of surplus budget**, not
+about doing less work. That is exactly what the randomized trial measures, and it
+is falsifiable: if cheap signals carry no predictive information, adaptive
+allocation performs no better than uniform allocation of the same surplus.
 
 ## 3. The quantity is policy-dependent — and that is the hardest problem here
 
@@ -86,17 +109,33 @@ volume under canonicalizer `C_v` and observation policy `π`. Every quantity in
 this program carries both subscripts, and any claim to have measured a corpus
 property without them is false.
 
-**This is why the evaluation needs a randomized observation design, not merely a
-careful one.** A stratified **sentinel panel** rendered on a fixed high-frequency
-schedule *independent of predictions*, a known random exploration fraction, and
-recorded selection probabilities for every action, so population estimates can be
-recovered by inverse-probability weighting rather than assumed. A dense subpanel
-estimates how long changes persist; synthetic canaries with known onset and
-duration measure detection directly.
+**This is why the evaluation needs a randomized observation design.** But
+randomization plus inverse-probability weighting is **necessary and not
+sufficient**, and earlier drafts implied otherwise. IPW corrects unequal
+*selection* when the outcome is observable once selected. It cannot reconstruct
+an event that occurred and reverted between observations, and it does not by
+itself handle interval censoring, merged transitions, duration-dependent
+detection, panel discovery and survivorship, or failed and blocked captures.
 
-And a daily reference panel is **not ground truth** — it is a daily-observed
-reference. "Monthly crawling misses X%" can only ever mean "X% of transitions
-observed by the daily reference," unless persistence is independently estimated.
+There is also a hard technical limit: **floor renders are deterministic**, so
+their selection probability is 0 or 1. Positivity fails, and design-based
+weighting is simply invalid for floor-driven observations. Only the randomized
+exploration fraction and the sentinel panel support design-based inference at
+all.
+
+Estimands must therefore be separated by what the observation process can
+actually support:
+
+| Tier | Examples | Method | Status |
+|---|---|---|---|
+| **Design-estimable** | Outcomes on the randomized sentinel panel; exploration-fraction quantities | Design-based weighting | Defensible as population estimates |
+| **Model-assisted latent** | Transient-event incidence; true transition count behind merged observations | Interval-censored duration models, calibrated by canaries | Model-dependent; report sensitivity, never as fact |
+| **Policy-relative descriptive** | `V_{v,π}(T)` itself | Direct measurement | **Not a corpus property.** Comparable only across identical `π` |
+
+A daily reference panel is **not ground truth** — it is a daily-observed
+reference. "Monthly crawling misses X%" can only mean "X% of transitions observed
+by the daily reference," and absolute statements require the model-assisted tier
+with its uncertainty attached.
 
 **Related limit:** a change invisible to cheap signals, or shorter-lived than
 the render gap, may never be observed at all — and the archive cannot know it
@@ -106,12 +145,22 @@ sampling, not of our implementation.
 
 ## 4. What follows
 
-**Adaptive observation under hard coverage floors.** Every page has a guaranteed
-maximum interval between full renders, by risk class. The scheduler may make
-observation *more* frequent, never less. Without that constraint the system is a
-cache-refresh optimizer rather than an archive — and it would systematically
-stop observing exactly the profile that matters most: a site compromised once,
-then quiet.
+**Adaptive observation under coverage floors.** Every page has a bounded interval
+between full renders, by risk class; the scheduler may make observation *more*
+frequent, never less. Without that constraint the system is a cache-refresh
+optimizer rather than an archive — it would stop observing exactly the profile
+that matters most: a site compromised once, then quiet.
+
+**But "guarantee" is too strong, and three different gaps must not be conflated:**
+
+| Gap | Controlled by | Guaranteed? |
+|---|---|---|
+| **Scheduled-attempt gap** | The policy alone | **Yes** — this is the only hard bound |
+| **Successful-observation gap** | Capture success, target accessibility, blocks, timeouts | No — bounded only under stated assumptions |
+| **Detection delay** | The above, plus transition persistence and probe visibility | No — unbounded for transient or probe-invisible transitions |
+
+A persistent, visible transition has a bounded detection delay *conditional on
+successful capture*. A transient one has no such bound at all.
 
 **Change-relative canonical encoding**, with canonicalization producing two
 channels rather than one: a *stable-analysis* channel where known churn is

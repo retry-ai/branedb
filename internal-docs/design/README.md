@@ -52,7 +52,7 @@ research-paper-outline.md (academic paper)
 | semantic-git-branehub.md | - | Draft |
 | memory-optimization.md | - | Draft |
 | THESIS-web-seismograph.md | 0.7 | Draft |
-| DESIGN-web-seismograph.md | 0.14 | Draft |
+| DESIGN-web-seismograph.md | 0.15 | Draft |
 
 ## Contributing
 

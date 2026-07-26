@@ -2,7 +2,7 @@
 
 ### A method for adaptive web preservation — and its first controlled measurement
 
-## Design Document v0.14
+## Design Document v0.15
 
 **Date:** July 2026
 **Status:** Draft / Proposal
@@ -37,6 +37,15 @@
 > a ~15-minute statement of the claim, its failure conditions, and the evidence
 > plan. **This document is the architecture and delivery spec**, written for
 > implementers; it assumes the argument rather than making it.
+
+**Changes in v0.15:** Comparison restructured from **deployment-vs-deployment to
+design-vs-design**. The previous table set a 155k validation cohort against
+production systems' operating scale, which is a category error — scale is a
+property of a deployment, not an architecture. Now split into what each
+architecture can *express* (deployment-independent), a **scaling profile where
+our design is the weaker one**, and deployment status kept separate. States the
+central architectural trade plainly: per-page guarantees and queryability are
+bought with per-page state, and that state is what caps scale.
 
 **Changes in v0.14:** Comparison table re-audited after the cadence correction.
 It had been comparing operating systems to an unbuilt specification cell-for-cell;
@@ -1313,57 +1322,87 @@ shape and should be decided early rather than discovered late.
 | **Proof overhead** | Log growth, proof size, verification latency |
 | **Join accuracy** | `company -owns-> domain` — gates every business-facing claim |
 
-### 13.2 Head-to-head
+### 13.2 Architectural comparison
 
-**Read the last column as "designed," not "delivered."** Every incumbent below is
-an operating system with years of production history; the Seismograph column is a
-specification with nothing built. Comparing them cell-for-cell as though they were
-peers would be the exact overclaiming this document has had to correct three
-times already, so status is marked explicitly: **✅ operating · ◐ partial ·
-□ designed, not built · ⚠ gated on an experiment.**
+**Compare designs to designs.** Earlier versions of this table set our 155k-site
+validation cohort against Wayback's ~10¹² captures, which is a category error:
+scale is a property of a *deployment*, not of an *architecture*. Wayback's design
+run on 155k sites would produce 155k sites' worth of captures; the interesting
+questions are what each architecture can **express**, and how each **scales** —
+and the second cuts against us.
 
-| | Wayback | Common Crawl | HTTP Archive | National FWA | **Seismograph** |
+#### What each architecture can express
+
+Deployment-independent. A ❌ here means the design has no way to represent the
+property, not that a particular operator has not got round to it.
+
+| Capability | Wayback (WARC + CDX) | Common Crawl (batch corpus) | HTTP Archive (batch + warehouse) | Legal deposit (uniform sweep) | **Seismograph** |
 |---|---|---|---|---|---|
-| Scale | ✅ ~10¹² captures | ✅ web-scale | ✅ 15M+ sites | ✅ ~600k `.fi` sites | □ 155k-site cohort |
-| Content preserved & replayable | ✅ **best in class** | ◐ truncated | ◐ bodies + traces retained, not replay-operated | ✅ | □ |
-| JS-rendered capture | ◐ | ❌ | ✅ | ◐ | □ + lifecycle stages |
-| Cohort definition | opportunistic | opportunistic | top-sites sample | national domain | □ registry-defined, coverage measured |
-| Capture allocation | ✅ **adaptive, by popularity/seeding** | crawl cycles | fixed monthly | uniform annual sweep | □ **adaptive, by observed change** |
-| **Stated per-page observation bound** | ❌ | ❌ | ❌ (fixed cadence ≠ per-page guarantee) | ◐ implicit annual | □ **explicit, per risk class** |
-| Search beyond URL lookup | ◐ homepage-level site search | ❌ | ✅ SQL, warehouse | ❌ | □ graph + semantic, offline |
-| Temporal dedup | ◐ revisit records | ❌ | n/a | ◐ revisit records | □ delta chains |
-| Spatial dedup | ❌ | ❌ | n/a | ❌ | ⚠ gated (§8.1) |
-| Canonical transition detection | ❌ | ❌ | ❌ | ❌ | □ |
-| Disappearance modelled | ❌ | ❌ | ❌ | ❌ | □ ghosts |
-| Serving posture as queryable facts | incidental | ❌ | ◐ headers | incidental | □ first-class |
-| Bitemporal provenance | ❌ | ❌ | ❌ | ❌ | □ |
-| Tamper-evidence | ❌ | ❌ | ❌ | ❌ | ⚠ internal Phase 0, witnessed Phase 4 |
-| Registry / entity join | ❌ | ❌ | ❌ | ❌ | □ |
-| Sovereign / offline operation | ❌ | ❌ | ❌ | ✅ | □ |
+| Replay a URL at a time | ✅ | ◐ | ◐ | ✅ | ✅ |
+| Capture allocated by **popularity/seeding** | ✅ | — | — | — | ✅ (as a prior) |
+| Capture allocated by **observed change** | ❌ | ❌ | ❌ | ❌ | ✅ |
+| **Stated per-page observation bound** | ❌ no representation for it | ❌ | ❌ fixed cadence ≠ per-page guarantee | ◐ implicit, uniform | ✅ per risk class |
+| Record **why** a capture happened (policy, propensity) | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Record a **coverage failure** as a first-class fact | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Query by entity/relationship, not URL | ❌ | ❌ | ✅ SQL | ❌ | ✅ graph |
+| Model **disappearance** | ❌ | ❌ | ❌ | ❌ | ✅ ghosts |
+| Bitemporal facts (knew vs. was true) | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Change-relative storage | ◐ revisit records only | ❌ | n/a | ◐ revisit records | ✅ delta chains |
+| Cross-object (spatial) dedup | ◐ expressible in WARC 1.1, unsupported in practice | ❌ | n/a | ◐ same | ⚠ gated |
+| Routine tamper-evidence | ❌ | ❌ | ❌ | ❌ | ⚠ Phase 0 internal / Phase 4 witnessed |
+| External entity join (registry) | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Operate fully offline | ❌ | ❌ | ❌ | ✅ | ✅ |
 
-### 13.2.1 Honest positioning
+#### 13.2.1 Scaling profile — where our design is the weaker one
 
-**We do not beat any incumbent at what it does.** Wayback is better at scale,
-coverage and replay than this will ever be, and its popularity-driven cadence
-often produces *denser* coverage of prominent sites than our floors would. HTTP
-Archive measures two orders of magnitude more sites. The Finnish Web Archive
-covers ~600k `.fi` sites against our 155k business subset, with legal-deposit
-standing we do not have.
+The capability table flatters us, so state the counterweight plainly.
 
-**The differentiation is a small number of rows, and it is real:**
+| Design | Per-page state carried | Scaling consequence |
+|---|---|---|
+| **Wayback** | Essentially none. A capture is a WARC record; the index is a sorted `(url, date, pointer)` tuple | **Scales to ~10¹² captures.** The architecture is cheap per page precisely *because* it declines to model per-page policy, guarantees or relationships |
+| **Common Crawl** | None | Scales to web-scale batch |
+| **HTTP Archive** | None between cycles | Scales to 15M+ sites; buys that by having no continuity |
+| **Seismograph** | Scheduler state, churn mask, risk class, propensity history, graph edges, selective embeddings — **all per page** | **Unknown above ~10⁷ pages, and probably breaks first at the graph and vector layers** (§9.6). The per-page guarantees and queryability *are* the per-page state; they are the same fact seen from two sides |
 
-| Claim | Who else does it |
+> **The honest architectural trade: we buy per-page guarantees, provenance and
+> queryability by carrying per-page state, and that state is exactly what caps
+> our scale.** A design that can state a bound for every page must track every
+> page. Wayback's design cannot state such a bound — and that is why it can hold
+> a trillion captures.
+>
+> **This is not a defect to be engineered away; it is the shape of the trade.**
+> Whether the architecture reaches a national domain (~10⁷–10⁸ pages) is an open
+> engineering question. Whether it reaches global scale is, on present evidence,
+> *no* — and any framing that implies otherwise is overclaiming.
+
+#### 13.2.2 Deployment status
+
+Kept separate from capability on purpose, because conflating them is how the
+earlier table went wrong.
+
+| | Status |
 |---|---|
-| A **stated per-page bound** on observation gaps | Nobody |
-| Capture allocated by **observed change** rather than popularity or uniform sweep | Nobody |
-| **Canonical transition volume and persistence** measured over a defined population | Nobody |
-| Bitemporal provenance + routine tamper-evidence as archive properties | Nobody at this granularity |
-| **Registry join** to ground-truth business events | Nobody |
-| Queryable temporal graph, **offline** | Nobody (HTTP Archive is queryable but warehouse-bound) |
+| Wayback, Common Crawl, HTTP Archive, Finnish Web Archive | **Production systems**, years of operating history, at scales this design has not attempted |
+| Seismograph | **Specification. Nothing built.** The Finnish cohort is the validation instrument — the population where the method's parameters can be measured — not the product and not a scale claim |
 
-The honest summary: **a smaller archive that answers a question no larger one
-can.** If the framing ever drifts back toward "more complete" or "more frequent"
-than Wayback, it has drifted into a claim we lose.
+#### 13.2.3 Honest positioning
+
+**At the architectural level**, the design expresses things no incumbent
+architecture can: capture allocated by observed change, a stated per-page
+observation bound, the reason and propensity behind each capture, coverage
+failure as a recorded fact, and entity-level query. Those are representational
+capabilities, not operational advantages, and they hold independently of how
+much anyone deploys.
+
+**At the scaling level**, we are the weaker design, and for a reason intrinsic to
+what we chose to represent.
+
+**At the deployment level**, we have nothing and they have decades.
+
+The defensible claim is therefore about *kind*, never about *amount*: **an
+architecture that can state what it might have missed, at a scale that remains to
+be established.** Any comparison that reaches for scale — theirs or ours — has
+left the argument this work can actually win.
 
 ### 13.3 Experiments
 

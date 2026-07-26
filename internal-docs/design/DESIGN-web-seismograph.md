@@ -2,7 +2,7 @@
 
 ### A method for adaptive web preservation — and its first controlled measurement
 
-## Design Document v0.12
+## Design Document v0.13
 
 **Date:** July 2026
 **Status:** Draft / Proposal
@@ -37,6 +37,15 @@
 > a ~15-minute statement of the claim, its failure conditions, and the evidence
 > plan. **This document is the architecture and delivery spec**, written for
 > implementers; it assumes the argument rather than making it.
+
+**Changes in v0.13:** Corrected a false premise carried since v0.1. "Archives
+capture once a year" is wrong — the Internet Archive's cadence is genuinely
+adaptive, capturing prominent sites many times daily and long-tail sites years
+apart. The real gap is not frequency but **guarantees**: existing archives
+allocate by popularity (unbounded, unstated per-page gaps) or by uniform domain
+sweep (one coarse bound for dormant and active pages alike), and **no archive can
+state how long it may have been since it last observed a given page**. Gap
+framing, competitor descriptions and all pitches rewritten accordingly.
 
 **Changes in v0.12:** Reframed. The contribution is a **method** — architecture
 plus measurement protocol — and the Finnish cohort is the **control**, not the
@@ -318,7 +327,7 @@ measured distributions.
 
 | System | What it is | What it cannot do |
 |---|---|---|
-| **Internet Archive / Wayback** | WARC files + a 20 TB sorted CDX index of `(url, date, pointer)` | Answer anything that isn't "what was at this URL?" Dedup is exact-byte `revisit` records only; the IIPC documented inadequacies here. **Precisely:** WARC 1.1 *does* permit identical-payload `revisit` records referencing captures at different target URIs, so the standard can represent spatial dedup — it is **common indexes, playback tooling and operational practice** that do not support it. Integrity rests on institutional reputation, not proof. |
+| **Internet Archive / Wayback** | WARC files + a 20 TB sorted CDX index of `(url, date, pointer)`; cadence allocated by popularity, crawl lists, partner crawls and user submissions | Answer anything that isn't "what was at this URL?" **Per-page observation gaps are neither bounded nor stated** — prominent sites may be captured many times daily while long-tail pages sit months or years apart, and no one can say what the maximum gap for a given URL was. Dedup is exact-byte `revisit` records only; the IIPC documented inadequacies here. **Precisely:** WARC 1.1 *does* permit identical-payload `revisit` records referencing captures at different target URIs, so the standard can represent spatial dedup — it is **common indexes, playback tooling and operational practice** that do not support it. Integrity rests on institutional reputation, not proof. |
 | **Common Crawl** | Periodic broad crawl, published for reuse | No JS rendering, truncated fetches, no per-page temporal continuity — each crawl is an unrelated sample. Now also in a legitimacy crisis (June 2026 cease-and-desist; documented misrepresentation of paywall and removal handling). |
 | **HTTP Archive** | Monthly crawl of 15M+ sites → BigQuery; **does include response bodies and execution traces** | Not designed or operated as a *provenance-complete, preservation-grade replay archive* with per-page continuity and bounded capture gaps. Top-sites sample, fixed cadence, warehouse-dependent analysis. (Earlier drafts said "no replayable content" — that was wrong.) |
 | **National legal deposit** (Kansalliskirjasto) | 300+ TB; annual `.fi` harvest covering ~600,000 websites | ~**Annual** resolution; access restricted to legal-deposit workstations. *That storage cost is the binding reason for annual cadence is our hypothesis to investigate — legal, staffing and access constraints are equally plausible and the published sources do not settle it.* |
@@ -333,9 +342,14 @@ outright: no gold-standard datasets at **fine temporal resolution**.
 
 ### 1.3 Synthesis
 
-> The Internet Archive preserves at scale but indexes only by URL. HTTP Archive
+> The Internet Archive preserves at enormous scale with genuinely adaptive
+> cadence, but allocates by popularity and states no per-page bound. HTTP Archive
 > measures richly but is not operated as a preservation-grade replay archive.
-> National deposit archives preserve completely but observe annually.
+> National deposit archives cover a domain completely, but on one coarse cycle
+> applied uniformly to dormant and active pages alike.
+>
+> **No existing archive can state, for a given page, how long it might have been
+> since it last looked.**
 >
 > **What appears unaddressed** is the combination: per-page continuity with
 > bounded, auditable observation gaps, over a registry-defined cohort, with
@@ -1718,22 +1732,25 @@ so the pixels are the evidence and the container is merely our storage choice.
 
 ## Appendix C — Pitches
 
-**Elevator (30 seconds).** Web archives worldwide capture once a year, because
-storing full snapshots more often is unaffordable — so most of the web's history
-is missing between photographs. That's an artifact of an assumption nobody has
-revisited: that archiving means snapshotting. We're building the alternative —
-continuous cheap monitoring, full capture steered to where change actually
-happens, and an auditable bound on what might have been missed — and proving it
-on the Finnish business web, 155,000 companies with a complete registry
-denominator, because you cannot measure how much a web changes without a
-controlled population to measure it in. The method transfers to any national
-domain; Finland supplies the first numbers.
+**Elevator (30 seconds).** No web archive today can tell you how long it might
+have been since it last looked at a given page. The Internet Archive captures
+prominent sites many times a day and long-tail sites years apart — excellent
+coverage, but emergent and unbounded. National archives sweep a whole domain on
+one coarse annual cycle, treating a dormant brochure page and an active commerce
+site identically. Neither allocates capture by *change*, and neither offers a
+stated bound. We're building the alternative — continuous cheap monitoring, full
+capture steered to where change actually happens, and a guaranteed maximum
+interval per page — and proving it on the Finnish business web, 155,000 companies
+with a complete registry denominator, because you cannot measure how much a web
+changes without a controlled population to measure it in. The method transfers to
+any national domain; Finland supplies the first numbers.
 
-**One line.** A seismograph for the web, calibrated on one country — continuous
-monitoring and adaptive capture with an auditable bound on what we might have
-missed, where today's archives take one photograph a year.
+**One line.** A seismograph for the web: capture allocated by change rather than
+popularity, over a defined population, with an auditable bound on what we might
+have missed — which no archive offers today.
 
-**Grant:** Today we photograph the web once a year.  This gives it a seismograph —
+**Grant:** Web archives today cannot state how long it may have been since they
+last observed a given page. This gives web preservation a seismograph —
 continuous monitoring with auditable bounds on what we might have missed, at a
 cost we intend to measure rather than assert, with per-observation provenance and
 robots compliance recorded for every capture.

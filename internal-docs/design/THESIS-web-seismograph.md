@@ -2,7 +2,7 @@
 
 ### The Web Seismograph — thesis summary
 
-**Version 0.6 · July 2026 · ~15 minute read**
+**Version 0.7 · July 2026 · ~15 minute read**
 
 > Companion to [`DESIGN-web-seismograph.md`](./DESIGN-web-seismograph.md), the
 > full architecture and delivery spec. **This document is the argument.** It
@@ -29,16 +29,35 @@
 
 ## 1. The gap
 
-**The web's history is mostly missing between photographs, and that is an
-artifact of an assumption nobody has revisited: that archiving means
-snapshotting.** Under it, cost scales with corpus size × capture frequency, so
-national archives harvest annually — not by choice but by arithmetic.
+**No web archive can tell you how long it might have been since it last looked
+at a given page.** That is the gap, and it is not about frequency — it is about
+*guarantees*.
+
+Existing archives allocate capture two ways, and neither yields a bound:
+
+- **By popularity and seeding** (Internet Archive). Capture frequency varies
+  enormously per site: prominent sites can be captured many times a day, while
+  obscure pages may sit months or years between captures, depending on which
+  crawl lists, partner crawls or user submissions happen to reach them. Coverage
+  is often excellent — but it is *emergent*, unstated, and unbounded for any
+  particular page. Nobody, including the archive, can say what the maximum gap
+  for a given URL is or was.
+- **By uniform domain sweep** (national legal deposit). Every site in the domain,
+  on a coarse cycle — Finland runs an annual domain harvest. Bounded in
+  principle, but the bound is a year, and it is the same bound for a dormant
+  brochure page and an active commerce site.
+
+So the long tail — where essentially every SMB lives — gets sparse, irregular
+coverage from the first and coarse coverage from the second. **Neither offers a
+stated, auditable per-page bound, and neither allocates by change.**
 
 Four systems hold the world's memory of the web. Stated precisely, because
 overclaiming here has been a recurring failure of earlier drafts:
 
-- The **Internet Archive** indexes `(url, date) → bytes`. Excellent at replay;
-  it cannot answer questions that aren't addressed by URL.
+- The **Internet Archive** indexes `(url, date) → bytes`, at enormous scale and
+  with genuinely adaptive, popularity-driven cadence. Two limits matter here: it
+  cannot answer questions that aren't addressed by URL, and per-page observation
+  gaps are neither bounded nor stated.
 - **Common Crawl** samples broadly, but successive crawls are discontinuous —
   there is little per-page history to speak of.
 - **HTTP Archive** *does* retain response bodies and execution traces alongside
@@ -56,10 +75,11 @@ not untouched ground either: WACZ supports package digests and optional signing,
 and archival-fixity work such as ARCHANGEL predates us.
 
 **None of this is a Finnish problem.** It is the standing architecture of web
-preservation worldwide, and the alternative — continuous cheap observation with
-adaptive full capture and stated bounds on what may have been missed — has never
-been built or measured, because measuring it requires a controlled population
-that global crawls cannot provide.
+preservation worldwide. The alternative — allocate capture by *observed change*
+rather than by popularity or uniform sweep, over a *defined population*, with a
+*stated bound* on every page's observation gap — has never been built or
+measured, because measuring it requires a controlled population with a
+denominator that global crawls cannot provide.
 
 ## 2. The hypothesis
 

@@ -2,7 +2,7 @@
 
 ### A method for adaptive web preservation — and its first controlled measurement
 
-## Design Document v0.13
+## Design Document v0.14
 
 **Date:** July 2026
 **Status:** Draft / Proposal
@@ -37,6 +37,15 @@
 > a ~15-minute statement of the claim, its failure conditions, and the evidence
 > plan. **This document is the architecture and delivery spec**, written for
 > implementers; it assumes the argument rather than making it.
+
+**Changes in v0.14:** Comparison table re-audited after the cadence correction.
+It had been comparing operating systems to an unbuilt specification cell-for-cell;
+every Seismograph entry is now explicitly marked *designed, not built*. Two stale
+cells fixed: HTTP Archive was still marked as not preserving content, which
+contradicts §1.1's own correction, and Wayback's cadence was described as
+"irregular" rather than adaptive. Wayback's homepage-level site search is now
+acknowledged. New **§13.2.1 honest positioning**: we do not beat any incumbent at
+what it does, and the differentiation reduces to six rows.
 
 **Changes in v0.13:** Corrected a false premise carried since v0.1. "Archives
 capture once a year" is wrong — the Internet Archive's cadence is genuinely
@@ -1306,22 +1315,55 @@ shape and should be decided early rather than discovered late.
 
 ### 13.2 Head-to-head
 
+**Read the last column as "designed," not "delivered."** Every incumbent below is
+an operating system with years of production history; the Seismograph column is a
+specification with nothing built. Comparing them cell-for-cell as though they were
+peers would be the exact overclaiming this document has had to correct three
+times already, so status is marked explicitly: **✅ operating · ◐ partial ·
+□ designed, not built · ⚠ gated on an experiment.**
+
 | | Wayback | Common Crawl | HTTP Archive | National FWA | **Seismograph** |
 |---|---|---|---|---|---|
-| Content preserved & replayable | ✅ | partial | ❌ | ✅ | ✅ |
-| JS-rendered capture | partial | ❌ | ✅ | partial | ✅ + lifecycle |
-| Cohort definition | opportunistic | opportunistic | top-sites | national domain | registry-defined, coverage measured |
-| Observation regime | irregular | discontinuous | monthly | ~annual | **daily probing; adaptive renders; bounded scheduled-attempt gap** (§0.7) |
-| Temporal dedup | revisit only | ❌ | n/a | revisit only | ✅ delta chains |
-| **Spatial dedup** | ❌ | ❌ | n/a | ❌ | ⚠ *proposed, gated* (§8.1) |
-| Canonical transition detection | ❌ | ❌ | ❌ | ❌ | ✅ |
-| Queryable beyond URL | ❌ | ❌ | ✅ cloud | ❌ | ✅ offline |
-| Disappearance modelled | ❌ | ❌ | ❌ | ❌ | ✅ ghosts |
-| Serving posture as facts | incidental | ❌ | partial | incidental | ✅ first-class |
-| Bitemporal | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Tamper-evidence** | ❌ | ❌ | ❌ | ❌ | ⚠ *internal log Phase 0; witnessed proofs Phase 4* (§9.1) |
-| Provenance record | ❌ | ❌ | ❌ | legal deposit | ✅ per-observation (§3.1). **No consent mechanism exists** — earlier drafts claimed a "consent ledger"; there is none, and one would need a legal basis first (§12.1) |
-| Sovereign / offline | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Scale | ✅ ~10¹² captures | ✅ web-scale | ✅ 15M+ sites | ✅ ~600k `.fi` sites | □ 155k-site cohort |
+| Content preserved & replayable | ✅ **best in class** | ◐ truncated | ◐ bodies + traces retained, not replay-operated | ✅ | □ |
+| JS-rendered capture | ◐ | ❌ | ✅ | ◐ | □ + lifecycle stages |
+| Cohort definition | opportunistic | opportunistic | top-sites sample | national domain | □ registry-defined, coverage measured |
+| Capture allocation | ✅ **adaptive, by popularity/seeding** | crawl cycles | fixed monthly | uniform annual sweep | □ **adaptive, by observed change** |
+| **Stated per-page observation bound** | ❌ | ❌ | ❌ (fixed cadence ≠ per-page guarantee) | ◐ implicit annual | □ **explicit, per risk class** |
+| Search beyond URL lookup | ◐ homepage-level site search | ❌ | ✅ SQL, warehouse | ❌ | □ graph + semantic, offline |
+| Temporal dedup | ◐ revisit records | ❌ | n/a | ◐ revisit records | □ delta chains |
+| Spatial dedup | ❌ | ❌ | n/a | ❌ | ⚠ gated (§8.1) |
+| Canonical transition detection | ❌ | ❌ | ❌ | ❌ | □ |
+| Disappearance modelled | ❌ | ❌ | ❌ | ❌ | □ ghosts |
+| Serving posture as queryable facts | incidental | ❌ | ◐ headers | incidental | □ first-class |
+| Bitemporal provenance | ❌ | ❌ | ❌ | ❌ | □ |
+| Tamper-evidence | ❌ | ❌ | ❌ | ❌ | ⚠ internal Phase 0, witnessed Phase 4 |
+| Registry / entity join | ❌ | ❌ | ❌ | ❌ | □ |
+| Sovereign / offline operation | ❌ | ❌ | ❌ | ✅ | □ |
+
+### 13.2.1 Honest positioning
+
+**We do not beat any incumbent at what it does.** Wayback is better at scale,
+coverage and replay than this will ever be, and its popularity-driven cadence
+often produces *denser* coverage of prominent sites than our floors would. HTTP
+Archive measures two orders of magnitude more sites. The Finnish Web Archive
+covers ~600k `.fi` sites against our 155k business subset, with legal-deposit
+standing we do not have.
+
+**The differentiation is a small number of rows, and it is real:**
+
+| Claim | Who else does it |
+|---|---|
+| A **stated per-page bound** on observation gaps | Nobody |
+| Capture allocated by **observed change** rather than popularity or uniform sweep | Nobody |
+| **Canonical transition volume and persistence** measured over a defined population | Nobody |
+| Bitemporal provenance + routine tamper-evidence as archive properties | Nobody at this granularity |
+| **Registry join** to ground-truth business events | Nobody |
+| Queryable temporal graph, **offline** | Nobody (HTTP Archive is queryable but warehouse-bound) |
+
+The honest summary: **a smaller archive that answers a question no larger one
+can.** If the framing ever drifts back toward "more complete" or "more frequent"
+than Wayback, it has drifted into a claim we lose.
 
 ### 13.3 Experiments
 
